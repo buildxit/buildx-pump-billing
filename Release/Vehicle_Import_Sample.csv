@@ -1,0 +1,5 @@
+Customer_Name,Phone,Vehicle_No,Vehicle_Type,Fuel_Type,Opening_Due,Credit_Limit,Status
+Deputy Commissioner Office,01737-119903,Patuakhali-Gha-11-0214,Jeep,Octen,0.00,150000.00,Active
+Deputy Commissioner Office,01737-119903,Patuakhali-Tha-11-3173,Microbus,Diesel,0.00,150000.00,Active
+LGED Patuakhali,01711-000000,Dhaka-Metro-Ga-12-3456,Pickup,Petrol,15000.00,100000.00,Active
+District Police Patuakhali,01713-373900,Patuakhali-Ta-02-0411,Patrol Van,Diesel,8500.00,200000.00,Active

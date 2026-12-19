@@ -31,10 +31,11 @@ import win32com.client
 # ---------------------------------------------------------------------------
 # Version Control Metadata
 # ---------------------------------------------------------------------------
-APP_VERSION = "v2.4.2"
+APP_VERSION = "v2.4.3"
 RELEASE_DATE = "2026-12-19"
 BUILD_CHANNEL = "Production / Neumorphic 3D"
 VERSION_HISTORY = (
+    ("v2.4.3", "2026-12-19", "Added 1-click Sample CSV template downloaders & sheet buttons on Customer Master (DownloadCustomerSampleTemplate) and Vehicle Master (DownloadVehicleSampleTemplate) with GitHub raw download + offline fallback."),
     ("v2.4.2", "2026-12-19", "Final Enterprise Release: Standardized 4-tier monochrome headers & italic footer, frmUpdateCenter + latest.json downloader/Update_Runner.vbs, ImportDataFromPreviousVersion, ImportCustomersAndVehicles, Jr. Manager & Cashier RBAC, Car-Wise Topsheet & Smart Line Editor."),
     ("v2.4.1", "18-Dec-2026", "Standardized 4-tier corporate print header across Credit Memo, Topsheet, Ledger, Due & Daily Summary reports; fixed Row 5/6 height clipping, BIN wrapping, symmetrical logo frames & Topsheet spacer rows."),
     ("v2.4.0", "18-Dec-2026", "Added Smart Credit Memo Item Editor (frmMemoItemEdit w/ live product search, edit/add/insert/delete-shift-up/move up & down, row double-click & non-print Line Editor buttons + Audit Log)."),
@@ -4234,11 +4235,13 @@ End Sub
 
 MOD_BACKUP_VERSION_VBA = r'''Option Explicit
 
-Public Const APP_VERSION As String = "v2.4.2"
+Public Const APP_VERSION As String = "v2.4.3"
 Public Const RELEASE_DATE As String = "2026-12-19"
 Public Const BUILD_CHANNEL As String = "Production / Neumorphic 3D"
 Public Const SUPPORT_WHATSAPP As String = "01711-370852"
 Private Const DEFAULT_MANIFEST_URL As String = "https://raw.githubusercontent.com/buildxit/buildx-pump-billing/main/Release/latest.json"
+Private Const CUSTOMER_SAMPLE_URL As String = "https://raw.githubusercontent.com/buildxit/buildx-pump-billing/main/Release/Customer_Vehicle_Import_Sample.csv"
+Private Const VEHICLE_SAMPLE_URL As String = "https://raw.githubusercontent.com/buildxit/buildx-pump-billing/main/Release/Vehicle_Import_Sample.csv"
 
 Public gUpdLatestVer As String
 Public gUpdReleaseDate As String
@@ -6266,7 +6269,7 @@ Private Function FindImportSourceSheet(ByVal srcWb As Workbook, ByRef hdrRowOut 
                         m(4) = cScan
                     ElseIf m(6) = 0 And MatchImpAlias(hk, "bf date|b f date|opening date|opening bf date|balance date") Then
                         m(6) = cScan
-                    ElseIf m(5) = 0 And MatchImpAlias(hk, "opening bf|opening b f|opening balance|prev due|previous due|bf|b f") Then
+                    ElseIf m(5) = 0 And MatchImpAlias(hk, "opening bf|opening b f|opening balance|opening due|prev due|previous due|bf|b f") Then
                         m(5) = cScan
                     ElseIf m(7) = 0 And MatchImpAlias(hk, "default vat|vat pct|vat|vat rate") Then
                         m(7) = cScan
@@ -6800,6 +6803,170 @@ ErrHandler:
         MsgBox "Customer & Vehicle import error (" & Err.Number & "): " & Err.Description, vbCritical, "Import Error"
     End If
 End Sub
+
+Public Sub DownloadCustomerSampleTemplate()
+    Dim csvFallback As String
+    csvFallback = "Customer ID,Designation / Attn,Customer / Organization Name,Address,Phone,Status,Default VAT %,Default IT %,Opening B/F,B/F Date,TIN,BIN,Vehicle No." & vbCrLf & _
+                  "1001,Deputy Commissioner,Deputy Commissioner Office,Patuakhali-8600,01737-119903,Active,5.0,1.0,0.00,,,,Patuakhali-Gha-11-0021" & vbCrLf & _
+                  "1125,Executive Engineer,LGED Patuakhali,Patuakhali-8600,01711-000000,Active,0.0,0.0,15000.00,2026-12-01,123456789012,001234567-0806,""Dhaka-Metro-Ga-12-3456, Patuakhali-Kha-05-1122""" & vbCrLf
+    DownloadSampleCsvCore CUSTOMER_SAMPLE_URL, "Customer_Vehicle_Import_Sample.csv", csvFallback, "Customer & Vehicle Sample CSV", ""
+End Sub
+
+Public Function DownloadCustomerSampleTemplateToFile(ByVal destPath As String) As String
+    Dim csvFallback As String
+    csvFallback = "Customer ID,Designation / Attn,Customer / Organization Name,Address,Phone,Status,Default VAT %,Default IT %,Opening B/F,B/F Date,TIN,BIN,Vehicle No." & vbCrLf & _
+                  "1001,Deputy Commissioner,Deputy Commissioner Office,Patuakhali-8600,01737-119903,Active,5.0,1.0,0.00,,,,Patuakhali-Gha-11-0021" & vbCrLf & _
+                  "1125,Executive Engineer,LGED Patuakhali,Patuakhali-8600,01711-000000,Active,0.0,0.0,15000.00,2026-12-01,123456789012,001234567-0806,""Dhaka-Metro-Ga-12-3456, Patuakhali-Kha-05-1122""" & vbCrLf
+    DownloadCustomerSampleTemplateToFile = DownloadSampleCsvCore(CUSTOMER_SAMPLE_URL, "Customer_Vehicle_Import_Sample.csv", csvFallback, "Customer & Vehicle Sample CSV", destPath)
+End Function
+
+Public Sub DownloadVehicleSampleTemplate()
+    Dim csvFallback As String
+    csvFallback = "Customer_Name,Phone,Vehicle_No,Vehicle_Type,Fuel_Type,Opening_Due,Credit_Limit,Status" & vbCrLf & _
+                  "Deputy Commissioner Office,01737-119903,Patuakhali-Gha-11-0214,Jeep,Octen,0.00,150000.00,Active" & vbCrLf & _
+                  "Deputy Commissioner Office,01737-119903,Patuakhali-Tha-11-3173,Microbus,Diesel,0.00,150000.00,Active" & vbCrLf & _
+                  "LGED Patuakhali,01711-000000,Dhaka-Metro-Ga-12-3456,Pickup,Petrol,15000.00,100000.00,Active" & vbCrLf & _
+                  "District Police Patuakhali,01713-373900,Patuakhali-Ta-02-0411,Patrol Van,Diesel,8500.00,200000.00,Active" & vbCrLf
+    DownloadSampleCsvCore VEHICLE_SAMPLE_URL, "Vehicle_Import_Sample.csv", csvFallback, "Vehicle Sample CSV", ""
+End Sub
+
+Public Function DownloadVehicleSampleTemplateToFile(ByVal destPath As String) As String
+    Dim csvFallback As String
+    csvFallback = "Customer_Name,Phone,Vehicle_No,Vehicle_Type,Fuel_Type,Opening_Due,Credit_Limit,Status" & vbCrLf & _
+                  "Deputy Commissioner Office,01737-119903,Patuakhali-Gha-11-0214,Jeep,Octen,0.00,150000.00,Active" & vbCrLf & _
+                  "Deputy Commissioner Office,01737-119903,Patuakhali-Tha-11-3173,Microbus,Diesel,0.00,150000.00,Active" & vbCrLf & _
+                  "LGED Patuakhali,01711-000000,Dhaka-Metro-Ga-12-3456,Pickup,Petrol,15000.00,100000.00,Active" & vbCrLf & _
+                  "District Police Patuakhali,01713-373900,Patuakhali-Ta-02-0411,Patrol Van,Diesel,8500.00,200000.00,Active" & vbCrLf
+    DownloadVehicleSampleTemplateToFile = DownloadSampleCsvCore(VEHICLE_SAMPLE_URL, "Vehicle_Import_Sample.csv", csvFallback, "Vehicle Sample CSV", destPath)
+End Function
+
+Private Function DownloadSampleCsvCore(ByVal remoteUrl As String, ByVal defaultFileName As String, _
+                                       ByVal fallbackCsvBody As String, ByVal sampleTitle As String, _
+                                       ByVal silentDestPath As String) As String
+    On Error GoTo ErrHandler
+    DownloadSampleCsvCore = ""
+    Dim silentMode As Boolean
+    silentMode = (Trim(silentDestPath) <> "")
+
+    If Not silentMode Then
+        If Not (modSecurity.HasPermission("Can_Customers_BF", False) Or modSecurity.HasPermission("Can_Dashboard", False)) Then
+            MsgBox "Access Denied.", vbExclamation, "Access Control"
+            Exit Function
+        End If
+    End If
+
+    Dim savePath As String
+    If silentMode Then
+        savePath = Trim(silentDestPath)
+    Else
+        Dim baseFolder As String
+        baseFolder = Trim(ThisWorkbook.Path)
+        If baseFolder = "" Then baseFolder = Environ("USERPROFILE") & "\Downloads"
+        Dim initPath As String
+        initPath = baseFolder & "\" & defaultFileName
+
+        Dim picked As Variant
+        picked = Application.GetSaveAsFilename(InitialFileName:=initPath, FileFilter:="CSV (Comma delimited) (*.csv), *.csv", Title:="Save " & sampleTitle)
+        If VarType(picked) = vbBoolean Then
+            If picked = False Then Exit Function
+        End If
+        savePath = Trim(CStr(picked))
+        If savePath = "" Then Exit Function
+        If LCase(Right(savePath, 4)) <> ".csv" Then savePath = savePath & ".csv"
+    End If
+
+    Dim srcUsed As String
+    srcUsed = ""
+
+    ' 1. Try online download via MSXML2.ServerXMLHTTP.6.0 + ADODB.Stream
+    On Error Resume Next
+    Dim httpObj As Object
+    Set httpObj = CreateObject("MSXML2.ServerXMLHTTP.6.0")
+    If Not httpObj Is Nothing Then
+        httpObj.setTimeouts 3500, 4000, 8000, 12000
+        httpObj.Open "GET", remoteUrl, False
+        httpObj.Send
+        If Err.Number = 0 And httpObj.Status = 200 Then
+            Dim stmBin As Object
+            Set stmBin = CreateObject("ADODB.Stream")
+            If Not stmBin Is Nothing Then
+                stmBin.Type = 1  ' adTypeBinary
+                stmBin.Open
+                stmBin.Write httpObj.ResponseBody
+                stmBin.SaveToFile savePath, 2  ' adSaveCreateOverWrite
+                stmBin.Close
+                If Err.Number = 0 And Dir(savePath) <> "" Then
+                    If FileLen(savePath) > 0 Then srcUsed = "Online GitHub Raw"
+                End If
+            End If
+        End If
+    End If
+    Err.Clear
+    On Error GoTo ErrHandler
+
+    ' 2. Offline fallback: copy from Release\ / workbook folder, or write bundled UTF-8 template
+    If srcUsed = "" And Trim(ThisWorkbook.Path) <> "" Then
+        Dim localCand1 As String, localCand2 As String
+        localCand1 = ThisWorkbook.Path & "\Release\" & defaultFileName
+        localCand2 = ThisWorkbook.Path & "\" & defaultFileName
+        If Dir(localCand1) <> "" Then
+            If StrComp(localCand1, savePath, vbTextCompare) <> 0 Then FileCopy localCand1, savePath
+            srcUsed = "Local Release Folder (Offline Fallback)"
+        ElseIf Dir(localCand2) <> "" Then
+            If StrComp(localCand2, savePath, vbTextCompare) <> 0 Then FileCopy localCand2, savePath
+            srcUsed = "Local Workbook Folder (Offline Fallback)"
+        End If
+    End If
+
+    If srcUsed = "" Then
+        On Error Resume Next
+        Dim stmTxt As Object
+        Set stmTxt = CreateObject("ADODB.Stream")
+        If Not stmTxt Is Nothing Then
+            stmTxt.Type = 2  ' adTypeText
+            stmTxt.Charset = "utf-8"
+            stmTxt.Open
+            stmTxt.WriteText fallbackCsvBody
+            stmTxt.SaveToFile savePath, 2
+            stmTxt.Close
+            If Err.Number = 0 And Dir(savePath) <> "" Then srcUsed = "Built-in Offline Template"
+        End If
+        Err.Clear
+        On Error GoTo ErrHandler
+
+        If srcUsed = "" Then
+            Dim fNum As Integer
+            fNum = FreeFile
+            Open savePath For Output As #fNum
+            Print #fNum, fallbackCsvBody;
+            Close #fNum
+            srcUsed = "Built-in Offline Template"
+        End If
+    End If
+
+    modSecurity.LogAudit "Templates", "SAMPLE_CSV_DOWNLOADED", defaultFileName & " -> " & savePath & " (" & srcUsed & ")"
+    DownloadSampleCsvCore = savePath
+
+    If Not silentMode Then
+        Dim ansOpen As VbMsgBoxResult
+        ansOpen = MsgBox(sampleTitle & " saved successfully!" & vbCrLf & vbCrLf & _
+                         "Source: " & srcUsed & vbCrLf & _
+                         "Saved File: " & savePath & vbCrLf & vbCrLf & _
+                         "Do you want to open the containing folder now?", _
+                         vbYesNo + vbInformation, "Sample CSV Downloaded")
+        If ansOpen = vbYes Then
+            Shell "explorer.exe /select,""" & savePath & """", vbNormalFocus
+        End If
+    End If
+    Exit Function
+
+ErrHandler:
+    If Not silentMode Then
+        MsgBox "Error saving sample CSV (" & Err.Number & "): " & Err.Description & vbCrLf & vbCrLf & _
+               "BuildX Support WhatsApp: " & SUPPORT_WHATSAPP, vbCritical, "Sample Download Error"
+    End If
+    DownloadSampleCsvCore = ""
+End Function
 '''
 
 SETTINGS_EVENTS_VBA = r'''Option Explicit
@@ -12771,270 +12938,6 @@ def build_add_user_form(vb_proj) -> None:
             break
 
     uf = vb_proj.VBComponents.Add(3)
-    uf.Name = "frmAddUser"
-    uf.Properties("Caption").Value = "Add New System User — BuildX Security"
-    uf.Properties("Width").Value = 330
-    uf.Properties("Height").Value = 285
-    uf.Properties("BackColor").Value = bgr(CANVAS_BG)
-
-    des = uf.Designer
-
-    def add_lbl(name: str, caption: str, left: float, top: float, width: float, height: float,
-                size: float = 9.0, bold: bool = True, color_hex: str = SLATE_700):
-        c = des.Controls.Add("Forms.Label.1", name)
-        c.Caption = caption
-        c.Left = left
-        c.Top = top
-        c.Width = width
-        c.Height = height
-        c.BackStyle = 0
-        c.ForeColor = bgr(color_hex)
-        c.Font.Name = "Calibri"
-        c.Font.Size = size
-        c.Font.Bold = bold
-        return c
-
-    def add_txt(name: str, left: float, top: float, width: float, tab_idx: int, is_pw: bool = False):
-        c = des.Controls.Add("Forms.TextBox.1", name)
-        c.Left = left
-        c.Top = top
-        c.Width = width
-        c.Height = 22
-        c.BackColor = bgr(INPUT_YELLOW)
-        c.ForeColor = bgr(DEEP_SLATE)
-        c.Font.Name = "Calibri"
-        c.Font.Size = 10
-        if is_pw:
-            c.PasswordChar = "*"
-        c.TabIndex = tab_idx
-        return c
-
-    add_lbl("lblAddHdr", "ADD NEW USER & ACCESS PROFILE", 16, 10, 296, 16, size=11.0, bold=True, color_hex=DEEP_SLATE)
-
-    add_lbl("lblAddUid", "User ID (no spaces)", 16, 36, 138, 14)
-    add_txt("txtNewUserID", 16, 52, 138, 1)
-
-    add_lbl("lblAddRole", "Role", 166, 36, 140, 14)
-    cbo = des.Controls.Add("Forms.ComboBox.1", "cboRole")
-    cbo.Left = 166
-    cbo.Top = 52
-    cbo.Width = 140
-    cbo.Height = 22
-    cbo.BackColor = bgr(INPUT_YELLOW)
-    cbo.ForeColor = bgr(DEEP_SLATE)
-    cbo.Font.Name = "Calibri"
-    cbo.Font.Size = 10
-    cbo.Style = 2
-    cbo.TabIndex = 2
-
-    add_lbl("lblAddFull", "Full Name", 16, 82, 290, 14)
-    add_txt("txtFullName", 16, 98, 290, 3)
-
-    add_lbl("lblAddPw", "Initial Password (min 4 chars)", 16, 128, 290, 14)
-    add_txt("txtInitPass", 16, 144, 290, 4, is_pw=True)
-
-    add_lbl("lblAddErr", "", 16, 174, 290, 16, size=8.5, bold=True, color_hex=CRIMSON_TEXT)
-
-    b_save = des.Controls.Add("Forms.CommandButton.1", "btnAddSave")
-    b_save.Caption = "Create User"
-    b_save.Left = 16
-    b_save.Top = 202
-    b_save.Width = 184
-    b_save.Height = 28
-    b_save.BackColor = bgr(BUILDX_ORANGE)
-    b_save.ForeColor = bgr(PURE_WHITE)
-    b_save.Font.Name = "Calibri"
-    b_save.Font.Size = 10
-    b_save.Font.Bold = True
-    b_save.Default = True
-    b_save.TabIndex = 5
-
-    b_can = des.Controls.Add("Forms.CommandButton.1", "btnAddCancel")
-    b_can.Caption = "Cancel"
-    b_can.Left = 208
-    b_can.Top = 202
-    b_can.Width = 98
-    b_can.Height = 28
-    b_can.BackColor = bgr(PURE_WHITE)
-    b_can.ForeColor = bgr(SLATE_700)
-    b_can.Font.Name = "Calibri"
-    b_can.Font.Size = 9.5
-    b_can.Font.Bold = True
-    b_can.Cancel = True
-    b_can.TabIndex = 6
-
-    cm = uf.CodeModule
-    if cm.CountOfLines > 0:
-        cm.DeleteLines(1, cm.CountOfLines)
-    cm.AddFromString(FRM_ADD_USER_VBA)
-
-
-def build_monthly_gen_form(vb_proj) -> None:
-    """Programmatically create frmMonthlyBillGen MSForms UserForm for Month-End Auto Monthly Bill generation."""
-    for idx in range(vb_proj.VBComponents.Count, 0, -1):
-        comp = vb_proj.VBComponents.Item(idx)
-        if comp.Name == "frmMonthlyBillGen":
-            vb_proj.VBComponents.Remove(comp)
-            break
-
-    uf = vb_proj.VBComponents.Add(3)
-    uf.Name = "frmMonthlyBillGen"
-    uf.Properties("Caption").Value = "Month-End Auto Monthly Bill Generator"
-    uf.Properties("Width").Value = 340
-    uf.Properties("Height").Value = 235
-    uf.Properties("BackColor").Value = bgr(CANVAS_BG)
-
-    des = uf.Designer
-
-    def add_lbl(name: str, caption: str, left: float, top: float, width: float, height: float,
-                size: float = 9.0, bold: bool = True, color_hex: str = SLATE_700):
-        c = des.Controls.Add("Forms.Label.1", name)
-        c.Caption = caption
-        c.Left = left
-        c.Top = top
-        c.Width = width
-        c.Height = height
-        c.BackStyle = 0
-        c.ForeColor = bgr(color_hex)
-        c.Font.Name = "Calibri"
-        c.Font.Size = size
-        c.Font.Bold = bold
-        return c
-
-    add_lbl("lblGenHdr", "GENERATE MONTHLY BILL FROM DAILY LOG", 16, 10, 308, 16, size=10.5, bold=True, color_hex=DEEP_SLATE)
-    add_lbl("lblGenSub", "Merges daily entries by Product into 03_Credit_Memo.", 16, 28, 308, 14, size=8.5, bold=False, color_hex=MUTED_SLATE)
-
-    add_lbl("lblGenCust", "Select Customer", 16, 48, 300, 14)
-    cbo_c = des.Controls.Add("Forms.ComboBox.1", "cboCust")
-    cbo_c.Left = 16
-    cbo_c.Top = 64
-    cbo_c.Width = 300
-    cbo_c.Height = 22
-    cbo_c.BackColor = bgr(INPUT_YELLOW)
-    cbo_c.ForeColor = bgr(DEEP_SLATE)
-    cbo_c.Font.Name = "Calibri"
-    cbo_c.Font.Size = 10
-    cbo_c.MatchEntry = 1
-    cbo_c.Style = 0
-    cbo_c.TabIndex = 1
-
-    add_lbl("lblGenYear", "Year", 16, 94, 142, 14)
-    cbo_y = des.Controls.Add("Forms.ComboBox.1", "cboYear")
-    cbo_y.Left = 16
-    cbo_y.Top = 110
-    cbo_y.Width = 142
-    cbo_y.Height = 22
-    cbo_y.BackColor = bgr(INPUT_YELLOW)
-    cbo_y.ForeColor = bgr(DEEP_SLATE)
-    cbo_y.Font.Name = "Calibri"
-    cbo_y.Font.Size = 10
-    cbo_y.Style = 2
-    cbo_y.TabIndex = 2
-
-    add_lbl("lblGenMonth", "Month", 170, 94, 146, 14)
-    cbo_m = des.Controls.Add("Forms.ComboBox.1", "cboMonth")
-    cbo_m.Left = 170
-    cbo_m.Top = 110
-    cbo_m.Width = 146
-    cbo_m.Height = 22
-    cbo_m.BackColor = bgr(INPUT_YELLOW)
-    cbo_m.ForeColor = bgr(DEEP_SLATE)
-    cbo_m.Font.Name = "Calibri"
-    cbo_m.Font.Size = 10
-    cbo_m.Style = 2
-    cbo_m.TabIndex = 3
-
-    chk = des.Controls.Add("Forms.CheckBox.1", "chkPendingOnly")
-    chk.Caption = "Include only 'Pending Monthly' entries (uncheck to re-pull Billed)"
-    chk.Left = 16
-    chk.Top = 140
-    chk.Width = 304
-    chk.Height = 18
-    chk.BackStyle = 0
-    chk.ForeColor = bgr(SLATE_700)
-    chk.Font.Name = "Calibri"
-    chk.Font.Size = 8.5
-    chk.Value = True
-    chk.TabIndex = 4
-
-    b_run = des.Controls.Add("Forms.CommandButton.1", "btnGenRun")
-    b_run.Caption = "Generate Monthly Bill"
-    b_run.Left = 16
-    b_run.Top = 166
-    b_run.Width = 196
-    b_run.Height = 28
-    b_run.BackColor = bgr(BUILDX_ORANGE)
-    b_run.ForeColor = bgr(PURE_WHITE)
-    b_run.Font.Name = "Calibri"
-    b_run.Font.Size = 10
-    b_run.Font.Bold = True
-    b_run.Default = True
-    b_run.TabIndex = 5
-
-    b_can = des.Controls.Add("Forms.CommandButton.1", "btnGenCancel")
-    b_can.Caption = "Cancel"
-    b_can.Left = 220
-    b_can.Top = 166
-    b_can.Width = 96
-    b_can.Height = 28
-    b_can.BackColor = bgr(PURE_WHITE)
-    b_can.ForeColor = bgr(SLATE_700)
-    b_can.Font.Name = "Calibri"
-    b_can.Font.Size = 9.5
-    b_can.Font.Bold = True
-    b_can.Cancel = True
-    b_can.TabIndex = 6
-
-    cm = uf.CodeModule
-    if cm.CountOfLines > 0:
-        cm.DeleteLines(1, cm.CountOfLines)
-    cm.AddFromString(FRM_MONTHLY_GEN_VBA)
-
-
-def build_select_owner_account_form(vb_proj) -> None:
-    """Programmatically create frmSelectOwnerAccount MSForms UserForm for Business Owner Multi-Account Selection."""
-    for idx in range(vb_proj.VBComponents.Count, 0, -1):
-        comp = vb_proj.VBComponents.Item(idx)
-        if comp.Name in ("frmSelectOwnerAccount", "frmSelectAccount"):
-            vb_proj.VBComponents.Remove(comp)
-
-    uf = vb_proj.VBComponents.Add(3)
-    uf.Name = "frmSelectOwnerAccount"
-    uf.Properties("Caption").Value = "Select Business Owner Account for Bill — BuildX"
-    uf.Properties("Width").Value = 540
-    uf.Properties("Height").Value = 340
-    uf.Properties("BackColor").Value = bgr(CANVAS_BG)
-
-    des = uf.Designer
-
-    def add_lbl(name: str, caption: str, left: float, top: float, width: float, height: float,
-                size: float = 9.0, bold: bool = True, color_hex: str = SLATE_700):
-        c = des.Controls.Add("Forms.Label.1", name)
-        c.Caption = caption
-        c.Left = left
-        c.Top = top
-        c.Width = width
-        c.Height = height
-        c.BackStyle = 0
-        c.ForeColor = bgr(color_hex)
-        c.Font.Name = "Calibri"
-        c.Font.Size = size
-        c.Font.Bold = bold
-        return c
-
-    add_lbl("lblOwnerHdr", "SELECT BUSINESS OWNER ACCOUNT FOR BILL", 14, 10, 360, 16, size=10.5, bold=True, color_hex=DEEP_SLATE)
-    add_lbl("lblOwnerCount", "", 380, 12, 140, 14, size=8.5, bold=True, color_hex=BUILDX_ORANGE)
-    add_lbl("lblOwnerSub", "Choose which Business Owner account / bank profile appears on 03_Credit_Memo:", 14, 28, 506, 14, size=8.5, bold=False, color_hex=MUTED_SLATE)
-
-    add_lbl("lblOwnerColsHdr", "Account ID  |  Business / Account Display Name           |  Bank A/C No.   |  Bank & Branch                     |  Address", 14, 48, 510, 14, size=8.0, bold=True, color_hex=MUTED_SLATE)
-
-    lb = des.Controls.Add("Forms.ListBox.1", "lstOwnerAccounts")
-    lb.Left = 14
-    lb.Top = 64
-    lb.Width = 508
-    lb.Height = 132
-    lb.ColumnCount = 5
-    lb.ColumnWidths = "54;156;82;118;96"
     lb.BackColor = bgr(PURE_WHITE)
     lb.ForeColor = bgr(DEEP_SLATE)
     lb.Font.Name = "Calibri"
@@ -15208,7 +15111,7 @@ def create_vehicle_master_sheet(wb) -> None:
 
     ws_veh.Rows(3).RowHeight = 20.0
     ws_veh.Rows(4).RowHeight = 20.0
-    ws_veh.Rows(5).RowHeight = 6.0
+    ws_veh.Rows(5).RowHeight = 26.0
     ws_veh.Rows(6).RowHeight = 20.0
     ws_veh.Rows(7).RowHeight = 20.0
     ws_veh.Rows(8).RowHeight = 24.0
@@ -15221,6 +15124,22 @@ def create_vehicle_master_sheet(wb) -> None:
     ws_veh.Range("A3:F4").VerticalAlignment = -4108
     ws_veh.Range("A3:F4").HorizontalAlignment = -4131
     ws_veh.Range("A3").IndentLevel = 1
+
+    # Row 5: Subtle GitHub Sample CSV Hyperlink Fallback (C5:D5) + Canvas Bar for Download Button (E5:F5)
+    ws_veh.Range("A5:F5").Interior.Color = bgr(CANVAS_BG)
+    ws_veh.Range("C5:D5").Merge()
+    ws_veh.Hyperlinks.Add(
+        Anchor=ws_veh.Range("C5"),
+        Address="https://raw.githubusercontent.com/buildxit/buildx-pump-billing/main/Release/Vehicle_Import_Sample.csv",
+        TextToDisplay="Sample CSV Link: Vehicle_Import_Sample.csv",
+    )
+    ws_veh.Range("C5").Font.Name = "Calibri"
+    ws_veh.Range("C5").Font.Size = 8.5
+    ws_veh.Range("C5").Font.Italic = True
+    ws_veh.Range("C5").Font.Underline = True
+    ws_veh.Range("C5").Font.Color = bgr(SLATE_700)
+    ws_veh.Range("C5").HorizontalAlignment = -4152
+    ws_veh.Range("C5").VerticalAlignment = -4108
 
     # Quick Add Strip (Rows 6-8)
     ws_veh.Range("A6:F6").Merge()
@@ -15379,6 +15298,23 @@ def expand_customer_master_tax_columns(wb) -> None:
             if val is not None and str(val).split(".")[0].strip() == "1001":
                 ws.Range(f"H{idx}").Value = 0.05
                 ws.Range(f"I{idx}").Value = 0.01
+
+    # Row 5: Subtle GitHub Sample CSV Hyperlink Fallback (H5:K5) + Canvas Bar for Download Button (L5:M5)
+    ws.Rows(5).RowHeight = 26.0
+    ws.Range("A5:M5").Interior.Color = bgr(CANVAS_BG)
+    ws.Range("H5:K5").Merge()
+    ws.Hyperlinks.Add(
+        Anchor=ws.Range("H5"),
+        Address="https://raw.githubusercontent.com/buildxit/buildx-pump-billing/main/Release/Customer_Vehicle_Import_Sample.csv",
+        TextToDisplay="Sample CSV Link: Customer_Vehicle_Import_Sample.csv",
+    )
+    ws.Range("H5").Font.Name = "Calibri"
+    ws.Range("H5").Font.Size = 8.5
+    ws.Range("H5").Font.Italic = True
+    ws.Range("H5").Font.Underline = True
+    ws.Range("H5").Font.Color = bgr(SLATE_700)
+    ws.Range("H5").HorizontalAlignment = -4152
+    ws.Range("H5").VerticalAlignment = -4108
 
     # Update Banner (A3:M4) and Quick Add Strip (Rows 6:8)
     ws.Range("A3:M4").UnMerge()
@@ -18091,7 +18027,12 @@ def apply_action_buttons(wb) -> None:
         )
 
     ws_cust = wb.Worksheets("08_Customer_Master")
-    remove_shapes_by_prefix(ws_cust, ("btnAddNewCustomer", "btnImportCustomersVehicles"))
+    remove_shapes_by_prefix(ws_cust, ("btnAddNewCustomer", "btnImportCustomersVehicles", "btnDownloadCustSample"))
+    add_button_over_range(
+        ws_cust, "L5:M5", "btnDownloadCustSample", "Download Sample CSV", "DownloadCustomerSampleTemplate",
+        fill_hex=DEEP_SLATE, text_hex=PURE_WHITE, border_hex="#020617", border_pt=1.25,
+        print_object=False,
+    )
     add_button_over_range(
         ws_cust, "L8", "btnAddNewCustomer", "+ Add Customer", "AddNewCustomer",
         fill_hex=BUILDX_ORANGE, text_hex=PURE_WHITE, border_hex=BUILDX_ORANGE_DARK, border_pt=1.25,
@@ -18150,6 +18091,12 @@ def apply_action_buttons(wb) -> None:
         dx += bw + 8.0
 
     ws_veh = wb.Worksheets("10_Vehicle_Master")
+    remove_shapes_by_prefix(ws_veh, ("btnAddNewVehicle", "btnDownloadVehSample"))
+    add_button_over_range(
+        ws_veh, "E5:F5", "btnDownloadVehSample", "Download Vehicle Sample", "DownloadVehicleSampleTemplate",
+        fill_hex=DEEP_SLATE, text_hex=PURE_WHITE, border_hex="#020617", border_pt=1.25,
+        print_object=False,
+    )
     add_button_over_range(
         ws_veh, "F8", "btnAddNewVehicle", "+ Add Vehicle", "AddNewVehicle",
         fill_hex=BUILDX_ORANGE, text_hex=PURE_WHITE, border_hex=BUILDX_ORANGE_DARK, border_pt=1.25,
@@ -18790,6 +18737,7 @@ def export_release_package(base_dir: Path, src_final_path: Path) -> Path:
         "download_url": f"https://github.com/buildxit/buildx-pump-billing/releases/download/{APP_VERSION}/{rel_xlsm.name}",
         "sha256": sha256_hex,
         "changelog": [
+            "Added 1-click Sample CSV template downloaders & sheet buttons on Customer Master and Vehicle Master (online GitHub + offline fallback)",
             "Standardized 4-tier corporate monochrome headers & italic BuildX footer across all printable sheets",
             "Added frmUpdateCenter, latest.json manifest checker (offline-safe), Updates\\ downloader & Update_Runner.vbs",
             "Added ImportDataFromPreviousVersion (data-safe migration) and ImportCustomersAndVehicles (.xlsx/.csv bulk upsert)",
@@ -18818,12 +18766,12 @@ def export_release_package(base_dir: Path, src_final_path: Path) -> Path:
         f"- **SHA-256:** `{sha256_hex}`\n"
         f"- **Support:** Md. Sohel Rana | WhatsApp: `01711-370852` | Email: `buildxengineeringltd@gmail.com`\n\n"
         "## Fresh Installation\n"
-        "1. Copy `Sarker_Brothers_Auto_Bill_System_v2.4.2_RELEASE.xlsm` into a dedicated local folder (e.g., `D:\\BuildX_Billing\\`).\n"
+        f"1. Copy `{rel_xlsm.name}` into a dedicated local folder (e.g., `D:\\BuildX_Billing\\`).\n"
         "2. Enable Macros when Excel opens and sign in with default Admin (`buildx` / `123456` — change password in `Users` right away).\n"
         "3. The Update Manifest URL (`Settings!C27`) is pre-configured & locked by BuildX to `https://raw.githubusercontent.com/buildxit/buildx-pump-billing/main/Release/latest.json`.\n\n"
         "## Data-Safe Upgrade from an Earlier Version\n"
         "1. Open your existing workbook and click `Settings -> Backup Now` (or `Check Update -> Backup & Download Update`, which saves the new release inside `Updates\\` and generates `Updates\\Update_Runner.vbs`).\n"
-        "2. Open the new `v2.4.2` workbook from `Updates\\` and log in as `Admin` or `Manager`.\n"
+        f"2. Open the new `{APP_VERSION}` workbook from `Updates\\` and log in as `Admin` or `Manager`.\n"
         "3. Open `Settings -> Import Old Data` (runs `ImportDataFromPreviousVersion`), select your previous `.xlsm` file, and confirm — all historical bills, line items, customers & Opening B/F, products, vehicles, payment receipts, daily sales, owner accounts, users, and audit logs transfer safely without overwriting formulas or VBA.\n"
     )
     (release_dir / "README_RELEASE.md").write_text(readme_txt, encoding="utf-8")

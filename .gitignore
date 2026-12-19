@@ -1,0 +1,8 @@
+Backups/
+Release/
+__pycache__/
+*.pyc
+*.log
+*.pdf
+verify_*.py
+~$*

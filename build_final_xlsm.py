@@ -13547,6 +13547,847 @@ def redesign_dashboard(excel, wb) -> None:
     left_hi.LineStyle = 1
     left_hi.Weight = 2
     left_hi.Color = bgr(PURE_WHITE)
+    right_div = ws.Range("C1:C44").Borders(10)
+    right_div.LineStyle = 1
+    right_div.Weight = -4138
+    right_div.Color = bgr(BORDER_SLATE)
+
+    ws.Range("B2").Value = "SARKER BROTHERS"
+    ws.Range("B2").Font.Name = "Calibri"
+    ws.Range("B2").Font.Size = 13
+    ws.Range("B2").Font.Bold = True
+    ws.Range("B2").Font.Color = bgr(DEEP_SLATE)
+    ws.Range("B2").VerticalAlignment = -4107
+
+    ws.Range("B3").Value = "Filling Station • Billing Hub"
+    ws.Range("B3").Font.Name = "Calibri"
+    ws.Range("B3").Font.Size = 8.5
+    ws.Range("B3").Font.Color = bgr(MUTED_SLATE)
+    ws.Range("B3").VerticalAlignment = -4160
+
+    accent_line = ws.Range("B4").Borders(9)
+    accent_line.LineStyle = 1
+    accent_line.Weight = -4138
+    accent_line.Color = bgr(BUILDX_ORANGE)
+
+    sb_left = float(ws.Range("B1").Left)
+    sb_width = float(ws.Range("B1").Width)
+    y = float(ws.Range("B5").Top) + 4.0
+
+    create_styled_button(
+        ws=ws,
+        shape_name="btnNav_CTA_NewMemo",
+        caption="+ New Credit Memo",
+        macro_name="Nav_NewCreditMemo",
+        left=sb_left,
+        top=y,
+        width=sb_width,
+        height=27.0,
+        fill_hex=BUILDX_ORANGE,
+        text_hex=PURE_WHITE,
+        border_hex=BUILDX_ORANGE_DARK,
+        border_pt=1.25,
+        font_size=10.0,
+        bold=True,
+        align=2,
+        corner_radius=0.22,
+    )
+    y += 38.0
+
+    def place_menu_group(label_name: str, label_text: str, items: list[tuple[str, str, str, bool]]) -> None:
+        nonlocal y
+        add_sidebar_label(ws, label_name, label_text, sb_left, y, sb_width)
+        y += 13.0
+        for shp_name, caption, macro, is_active in items:
+            create_styled_button(
+                ws=ws,
+                shape_name=shp_name,
+                caption=caption,
+                macro_name=macro,
+                left=sb_left,
+                top=y,
+                width=sb_width,
+                height=19.5,
+                fill_hex=BUILDX_ORANGE if is_active else BTN_INACTIVE_BG,
+                text_hex=PURE_WHITE if is_active else SLATE_800,
+                border_hex=BUILDX_ORANGE_DARK if is_active else BORDER_SLATE,
+                border_pt=1.0 if is_active else 0.75,
+                font_size=8.8,
+                bold=is_active,
+                align=1,
+                margin_left=10.0,
+                corner_radius=0.18,
+            )
+            y += 21.5
+        y += 5.0
+
+    place_menu_group(
+        "lblNav_MainMenu",
+        "MAIN MENU",
+        [
+            ("btnNav_Dashboard", "Dashboard", "Nav_Dashboard", True),
+            ("btnNav_CreditMemo", "Credit Memo (Bill)", "Nav_CreditMemo", False),
+            ("btnNav_DailySales", "Daily Sales Log", "Nav_DailySales", False),
+            ("btnNav_DailyRpt", "Daily Entry Report", "Nav_DailySummaryReport", False),
+            ("btnNav_BillExplorer", "Monthly Bills (A-Z)", "Nav_BillExplorer", False),
+            ("btnNav_Topsheet", "Vehicle Topsheet", "Nav_Topsheet", False),
+        ],
+    )
+    place_menu_group(
+        "lblNav_Accounts",
+        "ACCOUNTS & LEDGERS",
+        [
+            ("btnNav_DueReport", "Due Report (Receivables)", "Nav_DueReport", False),
+            ("btnNav_Ledger", "Customer Ledger", "Nav_Ledger", False),
+            ("btnNav_Payments", "Payment Receipts", "Nav_Payments", False),
+        ],
+    )
+    place_menu_group(
+        "lblNav_MasterData",
+        "MASTER DATA & DB",
+        [
+            ("btnNav_Customers", "Customer Master (B/F)", "Nav_Customers", False),
+            ("btnNav_Vehicles", "Vehicles Registry", "Nav_Vehicles", False),
+            ("btnNav_Products", "Product & Price List", "Nav_Products", False),
+            ("btnNav_BillRegister", "Bill Register", "Nav_BillRegister", False),
+            ("btnNav_BillItems", "Bill Items Database", "Nav_BillItems", False),
+        ],
+    )
+    place_menu_group(
+        "lblNav_System",
+        "SYSTEM",
+        [
+            ("btnNav_Settings", "Settings & Logos", "Nav_Settings", False),
+            ("btnNav_UserAdmin", "Users & Access", "Nav_UserAdmin", False),
+            ("btnNav_AuditLog", "Audit Log", "Nav_AuditLog", False),
+            ("btnNav_Developer", "Developer Info", "Nav_Developer", False),
+            ("btnNav_ReadMe", "Setup & User Guide", "Nav_ReadMe", False),
+        ],
+    )
+
+    # Active Session & Security Quick Controls at bottom of sidebar
+    add_sidebar_label(ws, "lblNav_Session", "ACTIVE SESSION", sb_left, y + 2.0, sb_width)
+    y += 16.0
+    sess_lbl = ws.Shapes.AddShape(5, sb_left, y, sb_width, 20.0)
+    sess_lbl.Name = "lblDash_ActiveUser"
+    if sess_lbl.Adjustments.Count >= 1:
+        sess_lbl.Adjustments.SetItem(1, 0.22) if hasattr(sess_lbl.Adjustments, "SetItem") else sess_lbl.Adjustments.__setitem__(1, 0.22)
+    sess_lbl.Fill.Visible = -1
+    sess_lbl.Fill.Solid()
+    sess_lbl.Fill.ForeColor.RGB = bgr(PURE_WHITE)
+    sess_lbl.Line.Visible = -1
+    sess_lbl.Line.ForeColor.RGB = bgr(BORDER_SLATE)
+    sess_lbl.Line.Weight = 0.75
+    stf = sess_lbl.TextFrame2
+    stf.VerticalAnchor = 3
+    stf.WordWrap = 0
+    stf.MarginLeft = 6
+    stf.MarginRight = 4
+    str_rng = stf.TextRange
+    str_rng.Text = "User: buildx (Admin)"
+    str_rng.ParagraphFormat.Alignment = 1
+    str_rng.Font.Name = "Calibri"
+    str_rng.Font.Size = 8.5
+    str_rng.Font.Bold = -1
+    str_rng.Font.Fill.ForeColor.RGB = bgr(DEEP_SLATE)
+    y += 24.0
+
+    half_w = (sb_width - 5.0) / 2.0
+    create_styled_button(
+        ws=ws,
+        shape_name="btnDash_SwitchUser",
+        caption="Switch User",
+        macro_name="LogoutAndSwitchUser",
+        left=sb_left,
+        top=y,
+        width=half_w,
+        height=20.0,
+        fill_hex=BTN_INACTIVE_BG,
+        text_hex=SLATE_800,
+        border_hex=BORDER_SLATE,
+        border_pt=0.75,
+        font_size=8.0,
+        bold=True,
+        align=2,
+        corner_radius=0.22,
+    )
+    create_styled_button(
+        ws=ws,
+        shape_name="btnDash_ChangePass",
+        caption="Change Pass",
+        macro_name="OpenChangePasswordForm",
+        left=sb_left + half_w + 5.0,
+        top=y,
+        width=half_w,
+        height=20.0,
+        fill_hex=BTN_INACTIVE_BG,
+        text_hex=SLATE_800,
+        border_hex=BORDER_SLATE,
+        border_pt=0.75,
+        font_size=8.0,
+        bold=True,
+        align=2,
+        corner_radius=0.22,
+    )
+
+    y += 24.0
+    create_styled_button(
+        ws=ws,
+        shape_name="btnDash_BackupNow",
+        caption="Backup Now",
+        macro_name="CreateManualBackup",
+        left=sb_left,
+        top=y,
+        width=sb_width,
+        height=20.5,
+        fill_hex=EMERALD_TEXT,
+        text_hex=PURE_WHITE,
+        border_hex=EMERALD_DARK,
+        border_pt=0.9,
+        font_size=8.5,
+        bold=True,
+        align=2,
+        corner_radius=0.22,
+    )
+    y += 24.0
+
+    ver_pill = ws.Shapes.AddShape(5, sb_left, y, sb_width, 18.0)
+    ver_pill.Name = "lblDash_VersionBadge"
+    if ver_pill.Adjustments.Count >= 1:
+        ver_pill.Adjustments.SetItem(1, 0.22) if hasattr(ver_pill.Adjustments, "SetItem") else ver_pill.Adjustments.__setitem__(1, 0.22)
+    ver_pill.Fill.Visible = -1
+    ver_pill.Fill.Solid()
+    ver_pill.Fill.ForeColor.RGB = bgr(BUILDX_ORANGE_SOFT)
+    ver_pill.Line.Visible = -1
+    ver_pill.Line.ForeColor.RGB = bgr(BUILDX_ORANGE_BORDER)
+    ver_pill.Line.Weight = 0.75
+    vtf = ver_pill.TextFrame2
+    vtf.VerticalAnchor = 3
+    vtf.WordWrap = 0
+    vtf.MarginLeft = 4
+    vtf.MarginRight = 4
+    vtr = vtf.TextRange
+    vtr.Text = f"BuildX Software • {APP_VERSION}"
+    vtr.ParagraphFormat.Alignment = 2
+    vtr.Font.Name = "Calibri"
+    vtr.Font.Size = 8.0
+    vtr.Font.Bold = -1
+    vtr.Font.Fill.ForeColor.RGB = bgr(BUILDX_ORANGE)
+
+    # 2. Executive Canvas Background (D1:P44)
+    ws.Range("D1:P44").Interior.Color = bgr(CANVAS_BG)
+
+    hdr_card = ws.Range("E2:P3")
+    hdr_card.Interior.Color = bgr(PURE_WHITE)
+    set_neumorphic_card_borders(hdr_card)
+
+    ws.Range("E2:K2").Merge()
+    ws.Range("E2").Value = "EXECUTIVE BILLING DASHBOARD"
+    ws.Range("E2").Font.Size = 15
+    ws.Range("E2").Font.Bold = True
+    ws.Range("E2").Font.Color = bgr(DEEP_SLATE)
+    ws.Range("E2").IndentLevel = 1
+    ws.Range("E2").VerticalAlignment = -4107
+
+    ws.Range("E3:K3").Merge()
+    ws.Range("E3").Formula = '=Settings!C6&" — Real-Time Billing & Receivables  •  "&Settings!C21'
+    ws.Range("E3").Font.Size = 9
+    ws.Range("E3").Font.Color = bgr(MUTED_SLATE)
+    ws.Range("E3").IndentLevel = 1
+    ws.Range("E3").VerticalAlignment = -4160
+
+    hdr_top = float(ws.Range("M2").Top) + 8.0
+    hdr_btn_h = 25.0
+    btn_w = 88.0
+    bkp_w = 84.0
+    p_right = float(ws.Range("P2").Left) + float(ws.Range("P2").Width) - 8.0
+
+    create_styled_button(
+        ws=ws,
+        shape_name="btnDash_TopBackup",
+        caption="BACKUP NOW",
+        macro_name="CreateManualBackup",
+        left=p_right - bkp_w,
+        top=hdr_top,
+        width=bkp_w,
+        height=hdr_btn_h,
+        fill_hex=EMERALD_TEXT,
+        text_hex=PURE_WHITE,
+        border_hex=EMERALD_DARK,
+        border_pt=1.25,
+        font_size=8.5,
+        bold=True,
+        align=2,
+        corner_radius=0.22,
+        placement=3,
+        print_object=False,
+    )
+    create_styled_button(
+        ws=ws,
+        shape_name="btnDash_BillExplorer",
+        caption="A-Z Bill Explorer",
+        macro_name="Nav_BillExplorer",
+        left=p_right - bkp_w - btn_w - 6.0,
+        top=hdr_top,
+        width=btn_w,
+        height=hdr_btn_h,
+        fill_hex=BUILDX_ORANGE,
+        text_hex=PURE_WHITE,
+        border_hex=BUILDX_ORANGE_DARK,
+        border_pt=1.0,
+        font_size=8.5,
+        bold=True,
+        align=2,
+        corner_radius=0.22,
+        placement=3,
+        print_object=False,
+    )
+    create_styled_button(
+        ws=ws,
+        shape_name="btnDash_ReceivePayment",
+        caption="+ Receive Payment",
+        macro_name="OpenPaymentEntryBox",
+        left=p_right - bkp_w - (btn_w * 2) - 12.0,
+        top=hdr_top,
+        width=btn_w,
+        height=hdr_btn_h,
+        fill_hex=DEEP_SLATE,
+        text_hex=PURE_WHITE,
+        border_hex="#020617",
+        border_pt=1.0,
+        font_size=8.5,
+        bold=True,
+        align=2,
+        corner_radius=0.22,
+        placement=3,
+        print_object=False,
+    )
+    create_styled_button(
+        ws=ws,
+        shape_name="btnDash_AddCustomer",
+        caption="+ Add Customer",
+        macro_name="Nav_QuickAddCustomer",
+        left=p_right - bkp_w - (btn_w * 3) - 18.0,
+        top=hdr_top,
+        width=btn_w,
+        height=hdr_btn_h,
+        fill_hex=BUILDX_ORANGE_SOFT,
+        text_hex=BUILDX_ORANGE,
+        border_hex=BUILDX_ORANGE_BORDER,
+        border_pt=1.0,
+        font_size=8.5,
+        bold=True,
+        align=2,
+        corner_radius=0.22,
+        placement=3,
+        print_object=False,
+    )
+
+    # 3. KPI Card Strip (Rows 5:8 -> 5 cards incl. TOTAL PRESENT DUE)
+    kpi_specs = [
+        (
+            "E", "F", BUILDX_ORANGE, "TOTAL BILLED",
+            "=SUM('06_Bill_Register'!$K$7:$K$5002)", "#,##0",
+            '="Paid Bills: "&COUNTIF(\'06_Bill_Register\'!$N$7:$N$5002,"Paid")',
+        ),
+        (
+            "G", "H", CRIMSON_TEXT, "TOTAL PRESENT DUE",
+            "=SUM('08_Customer_Master'!$J$11:$J$502)+SUM('06_Bill_Register'!$K$7:$K$5002)-SUM('11_Payment_Register'!$I$7:$I$5002)-SUM('11_Payment_Register'!$K$7:$K$5002)", "#,##0",
+            '="Collected: "&TEXT(SUM(\'11_Payment_Register\'!$I$7:$I$5002)+SUM(\'11_Payment_Register\'!$K$7:$K$5002),"#,##0")&" | B/F: "&TEXT(SUM(\'08_Customer_Master\'!$J$11:$J$502),"#,##0")',
+        ),
+        (
+            "I", "J", SOFT_BLUE, "SAVED BILLS",
+            "=COUNTA('06_Bill_Register'!$A$7:$A$5002)", "#,##0",
+            '="Avg: "&TEXT(IFERROR(SUM(\'06_Bill_Register\'!$K$7:$K$5002)/COUNTA(\'06_Bill_Register\'!$A$7:$A$5002),0),"#,##0")',
+        ),
+        (
+            "L", "M", EMERALD_TEXT, "ACTIVE CUSTOMERS",
+            '=COUNTIF(\'08_Customer_Master\'!$F$11:$F$502,"Active")', "#,##0",
+            '="Billed Clients: "&COUNTIF(\'08_Customer_Master\'!$G$11:$G$502,">0")',
+        ),
+        (
+            "N", "P", AMBER_TEXT, "TOTAL FUEL SOLD (L)",
+            '=SUMIFS(\'07_Bill_Items_DB\'!$F$7:$F$15002,\'07_Bill_Items_DB\'!$D$7:$D$15002,"Octen")'
+            '+SUMIFS(\'07_Bill_Items_DB\'!$F$7:$F$15002,\'07_Bill_Items_DB\'!$D$7:$D$15002,"Petrol")'
+            '+SUMIFS(\'07_Bill_Items_DB\'!$F$7:$F$15002,\'07_Bill_Items_DB\'!$D$7:$D$15002,"Diesel")',
+            "#,##0.00",
+            '="Active Products: "&COUNTIF(\'09_Product_Master\'!$F$8:$F$202,"Active")',
+        ),
+    ]
+
+    for c1, c2, top_hex, title_txt, val_formula, num_fmt, sub_formula in kpi_specs:
+        card = ws.Range(f"{c1}5:{c2}8")
+        card.Interior.Color = bgr(PURE_WHITE)
+        set_neumorphic_card_borders(card)
+        top_bar = card.Borders(8)
+        top_bar.LineStyle = 1
+        top_bar.Weight = 4
+        top_bar.Color = bgr(top_hex)
+
+        ws.Range(f"{c1}5:{c2}5").Merge()
+        t_cell = ws.Range(f"{c1}5")
+        t_cell.Value = title_txt
+        t_cell.Font.Size = 8.5
+        t_cell.Font.Bold = True
+        t_cell.Font.Color = bgr(MUTED_SLATE)
+        t_cell.IndentLevel = 1
+        t_cell.VerticalAlignment = -4107
+
+        ws.Range(f"{c1}6:{c2}6").Merge()
+        v_cell = ws.Range(f"{c1}6")
+        v_cell.Formula = val_formula
+        v_cell.NumberFormat = num_fmt
+        v_cell.Font.Size = 16
+        v_cell.Font.Bold = True
+        v_cell.Font.Color = bgr(DEEP_SLATE)
+        v_cell.HorizontalAlignment = -4131
+        v_cell.IndentLevel = 1
+        v_cell.VerticalAlignment = -4108
+
+        ws.Range(f"{c1}7:{c2}7").Merge()
+        s_cell = ws.Range(f"{c1}7")
+        s_cell.Formula = sub_formula
+        s_cell.Font.Size = 8.5
+        s_cell.Font.Color = bgr(MUTED_SLATE)
+        s_cell.IndentLevel = 1
+        s_cell.VerticalAlignment = -4160
+
+    # 4a. Left Card: Monthly Billing Performance (2026) -> E25:J39
+    left_card = ws.Range("E25:J39")
+    left_card.Interior.Color = bgr(PURE_WHITE)
+    set_outer_border(left_card, BORDER_HAIRLINE, weight=2)
+
+    ws.Range("E25:J25").Merge()
+    ws.Range("E25").Value = "MONTHLY BILLING PERFORMANCE (2026)"
+    ws.Range("E25").Font.Size = 10.5
+    ws.Range("E25").Font.Bold = True
+    ws.Range("E25").Font.Color = bgr(DEEP_SLATE)
+    ws.Range("E25").IndentLevel = 1
+    ws.Range("E25").VerticalAlignment = -4108
+    m_bdr = ws.Range("E25:J25").Borders(9)
+    m_bdr.LineStyle = 1
+    m_bdr.Weight = -4138
+    m_bdr.Color = bgr(BUILDX_ORANGE)
+
+    m_headers = [
+        ("E", "Month", -4131),
+        ("F", "Bills", -4152),
+        ("G", "Subtotal", -4152),
+        ("H", "Grand Total", -4152),
+        ("I", "Share %", -4152),
+        ("J", "Avg Bill", -4152),
+    ]
+    ws.Range("E26:J26").Interior.Color = bgr(COOL_SLATE)
+    set_grid_borders(ws.Range("E26:J26"), BORDER_SLATE, weight=2)
+    for col, htxt, halign in m_headers:
+        c = ws.Range(f"{col}26")
+        c.Value = htxt
+        c.Font.Size = 9.5
+        c.Font.Bold = True
+        c.Font.Color = bgr(DEEP_SLATE)
+        c.HorizontalAlignment = halign
+        c.VerticalAlignment = -4108
+        if halign == -4131:
+            c.IndentLevel = 1
+
+    months = [
+        "January 2026", "February 2026", "March 2026", "April 2026",
+        "May 2026", "June 2026", "July 2026", "August 2026",
+        "September 2026", "October 2026", "November 2026", "December 2026",
+    ]
+    for idx, mname in enumerate(months):
+        r = 27 + idx
+        bg_hex = PURE_WHITE if idx % 2 == 0 else CANVAS_BG
+        ws.Range(f"E{r}:J{r}").Interior.Color = bgr(bg_hex)
+        set_grid_borders(ws.Range(f"E{r}:J{r}"), BORDER_HAIRLINE, weight=2)
+
+        ws.Range(f"E{r}").Value = mname
+        ws.Range(f"E{r}").Font.Color = bgr(SLATE_700)
+        ws.Range(f"E{r}").IndentLevel = 1
+
+        ws.Range(f"F{r}").Formula = f"=COUNTIF('06_Bill_Register'!$C$7:$C$5002,E{r})"
+        ws.Range(f"F{r}").NumberFormat = "#,##0"
+
+        ws.Range(f"G{r}").Formula = f"=SUMIF('06_Bill_Register'!$C$7:$C$5002,E{r},'06_Bill_Register'!$H$7:$H$5002)"
+        ws.Range(f"G{r}").NumberFormat = "#,##0.00"
+
+        ws.Range(f"H{r}").Formula = f"=SUMIF('06_Bill_Register'!$C$7:$C$5002,E{r},'06_Bill_Register'!$K$7:$K$5002)"
+        ws.Range(f"H{r}").NumberFormat = "#,##0.00"
+        ws.Range(f"H{r}").Font.Bold = True
+
+        ws.Range(f"I{r}").Formula = f"=IF($H$39=0,0,H{r}/$H$39)"
+        ws.Range(f"I{r}").NumberFormat = "0.0%"
+        ws.Range(f"I{r}").Font.Color = bgr(MUTED_SLATE)
+
+        ws.Range(f"J{r}").Formula = f"=IF(F{r}=0,0,H{r}/F{r})"
+        ws.Range(f"J{r}").NumberFormat = "#,##0"
+        ws.Range(f"J{r}").Font.Color = bgr(MUTED_SLATE)
+
+        ws.Range(f"F{r}:J{r}").HorizontalAlignment = -4152
+
+    tot_rng = ws.Range("E39:J39")
+    tot_rng.Interior.Color = bgr(BUILDX_ORANGE_SOFT)
+    set_grid_borders(tot_rng, BORDER_HAIRLINE, weight=2)
+    tot_top = tot_rng.Borders(8)
+    tot_top.LineStyle = 1
+    tot_top.Weight = -4138
+    tot_top.Color = bgr(BUILDX_ORANGE)
+
+    ws.Range("E39").Value = "ANNUAL TOTAL"
+    ws.Range("E39").IndentLevel = 1
+    ws.Range("F39").Formula = "=SUM(F27:F38)"
+    ws.Range("F39").NumberFormat = "#,##0"
+    ws.Range("G39").Formula = "=SUM(G27:G38)"
+    ws.Range("G39").NumberFormat = "#,##0.00"
+    ws.Range("H39").Formula = "=SUM(H27:H38)"
+    ws.Range("H39").NumberFormat = "#,##0.00"
+    ws.Range("I39").Formula = "=SUM(I27:I38)"
+    ws.Range("I39").NumberFormat = "0.0%"
+    ws.Range("J39").Formula = "=IF(F39=0,0,H39/F39)"
+    ws.Range("J39").NumberFormat = "#,##0"
+    ws.Range("F39:J39").HorizontalAlignment = -4152
+    tot_rng.Font.Bold = True
+    tot_rng.Font.Color = bgr(DEEP_SLATE)
+
+    # 4b. Right Card Top Block: Product Group Breakdown -> L25:P30
+    pg_card = ws.Range("L25:P30")
+    pg_card.Interior.Color = bgr(PURE_WHITE)
+    set_outer_border(pg_card, BORDER_HAIRLINE, weight=2)
+
+    ws.Range("L25:P25").Merge()
+    ws.Range("L25").Value = "PRODUCT GROUP BREAKDOWN"
+    ws.Range("L25").Font.Size = 10.5
+    ws.Range("L25").Font.Bold = True
+    ws.Range("L25").Font.Color = bgr(DEEP_SLATE)
+    ws.Range("L25").IndentLevel = 1
+    ws.Range("L25").VerticalAlignment = -4108
+    pg_bdr = ws.Range("L25:P25").Borders(9)
+    pg_bdr.LineStyle = 1
+    pg_bdr.Weight = -4138
+    pg_bdr.Color = bgr(BUILDX_ORANGE)
+
+    pg_headers = [
+        ("L", "Product Group", -4131),
+        ("M", "Qty", -4152),
+        ("N", "Revenue", -4152),
+        ("O", "Share %", -4152),
+        ("P", "Avg Rate", -4152),
+    ]
+    ws.Range("L26:P26").Interior.Color = bgr(COOL_SLATE)
+    set_grid_borders(ws.Range("L26:P26"), BORDER_SLATE, weight=2)
+    for col, htxt, halign in pg_headers:
+        c = ws.Range(f"{col}26")
+        c.Value = htxt
+        c.Font.Size = 9.5
+        c.Font.Bold = True
+        c.Font.Color = bgr(DEEP_SLATE)
+        c.HorizontalAlignment = halign
+        c.VerticalAlignment = -4108
+        if halign == -4131:
+            c.IndentLevel = 1
+
+    prod_groups = [
+        (
+            "Octen",
+            '=SUMIFS(\'07_Bill_Items_DB\'!$F$7:$F$15002,\'07_Bill_Items_DB\'!$D$7:$D$15002,"Octen")',
+            '=SUMIFS(\'07_Bill_Items_DB\'!$H$7:$H$15002,\'07_Bill_Items_DB\'!$D$7:$D$15002,"Octen")',
+        ),
+        (
+            "Petrol",
+            '=SUMIFS(\'07_Bill_Items_DB\'!$F$7:$F$15002,\'07_Bill_Items_DB\'!$D$7:$D$15002,"Petrol")',
+            '=SUMIFS(\'07_Bill_Items_DB\'!$H$7:$H$15002,\'07_Bill_Items_DB\'!$D$7:$D$15002,"Petrol")',
+        ),
+        (
+            "Diesel",
+            '=SUMIFS(\'07_Bill_Items_DB\'!$F$7:$F$15002,\'07_Bill_Items_DB\'!$D$7:$D$15002,"Diesel")',
+            '=SUMIFS(\'07_Bill_Items_DB\'!$H$7:$H$15002,\'07_Bill_Items_DB\'!$D$7:$D$15002,"Diesel")',
+        ),
+        (
+            "Lubricants & Others",
+            '=SUMIFS(\'07_Bill_Items_DB\'!$F$7:$F$15002,\'07_Bill_Items_DB\'!$D$7:$D$15002,"<>Octen",\'07_Bill_Items_DB\'!$D$7:$D$15002,"<>Petrol",\'07_Bill_Items_DB\'!$D$7:$D$15002,"<>Diesel")',
+            '=SUMIFS(\'07_Bill_Items_DB\'!$H$7:$H$15002,\'07_Bill_Items_DB\'!$D$7:$D$15002,"<>Octen",\'07_Bill_Items_DB\'!$D$7:$D$15002,"<>Petrol",\'07_Bill_Items_DB\'!$D$7:$D$15002,"<>Diesel")',
+        ),
+    ]
+    for idx, (gname, qty_f, rev_f) in enumerate(prod_groups):
+        r = 27 + idx
+        bg_hex = PURE_WHITE if idx % 2 == 0 else CANVAS_BG
+        ws.Range(f"L{r}:P{r}").Interior.Color = bgr(bg_hex)
+        set_grid_borders(ws.Range(f"L{r}:P{r}"), BORDER_HAIRLINE, weight=2)
+
+        ws.Range(f"L{r}").Value = gname
+        ws.Range(f"L{r}").IndentLevel = 1
+        ws.Range(f"L{r}").Font.Color = bgr(SLATE_700)
+
+        ws.Range(f"M{r}").Formula = qty_f
+        ws.Range(f"M{r}").NumberFormat = "#,##0.00"
+        ws.Range(f"N{r}").Formula = rev_f
+        ws.Range(f"N{r}").NumberFormat = "#,##0.00"
+        ws.Range(f"N{r}").Font.Bold = True
+        ws.Range(f"O{r}").Formula = f"=IF(SUM($N$27:$N$30)=0,0,N{r}/SUM($N$27:$N$30))"
+        ws.Range(f"O{r}").NumberFormat = "0.0%"
+        ws.Range(f"O{r}").Font.Color = bgr(MUTED_SLATE)
+        ws.Range(f"P{r}").Formula = f"=IF(M{r}=0,0,N{r}/M{r})"
+        ws.Range(f"P{r}").NumberFormat = "#,##0.00"
+        ws.Range(f"P{r}").Font.Color = bgr(MUTED_SLATE)
+        ws.Range(f"M{r}:P{r}").HorizontalAlignment = -4152
+
+    # 4c. Right Card Bottom Block: Top 5 Billed Customers -> L32:P39
+    top_card = ws.Range("L32:P39")
+    top_card.Interior.Color = bgr(PURE_WHITE)
+    set_outer_border(top_card, BORDER_HAIRLINE, weight=2)
+
+    ws.Range("L32:P32").Merge()
+    ws.Range("L32").Value = "TOP 5 BILLED CUSTOMERS"
+    ws.Range("L32").Font.Size = 10.5
+    ws.Range("L32").Font.Bold = True
+    ws.Range("L32").Font.Color = bgr(DEEP_SLATE)
+    ws.Range("L32").IndentLevel = 1
+    ws.Range("L32").VerticalAlignment = -4108
+    tc_bdr = ws.Range("L32:P32").Borders(9)
+    tc_bdr.LineStyle = 1
+    tc_bdr.Weight = -4138
+    tc_bdr.Color = bgr(BUILDX_ORANGE)
+
+    ws.Range("L33:P33").Interior.Color = bgr(COOL_SLATE)
+    set_grid_borders(ws.Range("L33:P33"), BORDER_SLATE, weight=2)
+    ws.Range("L33:M33").Merge()
+    ws.Range("L33").Value = "Customer Name"
+    ws.Range("L33").HorizontalAlignment = -4131
+    ws.Range("L33").IndentLevel = 1
+    ws.Range("N33").Value = "Cust ID"
+    ws.Range("N33").HorizontalAlignment = -4108
+    ws.Range("O33").Value = "Bills"
+    ws.Range("O33").HorizontalAlignment = -4152
+    ws.Range("P33").Value = "Total Billed"
+    ws.Range("P33").HorizontalAlignment = -4152
+    ws.Range("L33:P33").Font.Size = 9.5
+    ws.Range("L33:P33").Font.Bold = True
+    ws.Range("L33:P33").Font.Color = bgr(DEEP_SLATE)
+    ws.Range("L33:P33").VerticalAlignment = -4108
+
+    for k in range(1, 6):
+        r = 33 + k
+        bg_hex = BUILDX_ORANGE_SOFT if k == 1 else (PURE_WHITE if k % 2 == 0 else CANVAS_BG)
+        row_rng = ws.Range(f"L{r}:P{r}")
+        row_rng.Interior.Color = bgr(bg_hex)
+        set_grid_borders(row_rng, BORDER_HAIRLINE, weight=2)
+
+        ws.Range(f"L{r}:M{r}").Merge()
+        lg_expr = f"LARGE('08_Customer_Master'!$G$11:$G$502,{k})"
+        ws.Range(f"L{r}").Formula = (
+            f'=IF({lg_expr}<=0,"",INDEX(\'08_Customer_Master\'!$C$11:$C$502,'
+            f'MATCH({lg_expr},\'08_Customer_Master\'!$G$11:$G$502,0)))'
+        )
+        ws.Range(f"L{r}").IndentLevel = 1
+        ws.Range(f"L{r}").Font.Color = bgr(DEEP_SLATE if k == 1 else SLATE_700)
+        ws.Range(f"L{r}").Font.Bold = (k == 1)
+
+        ws.Range(f"N{r}").Formula = (
+            f'=IF(L{r}="","",INDEX(\'08_Customer_Master\'!$A$11:$A$502,'
+            f'MATCH({lg_expr},\'08_Customer_Master\'!$G$11:$G$502,0)))'
+        )
+        ws.Range(f"N{r}").NumberFormat = "0"
+        ws.Range(f"N{r}").HorizontalAlignment = -4108
+        ws.Range(f"N{r}").Font.Color = bgr(MUTED_SLATE)
+
+        ws.Range(f"O{r}").Formula = f'=IF(N{r}="","",COUNTIF(\'06_Bill_Register\'!$D$7:$D$5002,N{r}))'
+        ws.Range(f"O{r}").NumberFormat = "#,##0"
+        ws.Range(f"O{r}").HorizontalAlignment = -4152
+
+        ws.Range(f"P{r}").Formula = f'=IF(L{r}="","",{lg_expr})'
+        ws.Range(f"P{r}").NumberFormat = "#,##0.00"
+        ws.Range(f"P{r}").HorizontalAlignment = -4152
+        ws.Range(f"P{r}").Font.Bold = True
+        ws.Range(f"P{r}").Font.Color = bgr(BUILDX_ORANGE if k == 1 else DEEP_SLATE)
+
+    t5_tot = ws.Range("L39:P39")
+    t5_tot.Interior.Color = bgr(CANVAS_BG)
+    set_grid_borders(t5_tot, BORDER_HAIRLINE, weight=2)
+    ws.Range("L39:O39").Merge()
+    ws.Range("L39").Value = "TOP 5 CUSTOMERS SUBTOTAL"
+    ws.Range("L39").IndentLevel = 1
+    ws.Range("L39").Font.Size = 9
+    ws.Range("L39").Font.Bold = True
+    ws.Range("L39").Font.Color = bgr(SLATE_700)
+    ws.Range("P39").Formula = "=SUM(P34:P38)"
+    ws.Range("P39").NumberFormat = "#,##0.00"
+    ws.Range("P39").HorizontalAlignment = -4152
+    ws.Range("P39").Font.Bold = True
+    ws.Range("P39").Font.Color = bgr(DEEP_SLATE)
+
+    # 5. Charts Row (Rows 10:23)
+    c1_left = float(ws.Range("E10").Left)
+    c1_top = float(ws.Range("E10").Top)
+    c1_width = float(ws.Range("J10").Left) + float(ws.Range("J10").Width) - c1_left
+    c1_height = float(ws.Range("E23").Top) + float(ws.Range("E23").Height) - c1_top
+
+    co1 = ws.ChartObjects().Add(c1_left, c1_top, c1_width, c1_height)
+    co1.Name = "chtMonthlyRevenue"
+    ch1 = co1.Chart
+    ch1.ChartType = 51
+    while ch1.SeriesCollection().Count > 0:
+        ch1.SeriesCollection(1).Delete()
+    s1 = ch1.SeriesCollection().NewSeries()
+    s1.Name = "Grand Total"
+    s1.XValues = ws.Range("E27:E38")
+    s1.Values = ws.Range("H27:H38")
+    s1.Format.Fill.Visible = -1
+    s1.Format.Fill.Solid()
+    s1.Format.Fill.ForeColor.RGB = bgr(BUILDX_ORANGE)
+    s1.Format.Line.Visible = 0
+
+    ch1.HasLegend = False
+    ch1.HasTitle = True
+    ch1.ChartTitle.Text = "Monthly Billed Revenue (2026)"
+    ch1.ChartTitle.Font.Name = "Calibri"
+    ch1.ChartTitle.Font.Size = 11
+    ch1.ChartTitle.Font.Bold = True
+    ch1.ChartTitle.Font.Color = bgr(DEEP_SLATE)
+
+    ch1.ChartArea.Format.Fill.Solid()
+    ch1.ChartArea.Format.Fill.ForeColor.RGB = bgr(PURE_WHITE)
+    ch1.ChartArea.Format.Line.Visible = -1
+    ch1.ChartArea.Format.Line.ForeColor.RGB = bgr(BORDER_HAIRLINE)
+    ch1.ChartArea.Format.Line.Weight = 1.0
+    ch1.PlotArea.Format.Fill.Solid()
+    ch1.PlotArea.Format.Fill.ForeColor.RGB = bgr(PURE_WHITE)
+    ch1.PlotArea.Format.Line.Visible = 0
+    try:
+        co1.RoundedCorners = True
+        co1.ShapeRange.Shadow.Visible = -1
+        co1.ShapeRange.Shadow.OffsetX = 1.5
+        co1.ShapeRange.Shadow.OffsetY = 2.5
+        co1.ShapeRange.Shadow.Blur = 6.0
+        co1.ShapeRange.Shadow.Transparency = 0.80
+    except Exception:
+        pass
+
+    ax_x = ch1.Axes(1)
+    ax_x.TickLabels.Font.Name = "Calibri"
+    ax_x.TickLabels.Font.Size = 8
+    ax_x.TickLabels.Font.Color = bgr(MUTED_SLATE)
+    ax_x.Format.Line.ForeColor.RGB = bgr(BORDER_HAIRLINE)
+
+    ax_y = ch1.Axes(2)
+    ax_y.TickLabels.NumberFormat = "#,##0"
+    ax_y.TickLabels.Font.Name = "Calibri"
+    ax_y.TickLabels.Font.Size = 8.5
+    ax_y.TickLabels.Font.Color = bgr(MUTED_SLATE)
+    ax_y.Format.Line.Visible = 0
+    ax_y.HasMajorGridlines = True
+    ax_y.MajorGridlines.Format.Line.ForeColor.RGB = bgr(BORDER_HAIRLINE)
+    ax_y.MajorGridlines.Format.Line.Weight = 0.75
+
+    c2_left = float(ws.Range("L10").Left)
+    c2_top = float(ws.Range("L10").Top)
+    c2_width = float(ws.Range("P10").Left) + float(ws.Range("P10").Width) - c2_left
+    c2_height = float(ws.Range("L23").Top) + float(ws.Range("L23").Height) - c2_top
+
+    co2 = ws.ChartObjects().Add(c2_left, c2_top, c2_width, c2_height)
+    co2.Name = "chtSalesMix"
+    ch2 = co2.Chart
+    ch2.ChartType = -4120
+    while ch2.SeriesCollection().Count > 0:
+        ch2.SeriesCollection(1).Delete()
+    s2 = ch2.SeriesCollection().NewSeries()
+    s2.Name = "Sales Mix"
+    s2.XValues = ws.Range("L27:L30")
+    s2.Values = ws.Range("N27:N30")
+
+    slice_colors = [BUILDX_ORANGE, CHART_BLUE, EMERALD_TEXT, MUTED_LIGHT]
+    for pt_idx, hex_col in enumerate(slice_colors, start=1):
+        pt = s2.Points(pt_idx)
+        pt.Format.Fill.Visible = -1
+        pt.Format.Fill.Solid()
+        pt.Format.Fill.ForeColor.RGB = bgr(hex_col)
+        pt.Format.Line.Visible = -1
+        pt.Format.Line.ForeColor.RGB = bgr(PURE_WHITE)
+        pt.Format.Line.Weight = 1.5
+
+    s2.ApplyDataLabels()
+    dl = s2.DataLabels()
+    dl.ShowPercentage = True
+    dl.ShowValue = False
+    dl.ShowCategoryName = False
+    dl.ShowSeriesName = False
+    dl.Font.Name = "Calibri"
+    dl.Font.Size = 8.5
+    dl.Font.Bold = True
+    dl.Font.Color = bgr(PURE_WHITE)
+
+    ch2.HasLegend = True
+    ch2.Legend.Position = -4107
+    ch2.Legend.Font.Name = "Calibri"
+    ch2.Legend.Font.Size = 8.5
+    ch2.Legend.Font.Color = bgr(SLATE_700)
+
+    ch2.HasTitle = True
+    ch2.ChartTitle.Text = "Sales Mix by Product Group"
+    ch2.ChartTitle.Font.Name = "Calibri"
+    ch2.ChartTitle.Font.Size = 11
+    ch2.ChartTitle.Font.Bold = True
+    ch2.ChartTitle.Font.Color = bgr(DEEP_SLATE)
+
+    ch2.ChartArea.Format.Fill.Solid()
+    ch2.ChartArea.Format.Fill.ForeColor.RGB = bgr(PURE_WHITE)
+    ch2.ChartArea.Format.Line.Visible = -1
+    ch2.ChartArea.Format.Line.ForeColor.RGB = bgr(BORDER_HAIRLINE)
+    ch2.ChartArea.Format.Line.Weight = 1.0
+    ch2.PlotArea.Format.Fill.Solid()
+    ch2.PlotArea.Format.Fill.ForeColor.RGB = bgr(PURE_WHITE)
+    try:
+        co2.RoundedCorners = True
+        co2.ShapeRange.Shadow.Visible = -1
+        co2.ShapeRange.Shadow.OffsetX = 1.5
+        co2.ShapeRange.Shadow.OffsetY = 2.5
+        co2.ShapeRange.Shadow.Blur = 6.0
+        co2.ShapeRange.Shadow.Transparency = 0.80
+    except Exception:
+        pass
+
+
+# ---------------------------------------------------------------------------
+# Section 4: 15-Year Scaling, 10_Vehicle_Master, Banners, Print, Buttons & CF
+# ---------------------------------------------------------------------------
+
+def scale_workbook_ranges_and_explorer(wb) -> None:
+    """Scale 06_Bill_Register (rows 7..5002) & formulas (to 15002 items) and upgrade 05_Bill_Explorer (2025-2045)."""
+    ws_reg = wb.Worksheets("06_Bill_Register")
+    ws_reg.Range("C7").Formula = '=IF(B7="","",TEXT(B7,"mmmm yyyy"))'
+    ws_reg.Range("E7").Formula = '=IF(D7="","",IFERROR(INDEX(\'08_Customer_Master\'!$C$11:$C$502,MATCH(D7,\'08_Customer_Master\'!$A$11:$A$502,0)),"Unknown"))'
+    ws_reg.Range("H7").Formula = '=IF(A7="","",SUMIFS(\'07_Bill_Items_DB\'!$H$7:$H$15002,\'07_Bill_Items_DB\'!$B$7:$B$15002,A7))'
+    ws_reg.Range("J7").Formula = '=IF(A7="","",ROUND(H7*I7,2))'
+    ws_reg.Range("K7").Formula = '=IF(A7="","",ROUND(H7+J7+M7,2))'
+    ws_reg.Range("M7").Formula = '=IF(A7="","",ROUND(H7*L7,2))'
+    ws_reg.Range("O7").Formula = '=IF(A7="","",UPPER(E7)&"|"&UPPER(F7)&"|"&A7)'
+    ws_reg.Range("P7").Formula = '=IF(AND(A7<>"",C7=\'05_Bill_Explorer\'!$C$7),COUNTIFS($C$7:$C$5002,\'05_Bill_Explorer\'!$C$7,$O$7:$O$5002,"<"&O7)+1,"")'
+
+    for col in ("C", "E", "H", "J", "K", "M", "O", "P"):
+        ws_reg.Range(f"{col}7").AutoFill(Destination=ws_reg.Range(f"{col}7:{col}5002"))
+
+    ws_reg.Range("D7:D5002").NumberFormat = "0"
+    ws_reg.Range("G7:G5002").NumberFormat = "#,##0"
+    ws_reg.Range("H7:H5002").NumberFormat = "#,##0.00"
+    ws_reg.Range("J7:K5002").NumberFormat = "#,##0.00"
+    ws_reg.Range("M7:M5002").NumberFormat = "#,##0.00"
+
+    ws_cust = wb.Worksheets("08_Customer_Master")
+    ws_cust.Range("A8").Formula = "=IF(COUNTA(A11:A5002)=0,1001,MAX(A11:A5002)+1)"
+    tbl_cust = ws_cust.ListObjects("tblCustomers")
+    if tbl_cust.DataBodyRange is not None:
+        n_cust = tbl_cust.DataBodyRange.Rows.Count
+        ws_cust.Range("G11").Formula = "=SUMIFS('06_Bill_Register'!$K$7:$K$5002,'06_Bill_Register'!$D$7:$D$5002,A11)"
+        if n_cust > 1:
+            ws_cust.Range("G11").AutoFill(Destination=ws_cust.Range(f"G11:G{10 + n_cust}"))
+
+    ws_prod = wb.Worksheets("09_Product_Master")
+    tbl_prod = ws_prod.ListObjects("tblProducts")
+    if tbl_prod.DataBodyRange is not None:
+        n_prod = tbl_prod.DataBodyRange.Rows.Count
+        ws_prod.Range("G8").Formula = "=SUMIFS('07_Bill_Items_DB'!$F$7:$F$15002,'07_Bill_Items_DB'!$D$7:$D$15002,B8)"
+        if n_prod > 1:
+            ws_prod.Range("G8").AutoFill(Destination=ws_prod.Range(f"G8:G{7 + n_prod}"))
+
     # Upgrade 05_Bill_Explorer -> Year Selector (B7: 2025-2045) + Month Name list (A11:A22)
     ws_exp = wb.Worksheets("05_Bill_Explorer")
     ws_exp.Range("A7:B7").UnMerge()

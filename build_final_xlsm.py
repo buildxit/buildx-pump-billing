@@ -468,6 +468,7 @@ Public Sub SaveOrUpdateBill()
     Dim actionLabel As String
     actionLabel = IIf(isUpdate, "updated", "saved")
     modSecurity.LogAudit "CreditMemo", IIf(isUpdate, "BILL_UPDATED", "BILL_SAVED"), memoNo & " | Cust:" & CStr(custIdVal) & " | Total:" & Format(Val(wsMemo.Range("J38").Value), "#,##0.00")
+    modBackupVersion.SafeAutoSaveWorkbook
     MsgBox "Bill '" & memoNo & "' " & actionLabel & " successfully!" & vbCrLf & _
            "Line Items: " & itemSeq & vbCrLf & _
            "Grand Total: BDT " & Format(Val(wsMemo.Range("J38").Value), "#,##0.00"), _
@@ -875,6 +876,7 @@ Public Sub AddNewCustomer()
     Application.Calculate
 
     modSecurity.LogAudit "Customers", "CUSTOMER_ADDED", "ID:" & CStr(newId) & " | " & custName & " | B/F:" & Format(bfAmt, "#,##0.00")
+    modBackupVersion.SafeAutoSaveWorkbook
 
     MsgBox "New customer added to tblCustomers!" & vbCrLf & _
            "Customer ID: " & CStr(newId) & vbCrLf & _
@@ -1274,6 +1276,7 @@ Public Sub QuickAddMemoVehicleDirect(ByVal vehNo As String, Optional ByVal vehTy
     AdjustMemoWrapRowHeights wsMemo
     wsMemo.Activate
     wsMemo.Range("J15").Select
+    modBackupVersion.SafeAutoSaveWorkbook
 
     If Not silentMode Then
         If alreadyExists Then
@@ -1384,6 +1387,7 @@ Public Sub AddNewVehicle()
     Application.Calculate
 
     modSecurity.LogAudit "Vehicles", "VEHICLE_ADDED", "Cust:" & custStr & " | Vehicle:" & vehNo
+    modBackupVersion.SafeAutoSaveWorkbook
 
     MsgBox "Vehicle added to tblVehicles!" & vbCrLf & _
            "Customer: " & custNameCheck & " (" & custStr & ")" & vbCrLf & _
@@ -3031,6 +3035,7 @@ Public Function MergeItemsIntoExistingBill(ByVal targetMemo As String, ByRef new
     Application.Calculate
 
     modSecurity.LogAudit "CreditMemo", "BILL_MERGED_EXISTING", targetMemo & " | AddedItems:" & CStr(newCount) & " | Total:" & Format(Val(wsMemo.Range("J38").Value), "#,##0.00")
+    modBackupVersion.SafeAutoSaveWorkbook
     MsgBox "Added to existing bill '" & targetMemo & "' successfully!" & vbCrLf & _
            "Total Line Items: " & mCount & vbCrLf & _
            "Updated Grand Total: BDT " & Format(Val(wsMemo.Range("J38").Value), "#,##0.00"), _
@@ -4011,6 +4016,8 @@ Private Sub Workbook_BeforeClose(Cancel As Boolean)
     On Error Resume Next
     If modSecurity.gIsLoggedIn Then
         modSecurity.LogAudit "Security", "USER_LOGOUT", "Workbook closed"
+        modBackupVersion.SafeAutoSaveWorkbook
+        modBackupVersion.CreateAutoBackupIfNeeded
     End If
     modSecurity.RestoreExcelChrome
 End Sub
@@ -4552,6 +4559,44 @@ Public Sub CreateManualBackup()
 
 ErrHandler:
     MsgBox "Error creating backup (" & Err.Number & "): " & Err.Description, vbCritical, "Backup Error"
+End Sub
+
+Public Sub SafeAutoSaveWorkbook()
+    On Error Resume Next
+    If ThisWorkbook.Path = "" Then Exit Sub
+    If ThisWorkbook.ReadOnly Then Exit Sub
+    If Not ThisWorkbook.Saved Then
+        Dim prevAlerts As Boolean
+        prevAlerts = Application.DisplayAlerts
+        Application.DisplayAlerts = False
+        ThisWorkbook.Save
+        Application.DisplayAlerts = prevAlerts
+    End If
+    Err.Clear
+End Sub
+
+Public Sub CreateAutoBackupIfNeeded()
+    On Error Resume Next
+    If ThisWorkbook.Path = "" Then Exit Sub
+
+    Dim backupDir As String
+    backupDir = ThisWorkbook.Path & "\Backups"
+    If Dir(backupDir, vbDirectory) = "" Then
+        MkDir backupDir
+    End If
+    If Dir(backupDir, vbDirectory) = "" Then
+        Err.Clear
+        Exit Sub
+    End If
+
+    Dim autoName As String
+    Dim autoPath As String
+    autoName = "AutoBackup_" & Format(Now, "yyyymmdd_hhnnss") & ".xlsm"
+    autoPath = backupDir & "\" & autoName
+
+    ThisWorkbook.SaveCopyAs autoPath
+    RotateNamedBackups backupDir, "AutoBackup_*.xlsm", 30
+    Err.Clear
 End Sub
 
 Public Sub PickGoogleDriveBackupFolder()
@@ -5563,6 +5608,7 @@ Private Sub MigrateFromOldWorkbookCore(ByVal explicitOldPath As String, ByVal si
     For Each wsProtAny In ThisWorkbook.Worksheets
         ProtectTargetSheet wsProtAny
     Next wsProtAny
+    SafeAutoSaveWorkbook
 
     If Not silentMode Then
         MsgBox "Data migration completed safely!" & vbCrLf & vbCrLf & _
@@ -6994,6 +7040,7 @@ NextSrcRow:
     Application.EnableEvents = prevEvents
     Application.DisplayAlerts = prevAlerts
     Application.ScreenUpdating = prevScreen
+    SafeAutoSaveWorkbook
 
     If Not silentMode Then
         MsgBox "Customer & Vehicle import completed cleanly!" & vbCrLf & vbCrLf & _
@@ -7752,6 +7799,7 @@ CleanUp:
     Else
         modSecurity.LogAudit "DailySales", "DAILY_SALE_ADDED", outEntryId & " | Cust:" & cidClean & " | " & prodClean & " x " & Format(qtyVal, "#,##0.00")
     End If
+    modBackupVersion.SafeAutoSaveWorkbook
     SaveDailySaleFromPopup = True
     Exit Function
 
@@ -8047,6 +8095,7 @@ Public Sub AddDailySalesEntry()
     Application.Calculate
 
     modSecurity.LogAudit "DailySales", "DAILY_SALE_ADDED", entryId & " | Cust:" & CStr(cidVal) & " | " & prodName & " x " & Format(CDbl(qtyVal), "#,##0.00")
+    modBackupVersion.SafeAutoSaveWorkbook
     MsgBox "Daily entry saved!" & vbCrLf & "Entry ID: " & entryId & vbCrLf & "Amount: " & Format(CDbl(qtyVal) * CDbl(rateVal), "#,##0.00"), vbInformation, "Daily Sales Log"
     Exit Sub
 
@@ -8148,6 +8197,7 @@ Public Sub ModifyDailySalesEntry()
     Application.Calculate
     modSecurity.LogAudit "DailySales", "DAILY_SALE_MODIFIED", targetId & " | Cust:" & CStr(cidVal) & " | " & prodName & " x " & Format(CDbl(qtyVal), "#,##0.00")
     ClearDailySalesForm
+    modBackupVersion.SafeAutoSaveWorkbook
     MsgBox "Daily entry '" & targetId & "' modified successfully!", vbInformation, "Daily Entry Updated"
     Exit Sub
 
@@ -9939,6 +9989,7 @@ Private Sub btnAddSave_Click()
     End If
 
     modSecurity.LogAudit "UserAdmin", "USER_ADDED", "Added user '" & uid & "' with role " & rl
+    modBackupVersion.SafeAutoSaveWorkbook
     MsgBox "User '" & uid & "' (" & rl & ") created and permissions assigned!", vbInformation, "User Created"
     Unload Me
     Exit Sub
@@ -12397,6 +12448,7 @@ Private Sub btnSavePay_Click()
     End If
 
     modSecurity.LogAudit "Payments", "PAYMENT_RECEIVED", recNo & " | Cust:" & custIdStr & " | Mode:" & payMode & " | Amt:" & Format(payAmt, "#,##0.00") & " | IT:" & Format(itDed, "#,##0.00")
+    modBackupVersion.SafeAutoSaveWorkbook
 
     If ActiveSheet.Name = "12_Customer_Ledger" Then
         modAccounting.GenerateCustomerLedger CLng(Val(custIdStr))

@@ -4,7 +4,7 @@
   "product": "BuildX Petrol Pump Bill Management Software",
   "station": "M/S. SARKER BROTHERS FILLING STATION",
   "download_url": "https://github.com/buildxit/buildx-pump-billing/releases/download/v2.4.4/Sarker_Brothers_Auto_Bill_System_v2.4.4_RELEASE.xlsm",
-  "sha256": "2db29f98c88b05428e6be35fc3f475dda6cf2f7131debd4f35634b15d85aec44",
+  "sha256": "ab143018e2f02817d0b002e41dfb0219ffd72c0a13cdc64f9c2231fc71bf8a99",
   "changelog": [
     "Added 1-click Sample CSV template downloaders & sheet buttons on Customer Master and Vehicle Master (online GitHub + offline fallback)",
     "Standardized 4-tier corporate monochrome headers & italic BuildX footer across all printable sheets",

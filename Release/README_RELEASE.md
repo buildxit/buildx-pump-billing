@@ -3,7 +3,7 @@
 - **Station:** M/S. SARKER BROTHERS FILLING STATION (Kalikapur, Chowrasta, Patuakhali Sadar - 8600)
 - **Released:** 2026-12-19
 - **Release File:** `Sarker_Brothers_Auto_Bill_System_v2.4.4_RELEASE.xlsm`
-- **SHA-256:** `2db29f98c88b05428e6be35fc3f475dda6cf2f7131debd4f35634b15d85aec44`
+- **SHA-256:** `ab143018e2f02817d0b002e41dfb0219ffd72c0a13cdc64f9c2231fc71bf8a99`
 - **Support:** Md. Sohel Rana | WhatsApp: `01711-370852` | Email: `buildxengineeringltd@gmail.com`
 
 ## Fresh Installation

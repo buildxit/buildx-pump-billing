@@ -1,5 +1,6 @@
 Backups/
 Release/
+Updates/
 __pycache__/
 *.pyc
 *.log

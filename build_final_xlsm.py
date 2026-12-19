@@ -11,6 +11,8 @@ applying:
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import re
 import shutil
@@ -29,14 +31,11 @@ import win32com.client
 # ---------------------------------------------------------------------------
 # Version Control Metadata
 # ---------------------------------------------------------------------------
-APP_VERSION = "v2.4.5"
-RELEASE_DATE = "19-Dec-2026"
+APP_VERSION = "v2.4.2"
+RELEASE_DATE = "2026-12-19"
 BUILD_CHANNEL = "Production / Neumorphic 3D"
 VERSION_HISTORY = (
-    ("v2.4.5", "19-Dec-2026", "Added flexible external Excel/CSV Customer & Vehicle importer (ImportCustomersAndVehicles) with pre-import backup, vehicle list splitting/dedup, TIN/BIN support, RBAC guard & Audit Log."),
-    ("v2.4.4", "19-Dec-2026", "Added consistent italic BuildX brand-identity PageSetup footer across all printable sheets (03_Credit_Memo, 04_Topsheet, 12_Customer_Ledger, 13_Due_Report, 18_Daily_Summary_Report) preserved across all print/refresh macros."),
-    ("v2.4.3", "19-Dec-2026", "Added Jr. Manager & Cashier roles + Can_Daily_Sales column in tblAccessMatrix, role-sync/audit logging on 14_User_Admin, Settings/tblOwnerAccounts & delete guards, and removed post-PrintPreview MsgBox popups."),
-    ("v2.4.2", "18-Dec-2026", "Added Monthly Bills & Topsheet quick nav buttons on 03_Credit_Memo panel; Enterprise-grade 04_Topsheet redesign (full-width table/filter/signature sync, no clipped labels, single-line BIN, Logo_Left/Logo_Right preservation)."),
+    ("v2.4.2", "2026-12-19", "Final Enterprise Release: Standardized 4-tier monochrome headers & italic footer, frmUpdateCenter + latest.json downloader/Update_Runner.vbs, ImportDataFromPreviousVersion, ImportCustomersAndVehicles, Jr. Manager & Cashier RBAC, Car-Wise Topsheet & Smart Line Editor."),
     ("v2.4.1", "18-Dec-2026", "Standardized 4-tier corporate print header across Credit Memo, Topsheet, Ledger, Due & Daily Summary reports; fixed Row 5/6 height clipping, BIN wrapping, symmetrical logo frames & Topsheet spacer rows."),
     ("v2.4.0", "18-Dec-2026", "Added Smart Credit Memo Item Editor (frmMemoItemEdit w/ live product search, edit/add/insert/delete-shift-up/move up & down, row double-click & non-print Line Editor buttons + Audit Log)."),
     ("v2.3.9", "18-Dec-2026", "Redesigned 03_Credit_Memo into 2050-ready modern enterprise monochrome layout (crisp header vertical divider, equal-height BILL TO/DETAILS cards w/ auto-wrap Vehicle No., unified Totals & Words block, bank & footer polish)."),
@@ -4233,9 +4232,20 @@ End Sub
 
 MOD_BACKUP_VERSION_VBA = r'''Option Explicit
 
-Public Const APP_VERSION As String = "v2.4.5"
-Public Const RELEASE_DATE As String = "19-Dec-2026"
+Public Const APP_VERSION As String = "v2.4.2"
+Public Const RELEASE_DATE As String = "2026-12-19"
 Public Const BUILD_CHANNEL As String = "Production / Neumorphic 3D"
+Public Const SUPPORT_WHATSAPP As String = "01711-370852"
+
+Public gUpdLatestVer As String
+Public gUpdReleaseDate As String
+Public gUpdChangelog As String
+Public gUpdDownloadUrl As String
+Public gUpdManifestSource As String
+Public gUpdDownloadedPath As String
+Public gUpdExtractedXlsm As String
+Public gUpdRunnerPath As String
+Public gUpdLastError As String
 
 Public Sub CreateManualBackup()
     On Error GoTo ErrHandler
@@ -4397,11 +4407,13 @@ Private Function MigrateCustomers(ByVal srcWb As Workbook, ByVal tgtWb As Workbo
     hdrSrc = FindHeaderRow(wsSrc, 1, "Customer ID", 15)
     If hdrSrc = 0 Then Exit Function
 
-    Dim colVat As Long, colIt As Long, colBf As Long, colBfDt As Long
-    colVat = FindHeaderCol(wsSrc, hdrSrc, "VAT", 15)
-    colIt = FindHeaderCol(wsSrc, hdrSrc, "IT", 15)
-    colBf = FindHeaderCol(wsSrc, hdrSrc, "Opening B/F", 15)
-    colBfDt = FindHeaderCol(wsSrc, hdrSrc, "B/F Date", 15)
+    Dim colVat As Long, colIt As Long, colBf As Long, colBfDt As Long, colTin As Long, colBin As Long
+    colVat = FindHeaderCol(wsSrc, hdrSrc, "VAT", 16)
+    colIt = FindHeaderCol(wsSrc, hdrSrc, "IT", 16)
+    colBf = FindHeaderCol(wsSrc, hdrSrc, "Opening B/F", 16)
+    colBfDt = FindHeaderCol(wsSrc, hdrSrc, "B/F Date", 16)
+    colTin = FindHeaderCol(wsSrc, hdrSrc, "TIN", 16)
+    colBin = FindHeaderCol(wsSrc, hdrSrc, "BIN", 16)
 
     Dim tblTgt As ListObject
     Set tblTgt = wsTgt.ListObjects("tblCustomers")
@@ -4484,6 +4496,26 @@ Private Function MigrateCustomers(ByVal srcWb As Workbook, ByVal tgtWb As Workbo
                 foundLr.Range.Cells(1, 11).NumberFormat = "dd-mmm-yyyy"
                 foundLr.Range.Cells(1, 11).Value = wsSrc.Cells(sr, colBfDt).Value
             End If
+            If tblTgt.ListColumns.Count >= 13 Then
+                If colTin > 0 Then
+                    Dim tinTxt As String: tinTxt = CleanImpText(wsSrc.Cells(sr, colTin).Value)
+                    If tinTxt <> "" Then
+                        foundLr.Range.Cells(1, 12).NumberFormat = "@"
+                        foundLr.Range.Cells(1, 12).Value = tinTxt
+                    End If
+                End If
+                If colBin > 0 Then
+                    Dim binTxt As String: binTxt = CleanImpText(wsSrc.Cells(sr, colBin).Value)
+                    If binTxt <> "" Then
+                        foundLr.Range.Cells(1, 13).NumberFormat = "@"
+                        foundLr.Range.Cells(1, 13).Value = binTxt
+                    End If
+                End If
+            End If
+            foundLr.Range.Range("B1:F1").Locked = False
+            foundLr.Range.Range("B1:F1").FormulaHidden = False
+            foundLr.Range.Range("H1:M1").Locked = False
+            foundLr.Range.Range("H1:M1").FormulaHidden = False
             cnt = cnt + 1
         End If
     Next sr
@@ -5169,20 +5201,43 @@ Private Function MigrateOwnerAccounts(ByVal srcWb As Workbook, ByVal tgtWb As Wo
     MigrateOwnerAccounts = cnt
 End Function
 
+Public Sub ImportDataFromPreviousVersion()
+    MigrateFromOldWorkbookCore "", False
+End Sub
+
+Public Sub ImportDataFromPreviousVersionFile(ByVal srcPath As String, Optional ByVal silentMode As Boolean = False)
+    MigrateFromOldWorkbookCore srcPath, silentMode
+End Sub
+
 Public Sub MigrateFromOldWorkbook()
+    MigrateFromOldWorkbookCore "", False
+End Sub
+
+Private Sub MigrateFromOldWorkbookCore(ByVal explicitOldPath As String, ByVal silentMode As Boolean)
     On Error GoTo ErrHandler
-    If Not (modSecurity.HasPermission("Can_Settings") Or StrComp(Trim(modSecurity.gCurrentRole), "Admin", vbTextCompare) = 0) Then Exit Sub
+    If StrComp(Trim(modSecurity.gCurrentRole), "Cashier", vbTextCompare) = 0 Then
+        If Not silentMode Then
+            MsgBox "Access Denied: Cashier role cannot run workbook version migration.", vbExclamation, "Access Control"
+        End If
+        modSecurity.LogAudit "Migration", "ACCESS_DENIED_MIGRATION", "Blocked migration attempt for Cashier role"
+        Exit Sub
+    End If
+    If Not (modSecurity.HasPermission("Can_Settings", Not silentMode) Or StrComp(Trim(modSecurity.gCurrentRole), "Admin", vbTextCompare) = 0) Then Exit Sub
 
     If ThisWorkbook.Path = "" Then
-        MsgBox "Please save this workbook locally before migrating data.", vbExclamation, "Safe Data Migration"
+        If Not silentMode Then
+            MsgBox "Please save this workbook locally before migrating data.", vbExclamation, "Safe Data Migration"
+        End If
         Exit Sub
     End If
 
-    If MsgBox("Safe Data Migration imports historical records (Customers & B/F, Products, Vehicles, Bills, Line Items, Payments, Daily Sales, Users & Audit Logs) from an older workbook without overwriting new formulas or UI layout." & vbCrLf & vbCrLf & _
-              "A safety backup of the current workbook will be created first. Continue?", _
-              vbYesNo + vbQuestion, "Safe Data Migration") <> vbYes Then Exit Sub
+    If Trim(explicitOldPath) = "" And Not silentMode Then
+        If MsgBox("Safe Data Migration imports historical records (Customers & B/F, Products, Vehicles, Bills, Line Items, Payments, Daily Sales, Users & Audit Logs) from an older workbook without overwriting new formulas or UI layout." & vbCrLf & vbCrLf & _
+                  "A safety backup of the current workbook will be created first. Continue?", _
+                  vbYesNo + vbQuestion, "Safe Data Migration") <> vbYes Then Exit Sub
+    End If
 
-    ' 1. Automatic Safety Backup first
+    ' 1. Automatic Safety Backup first (keep newest 15 snapshots)
     Dim backupDir As String
     backupDir = ThisWorkbook.Path & "\Backups"
     If Dir(backupDir, vbDirectory) = "" Then MkDir backupDir
@@ -5190,23 +5245,30 @@ Public Sub MigrateFromOldWorkbook()
     preMigPath = backupDir & "\Sarker_Brothers_PreMigration_" & Format(Now, "yyyymmdd_hhnnss") & ".xlsm"
     ThisWorkbook.SaveCopyAs preMigPath
     ThisWorkbook.SaveCopyAs backupDir & "\Sarker_Brothers_Auto_Bill_System_LATEST_BACKUP.xlsm"
+    RotateNamedBackups backupDir, "Sarker_Brothers_PreMigration_*.xlsm", 15
 
     ' 2. File Picker for source workbook
-    Dim fd As FileDialog
-    Set fd = Application.FileDialog(msoFileDialogFilePicker)
-    With fd
-        .Title = "Select Older Sarker Brothers Workbook to Import Data From"
-        .AllowMultiSelect = False
-        .Filters.Clear
-        .Filters.Add "Excel Workbooks", "*.xlsm; *.xlsb; *.xlsx"
-        If .Show <> -1 Then Exit Sub
-    End With
-
     Dim srcPath As String
-    srcPath = Trim(fd.SelectedItems(1))
+    srcPath = Trim(explicitOldPath)
+    If srcPath = "" Then
+        Dim fd As FileDialog
+        Set fd = Application.FileDialog(msoFileDialogFilePicker)
+        With fd
+            .Title = "Select Older Sarker Brothers Workbook to Import Data From"
+            .AllowMultiSelect = False
+            .Filters.Clear
+            .Filters.Add "Excel Workbooks", "*.xlsm; *.xlsb; *.xlsx"
+            If .Show <> -1 Then Exit Sub
+        End With
+        srcPath = Trim(fd.SelectedItems(1))
+    End If
     If srcPath = "" Then Exit Sub
+    If Dir(srcPath) = "" Then
+        If Not silentMode Then MsgBox "Selected previous workbook was not found:" & vbCrLf & srcPath, vbExclamation, "Safe Data Migration"
+        Exit Sub
+    End If
     If StrComp(srcPath, ThisWorkbook.FullName, vbTextCompare) = 0 Then
-        MsgBox "Please select an older source workbook, not the currently open file.", vbExclamation, "Safe Data Migration"
+        If Not silentMode Then MsgBox "Please select an older source workbook, not the currently open file.", vbExclamation, "Safe Data Migration"
         Exit Sub
     End If
 
@@ -5269,20 +5331,27 @@ Public Sub MigrateFromOldWorkbook()
     Application.DisplayAlerts = prevAlerts
     Application.ScreenUpdating = prevScreen
 
-    MsgBox "Data migration completed safely!" & vbCrLf & vbCrLf & _
-           "Source: " & srcName & vbCrLf & _
-           "Safety Backup: Backups\" & Mid(preMigPath, InStrRev(preMigPath, "\") + 1) & vbCrLf & vbCrLf & _
-           "Imported / Synced Records:" & vbCrLf & _
-           "  - Customers & B/F: " & cCust & vbCrLf & _
-           "  - Products: " & cProd & vbCrLf & _
-           "  - Vehicles: " & cVeh & vbCrLf & _
-           "  - Bill Register: " & cReg & vbCrLf & _
-           "  - Bill Line Items: " & cItems & vbCrLf & _
-           "  - Payment Receipts: " & cPay & vbCrLf & _
-           "  - Daily Sales Entries: " & cDaily & vbCrLf & _
-           "  - Users & Access Matrix: " & cUsers & vbCrLf & _
-           "  - Audit Log Entries: " & cAudit, _
-           vbInformation, "Safe Data Migration Complete"
+    Dim wsProtAny As Worksheet
+    For Each wsProtAny In ThisWorkbook.Worksheets
+        ProtectTargetSheet wsProtAny
+    Next wsProtAny
+
+    If Not silentMode Then
+        MsgBox "Data migration completed safely!" & vbCrLf & vbCrLf & _
+               "Source: " & srcName & vbCrLf & _
+               "Safety Backup: Backups\" & Mid(preMigPath, InStrRev(preMigPath, "\") + 1) & vbCrLf & vbCrLf & _
+               "Imported / Synced Records:" & vbCrLf & _
+               "  - Customers & B/F: " & cCust & vbCrLf & _
+               "  - Products: " & cProd & vbCrLf & _
+               "  - Vehicles: " & cVeh & vbCrLf & _
+               "  - Bill Register: " & cReg & vbCrLf & _
+               "  - Bill Line Items: " & cItems & vbCrLf & _
+               "  - Payment Receipts: " & cPay & vbCrLf & _
+               "  - Daily Sales Entries: " & cDaily & vbCrLf & _
+               "  - Users & Access Matrix: " & cUsers & vbCrLf & _
+               "  - Audit Log Entries: " & cAudit, _
+               vbInformation, "Safe Data Migration Complete"
+    End If
     Exit Sub
 
 ErrHandler:
@@ -5300,7 +5369,9 @@ ErrHandler:
     For Each wsAny In ThisWorkbook.Worksheets
         ProtectTargetSheet wsAny
     Next wsAny
-    MsgBox "Migration error (" & Err.Number & "): " & Err.Description, vbCritical, "Safe Data Migration"
+    If Not silentMode Then
+        MsgBox "Migration error (" & Err.Number & "): " & Err.Description, vbCritical, "Safe Data Migration"
+    End If
 End Sub
 
 Private Function ExtractJsonValue(ByVal jsonText As String, ByVal keyName As String) As String
@@ -5351,6 +5422,47 @@ Private Function ExtractJsonValue(ByVal jsonText As String, ByVal keyName As Str
             End If
         Loop
         ExtractJsonValue = Trim(res)
+    ElseIf Mid(jsonText, i, 1) = "[" Then
+        Dim arrRes As String, arrPos As Long, inStrMode As Boolean, arrCh As String
+        arrRes = ""
+        inStrMode = False
+        arrPos = i + 1
+        Dim curItem As String
+        curItem = ""
+        Do While arrPos <= Len(jsonText)
+            arrCh = Mid(jsonText, arrPos, 1)
+            If Not inStrMode Then
+                If arrCh = """" Then
+                    inStrMode = True
+                    curItem = ""
+                ElseIf arrCh = "]" Then
+                    Exit Do
+                End If
+            Else
+                If arrCh = "\" And arrPos < Len(jsonText) Then
+                    Dim arrNxt As String
+                    arrNxt = Mid(jsonText, arrPos + 1, 1)
+                    If arrNxt = "n" Then
+                        curItem = curItem & vbCrLf
+                    ElseIf arrNxt = "t" Then
+                        curItem = curItem & "  "
+                    Else
+                        curItem = curItem & arrNxt
+                    End If
+                    arrPos = arrPos + 1
+                ElseIf arrCh = """" Then
+                    inStrMode = False
+                    If Trim(curItem) <> "" Then
+                        If arrRes <> "" Then arrRes = arrRes & vbCrLf
+                        arrRes = arrRes & "- " & Trim(curItem)
+                    End If
+                Else
+                    curItem = curItem & arrCh
+                End If
+            End If
+            arrPos = arrPos + 1
+        Loop
+        ExtractJsonValue = Trim(arrRes)
     Else
         Dim k As Long, token As String
         token = ""
@@ -5470,93 +5582,448 @@ ErrHandler:
     ReadManifestText = ""
 End Function
 
+Private Function ResolveManifestLocation(ByVal rawLoc As String) As String
+    Dim s As String
+    s = Trim(rawLoc)
+    If s = "" Then Exit Function
+    If LCase(Left(s, 7)) = "http://" Or LCase(Left(s, 8)) = "https://" Then
+        If Right(s, 1) = "/" Then
+            ResolveManifestLocation = s & "latest.json"
+        ElseIf InStr(1, LCase(Mid(s, InStrRev(s, "/") + 1)), ".json") = 0 Then
+            ResolveManifestLocation = s & "/latest.json"
+        Else
+            ResolveManifestLocation = s
+        End If
+    Else
+        If Right(s, 1) = "\" Then s = Left(s, Len(s) - 1)
+        If LCase(Right(s, 5)) <> ".json" Then
+            If Dir(s & "\latest.json") <> "" Then
+                ResolveManifestLocation = s & "\latest.json"
+            ElseIf Dir(s & "\version.json") <> "" Then
+                ResolveManifestLocation = s & "\version.json"
+            Else
+                ResolveManifestLocation = s & "\latest.json"
+            End If
+        Else
+            ResolveManifestLocation = s
+        End If
+    End If
+End Function
+
 Public Sub CheckForAppUpdate(Optional ByVal silentMode As Boolean = False)
     On Error GoTo ErrHandler
-    Dim srcLoc As String
-    srcLoc = ""
+    gUpdLatestVer = ""
+    gUpdReleaseDate = ""
+    gUpdChangelog = ""
+    gUpdDownloadUrl = ""
+    gUpdManifestSource = ""
+    gUpdDownloadedPath = ""
+    gUpdExtractedXlsm = ""
+    gUpdRunnerPath = ""
+    gUpdLastError = ""
+
+    Dim rawCfg As String
+    rawCfg = ""
     On Error Resume Next
-    srcLoc = Trim(CStr(ThisWorkbook.Worksheets("Settings").Range("C27").Value & ""))
+    rawCfg = Trim(CStr(ThisWorkbook.Worksheets("Settings").Range("C27").Value & ""))
     On Error GoTo ErrHandler
 
-    If srcLoc = "" Then
+    If rawCfg = "" Or InStr(1, rawCfg, "<OWNER>", vbTextCompare) > 0 Or InStr(1, rawCfg, "<REPO>", vbTextCompare) > 0 Or InStr(1, rawCfg, "<YOUR", vbTextCompare) > 0 Then
+        gUpdLastError = "No live update manifest URL configured in Settings!C27."
         If Not silentMode Then
-            If Not (modSecurity.HasPermission("Can_Settings") Or modSecurity.HasPermission("Can_Dashboard", False)) Then Exit Sub
-            MsgBox "No Update Manifest URL or file path is configured yet." & vbCrLf & vbCrLf & _
-                   "Set an HTTP/HTTPS version.json URL or a local/Google Drive version.json file path in Settings (cell C27) and click 'Check Update'.", _
+            If Not (modSecurity.HasPermission("Can_Settings", False) Or modSecurity.HasPermission("Can_Dashboard", False)) Then
+                MsgBox "Access Denied.", vbExclamation, "Access Control"
+                Exit Sub
+            End If
+            MsgBox "No live Update Manifest URL or file path is configured yet." & vbCrLf & vbCrLf & _
+                   "Set your GitHub Releases latest.json URL or local/Google Drive latest.json path in Settings (cell C27) and click 'Check Update'." & vbCrLf & vbCrLf & _
+                   "Offline or need manual assistance? BuildX Support WhatsApp: " & SUPPORT_WHATSAPP, _
                    vbInformation, "BuildX Update Checker"
         End If
         Exit Sub
     End If
 
     If Not silentMode Then
-        If Not (modSecurity.HasPermission("Can_Settings") Or modSecurity.HasPermission("Can_Dashboard", False)) Then Exit Sub
+        If Not (modSecurity.HasPermission("Can_Settings", False) Or modSecurity.HasPermission("Can_Dashboard", False)) Then
+            MsgBox "Access Denied.", vbExclamation, "Access Control"
+            Exit Sub
+        End If
     End If
+
+    Dim srcLoc As String
+    srcLoc = ResolveManifestLocation(rawCfg)
+    gUpdManifestSource = srcLoc
 
     Dim rawJson As String
     rawJson = ReadManifestText(srcLoc)
     If Trim(rawJson) = "" Then
+        gUpdLastError = "Offline or manifest unreachable: " & srcLoc
         If Not silentMode Then
-            MsgBox "Could not reach or read update manifest:" & vbCrLf & srcLoc & vbCrLf & vbCrLf & _
-                   "Please check your internet connection or file path and try again.", _
-                   vbExclamation, "BuildX Update Checker"
+            modSecurity.LogAudit "Updates", "UPDATE_CHECK_OFFLINE", gUpdLastError
+            MsgBox "Unable to reach the update manifest right now (offline or path unavailable):" & vbCrLf & _
+                   srcLoc & vbCrLf & vbCrLf & _
+                   "You can continue working offline normally without interruption." & vbCrLf & _
+                   "Need manual release files or help? Contact BuildX Support on WhatsApp: " & SUPPORT_WHATSAPP, _
+                   vbExclamation, "BuildX Update Checker (Offline-Safe)"
         End If
         Exit Sub
     End If
 
     Dim latestVer As String, relDate As String, notes As String, dlUrl As String
-    latestVer = ExtractJsonValue(rawJson, "latest_version")
+    latestVer = ExtractJsonValue(rawJson, "version")
+    If latestVer = "" Then latestVer = ExtractJsonValue(rawJson, "latest_version")
     relDate = ExtractJsonValue(rawJson, "release_date")
-    notes = ExtractJsonValue(rawJson, "notes")
+    If relDate = "" Then relDate = ExtractJsonValue(rawJson, "released_at")
+    If relDate = "" Then relDate = ExtractJsonValue(rawJson, "date")
+    notes = ExtractJsonValue(rawJson, "changelog")
+    If notes = "" Then notes = ExtractJsonValue(rawJson, "migration_notes")
+    If notes = "" Then notes = ExtractJsonValue(rawJson, "notes")
+    If notes = "" Then notes = ExtractJsonValue(rawJson, "release_notes")
     dlUrl = ExtractJsonValue(rawJson, "download_url")
+    If dlUrl = "" Then dlUrl = ExtractJsonValue(rawJson, "url")
+    If dlUrl = "" Then dlUrl = ExtractJsonValue(rawJson, "file_url")
+    If dlUrl = "" Then dlUrl = ExtractJsonValue(rawJson, "package_url")
 
     If latestVer = "" Then
+        gUpdLastError = "Invalid update manifest format (missing 'version' or 'latest_version') at " & srcLoc
         If Not silentMode Then
-            MsgBox "Invalid update manifest format (missing 'latest_version') at:" & vbCrLf & srcLoc, _
+            MsgBox "Invalid latest.json manifest format (missing 'version' / 'latest_version') at:" & vbCrLf & _
+                   srcLoc & vbCrLf & vbCrLf & _
+                   "For support, contact BuildX Support on WhatsApp: " & SUPPORT_WHATSAPP, _
                    vbExclamation, "BuildX Update Checker"
         End If
         Exit Sub
     End If
 
+    gUpdLatestVer = latestVer
+    gUpdReleaseDate = relDate
+    gUpdChangelog = notes
+    gUpdDownloadUrl = dlUrl
+
     If IsNewerVersion(latestVer, APP_VERSION) Then
         modSecurity.LogAudit "Updates", "UPDATE_AVAILABLE_NOTIFIED", _
             "Latest=" & latestVer & " | Current=" & APP_VERSION & " | Source=" & srcLoc
 
-        Dim infoMsg As String
-        infoMsg = "A new version of BuildX Filling Station Software is available!" & vbCrLf & vbCrLf & _
-                  "Current Version: " & APP_VERSION & vbCrLf & _
-                  "Latest Version:  " & latestVer
-        If relDate <> "" Then infoMsg = infoMsg & vbCrLf & "Release Date:    " & relDate
-        If notes <> "" Then infoMsg = infoMsg & vbCrLf & "Release Notes:   " & notes
-        If dlUrl <> "" Then infoMsg = infoMsg & vbCrLf & "Download Path:   " & dlUrl
-        infoMsg = infoMsg & vbCrLf & vbCrLf & _
-                  "RECOMMENDED BACKUP-FIRST UPDATE WORKFLOW:" & vbCrLf & _
-                  "  1. Click YES now to create a safety backup first (CreateManualBackup)." & vbCrLf & _
-                  "  2. Download/open the new " & latestVer & " .xlsm file." & vbCrLf & _
-                  "  3. In the new workbook, click 'Import Old Data' (MigrateFromOldWorkbook) to transfer all historical data safely." & vbCrLf & vbCrLf & _
-                  "Do you want to create your safety backup right now?"
-
-        If MsgBox(infoMsg, vbYesNo + vbInformation, "New Software Update Available (" & latestVer & ")") = vbYes Then
-            CreateManualBackup
+        If Not silentMode Then
+            frmUpdateCenter.Show vbModal
         End If
     Else
         If Not silentMode Then
             MsgBox "You are already running the latest version (" & APP_VERSION & ")." & vbCrLf & vbCrLf & _
-                   "Manifest Latest Version: " & latestVer, vbInformation, "BuildX Update Checker"
+                   "Manifest Version: " & latestVer & vbCrLf & _
+                   "WhatsApp Support: " & SUPPORT_WHATSAPP, vbInformation, "BuildX Update Checker"
         End If
     End If
     Exit Sub
 
 ErrHandler:
+    gUpdLastError = Err.Description
     If Not silentMode Then
-        MsgBox "Update check could not complete: " & Err.Description, vbExclamation, "BuildX Update Checker"
+        MsgBox "Update check stopped safely (you can keep working offline):" & vbCrLf & _
+               Err.Description & vbCrLf & vbCrLf & _
+               "BuildX Support WhatsApp: " & SUPPORT_WHATSAPP, vbExclamation, "BuildX Update Checker"
     End If
 End Sub
 
-Private Sub RotatePreImportBackups(ByVal backupDir As String, Optional ByVal keepCount As Long = 15)
+Private Function ExtractFileNameFromUrlOrPath(ByVal srcLoc As String, ByVal verTag As String) As String
+    Dim s As String
+    s = Trim(srcLoc)
+    Dim qPos As Long
+    qPos = InStr(1, s, "?")
+    If qPos > 0 Then s = Left(s, qPos - 1)
+    qPos = InStr(1, s, "#")
+    If qPos > 0 Then s = Left(s, qPos - 1)
+    s = Replace(s, "/", "\")
+    Dim sep As Long
+    sep = InStrRev(s, "\")
+    Dim fname As String
+    If sep > 0 Then fname = Trim(Mid(s, sep + 1)) Else fname = Trim(s)
+
+    Dim badChars As Variant, bc As Variant
+    badChars = Array("<", ">", ":", """", "|", "*", "?", "/")
+    For Each bc In badChars
+        fname = Replace(fname, CStr(bc), "_")
+    Next bc
+
+    Dim lowerFn As String
+    lowerFn = LCase(fname)
+    If fname = "" Or (Right(lowerFn, 5) <> ".xlsm" And Right(lowerFn, 4) <> ".zip") Then
+        Dim cleanV As String
+        cleanV = Trim(verTag)
+        If cleanV = "" Then cleanV = "latest"
+        fname = "Sarker_Brothers_Auto_Bill_System_" & cleanV & ".xlsm"
+    End If
+    ExtractFileNameFromUrlOrPath = fname
+End Function
+
+Private Function FindFirstXlsmRecursive(ByVal fso As Object, ByVal folderObj As Object, ByVal depth As Long) As String
+    On Error Resume Next
+    Dim fl As Object, sf As Object
+    For Each fl In folderObj.Files
+        If LCase(Right(fl.Name, 5)) = ".xlsm" And Left(fl.Name, 2) <> "~$" Then
+            FindFirstXlsmRecursive = fl.Path
+            Exit Function
+        End If
+    Next fl
+    If depth < 2 Then
+        For Each sf In folderObj.SubFolders
+            Dim foundSub As String
+            foundSub = FindFirstXlsmRecursive(fso, sf, depth + 1)
+            If foundSub <> "" Then
+                FindFirstXlsmRecursive = foundSub
+                Exit Function
+            End If
+        Next sf
+    End If
+End Function
+
+Private Function CreateUpdateRunnerVbs(ByVal updatesDir As String, ByVal targetXlsmPath As String, _
+                                       ByVal backupDir As String, ByVal targetVer As String) As String
+    On Error GoTo ErrHandler
+    Dim vbsPath As String
+    vbsPath = updatesDir & "\Update_Runner.vbs"
+
+    Dim escXlsm As String, escName As String, escPrev As String, escBk As String, escVer As String
+    escXlsm = Replace(targetXlsmPath, """", """""")
+    escName = Replace(Mid(targetXlsmPath, InStrRev(targetXlsmPath, "\") + 1), """", """""")
+    escPrev = Replace(ThisWorkbook.FullName, """", """""")
+    escBk = Replace(backupDir, """", """""")
+    escVer = Replace(IIf(Trim(targetVer) <> "", targetVer, "New Release"), """", """""")
+
+    Dim sb As String
+    sb = "' BuildX Safe Release Launcher & Migration Helper" & vbCrLf & _
+         "Option Explicit" & vbCrLf & _
+         "WScript.Sleep 1500" & vbCrLf & _
+         "Dim fso, xlApp, wbNew, msg" & vbCrLf & _
+         "Set fso = CreateObject(""Scripting.FileSystemObject"")" & vbCrLf & _
+         "If Not fso.FileExists(""" & escXlsm & """) Then" & vbCrLf & _
+         "    MsgBox ""Downloaded update file was not found:"" & vbCrLf & """ & escXlsm & """ & vbCrLf & vbCrLf & ""Support WhatsApp: " & SUPPORT_WHATSAPP & """, vbCritical, ""BuildX Update Runner""" & vbCrLf & _
+         "    WScript.Quit 1" & vbCrLf & _
+         "End If" & vbCrLf & _
+         "msg = ""Downloaded Update Ready (" & escVer & "):"" & vbCrLf & """ & escName & """ & vbCrLf & vbCrLf & _" & vbCrLf & _
+         "      ""Safe Migration Steps:"" & vbCrLf & _" & vbCrLf & _
+         "      ""1. Log in to the new workbook when Excel opens."" & vbCrLf & _" & vbCrLf & _
+         "      ""2. Open Settings -> Click 'Import Old Data' (ImportDataFromPreviousVersion)."" & vbCrLf & _" & vbCrLf & _
+         "      ""3. Pick your previous workbook or latest backup from:"" & vbCrLf & _" & vbCrLf & _
+         "      ""   " & escPrev & """ & vbCrLf & _" & vbCrLf & _
+         "      ""   Backups Folder: " & escBk & """ & vbCrLf & vbCrLf & _" & vbCrLf & _
+         "      ""Need help? BuildX Support WhatsApp: " & SUPPORT_WHATSAPP & """" & vbCrLf & _
+         "MsgBox msg, vbInformation, ""BuildX Safe Update Runner""" & vbCrLf & _
+         "Set xlApp = CreateObject(""Excel.Application"")" & vbCrLf & _
+         "xlApp.Visible = True" & vbCrLf & _
+         "Set wbNew = xlApp.Workbooks.Open(""" & escXlsm & """)" & vbCrLf
+
+    Dim fNum As Integer
+    fNum = FreeFile
+    Open vbsPath For Output As #fNum
+    Print #fNum, sb
+    Close #fNum
+
+    CreateUpdateRunnerVbs = vbsPath
+    Exit Function
+ErrHandler:
+    CreateUpdateRunnerVbs = ""
+End Function
+
+Public Function DownloadUpdateToFolder(Optional ByVal dlUrl As String = "", _
+                                       Optional ByVal targetVer As String = "", _
+                                       Optional ByVal silentMode As Boolean = False) As String
+    On Error GoTo ErrHandler
+    DownloadUpdateToFolder = ""
+    gUpdLastError = ""
+
+    If StrComp(Trim(modSecurity.gCurrentRole), "Cashier", vbTextCompare) = 0 Then
+        gUpdLastError = "Access Denied: Cashier role cannot download software updates."
+        modSecurity.LogAudit "Updates", "ACCESS_DENIED_UPDATE", gUpdLastError
+        If Not silentMode Then MsgBox gUpdLastError, vbExclamation, "Access Control"
+        Exit Function
+    End If
+    If Not (modSecurity.HasPermission("Can_Settings", Not silentMode) Or StrComp(Trim(modSecurity.gCurrentRole), "Admin", vbTextCompare) = 0) Then
+        gUpdLastError = "Access Denied: Admin or Manager role required to download updates."
+        Exit Function
+    End If
+
+    If ThisWorkbook.Path = "" Then
+        gUpdLastError = "Please save this workbook locally before downloading updates."
+        If Not silentMode Then MsgBox gUpdLastError, vbExclamation, "BuildX Downloader"
+        Exit Function
+    End If
+
+    Dim srcUrl As String
+    srcUrl = Trim(dlUrl)
+    If srcUrl = "" Then srcUrl = Trim(gUpdDownloadUrl)
+    Dim verTag As String
+    verTag = Trim(targetVer)
+    If verTag = "" Then verTag = Trim(gUpdLatestVer)
+    If verTag = "" Then verTag = "latest"
+
+    If srcUrl = "" Then
+        gUpdLastError = "Download URL or package path is missing from latest.json manifest."
+        If Not silentMode Then
+            MsgBox gUpdLastError & vbCrLf & vbCrLf & _
+                   "Contact BuildX Support on WhatsApp: " & SUPPORT_WHATSAPP, vbExclamation, "BuildX Downloader"
+        End If
+        Exit Function
+    End If
+
+    ' 1. Pre-update Backup FIRST (keep newest 15 snapshots)
+    Dim backupDir As String
+    backupDir = ThisWorkbook.Path & "\Backups"
+    If Dir(backupDir, vbDirectory) = "" Then MkDir backupDir
+    Dim curClean As String
+    curClean = APP_VERSION
+    If Left(LCase(curClean), 1) = "v" Then curClean = Mid(curClean, 2)
+    Dim preSnap As String
+    preSnap = backupDir & "\Sarker_Brothers_PreUpdate_v" & curClean & "_" & Format(Now, "yyyymmdd_hhnnss") & ".xlsm"
+    ThisWorkbook.SaveCopyAs preSnap
+    ThisWorkbook.SaveCopyAs backupDir & "\Sarker_Brothers_Auto_Bill_System_LATEST_BACKUP.xlsm"
+    RotateNamedBackups backupDir, "Sarker_Brothers_PreUpdate_*.xlsm", 15
+
+    ' 2. Prepare Updates\ folder (NEVER overwrite currently open workbook in place)
+    Dim updatesDir As String
+    updatesDir = ThisWorkbook.Path & "\Updates"
+    If Dir(updatesDir, vbDirectory) = "" Then MkDir updatesDir
+
+    Dim destName As String
+    destName = ExtractFileNameFromUrlOrPath(srcUrl, verTag)
+    Dim destPath As String
+    destPath = updatesDir & "\" & destName
+    If StrComp(destPath, ThisWorkbook.FullName, vbTextCompare) = 0 Then
+        destPath = updatesDir & "\New_" & destName
+    End If
+
+    ' 3. Download over HTTP/HTTPS or copy from local/Google Drive path
+    If LCase(Left(srcUrl, 7)) = "http://" Or LCase(Left(srcUrl, 8)) = "https://" Then
+        Dim httpObj As Object, okHttp As Boolean
+        okHttp = False
+        On Error Resume Next
+        Set httpObj = CreateObject("WinHttp.WinHttpRequest.5.1")
+        If Not httpObj Is Nothing Then
+            httpObj.SetTimeouts 4000, 5000, 15000, 30000
+            httpObj.Open "GET", srcUrl, False
+            httpObj.Send
+            If Err.Number = 0 And httpObj.Status = 200 Then okHttp = True
+        End If
+        If Not okHttp Then
+            Err.Clear
+            Set httpObj = CreateObject("MSXML2.ServerXMLHTTP.6.0")
+            If Not httpObj Is Nothing Then
+                httpObj.setTimeouts 4000, 5000, 15000, 30000
+                httpObj.Open "GET", srcUrl, False
+                httpObj.Send
+                If Err.Number = 0 And httpObj.Status = 200 Then okHttp = True
+            End If
+        End If
+        On Error GoTo ErrHandler
+
+        If Not okHttp Or httpObj Is Nothing Then
+            gUpdLastError = "Download failed (offline or server unreachable): " & srcUrl
+            modSecurity.LogAudit "Updates", "UPDATE_DOWNLOAD_OFFLINE", gUpdLastError
+            If Not silentMode Then
+                MsgBox "Could not download the update package (check internet connection):" & vbCrLf & _
+                       srcUrl & vbCrLf & vbCrLf & _
+                       "Your pre-update backup is safe in Backups\. Contact BuildX Support on WhatsApp: " & SUPPORT_WHATSAPP, _
+                       vbExclamation, "Download Update (Offline-Safe)"
+            End If
+            Exit Function
+        End If
+
+        Dim stmBin As Object
+        Set stmBin = CreateObject("ADODB.Stream")
+        stmBin.Type = 1  ' adTypeBinary
+        stmBin.Open
+        stmBin.Write httpObj.ResponseBody
+        stmBin.SaveToFile destPath, 2  ' adSaveCreateOverWrite
+        stmBin.Close
+        Set stmBin = Nothing
+    Else
+        If Dir(srcUrl) = "" Then
+            gUpdLastError = "Release package file not found: " & srcUrl
+            If Not silentMode Then
+                MsgBox gUpdLastError & vbCrLf & vbCrLf & "BuildX Support WhatsApp: " & SUPPORT_WHATSAPP, vbExclamation, "Download Update"
+            End If
+            Exit Function
+        End If
+        If StrComp(srcUrl, destPath, vbTextCompare) <> 0 Then
+            FileCopy srcUrl, destPath
+        End If
+    End If
+
+    If Dir(destPath) = "" Or FileLen(destPath) = 0 Then
+        gUpdLastError = "Downloaded update file is empty or missing at: " & destPath
+        If Not silentMode Then MsgBox gUpdLastError & vbCrLf & "WhatsApp: " & SUPPORT_WHATSAPP, vbExclamation, "Download Update"
+        Exit Function
+    End If
+
+    gUpdDownloadedPath = destPath
+    Dim runnableXlsm As String
+    runnableXlsm = ""
+
+    If LCase(Right(destPath, 4)) = ".zip" Then
+        Dim fsoObj As Object
+        Set fsoObj = CreateObject("Scripting.FileSystemObject")
+        Dim extractDir As String
+        extractDir = updatesDir & "\Extracted_" & Replace(verTag, ".", "_")
+        If Dir(extractDir, vbDirectory) = "" Then MkDir extractDir
+        Dim shApp As Object
+        Set shApp = CreateObject("Shell.Application")
+        shApp.NameSpace(CVar(extractDir)).CopyHere shApp.NameSpace(CVar(destPath)).Items, 16
+        Dim waitLim As Long
+        For waitLim = 1 To 10
+            runnableXlsm = FindFirstXlsmRecursive(fsoObj, fsoObj.GetFolder(extractDir), 0)
+            If runnableXlsm <> "" Then Exit For
+            DoEvents
+        Next waitLim
+    ElseIf LCase(Right(destPath, 5)) = ".xlsm" Then
+        runnableXlsm = destPath
+    End If
+
+    gUpdExtractedXlsm = runnableXlsm
+    If runnableXlsm <> "" Then
+        gUpdRunnerPath = CreateUpdateRunnerVbs(updatesDir, runnableXlsm, backupDir, verTag)
+    End If
+
+    modSecurity.LogAudit "Updates", "UPDATE_DOWNLOADED", _
+        "Ver=" & verTag & " | Saved=Updates\" & destName & IIf(gUpdRunnerPath <> "", " | Runner=Updates\Update_Runner.vbs", "")
+
+    DownloadUpdateToFolder = destPath
+    Exit Function
+
+ErrHandler:
+    gUpdLastError = Err.Description
+    If Not silentMode Then
+        MsgBox "Download stopped safely (your existing workbook is untouched):" & vbCrLf & _
+               Err.Description & vbCrLf & vbCrLf & _
+               "BuildX Support WhatsApp: " & SUPPORT_WHATSAPP, vbExclamation, "BuildX Downloader"
+    End If
+    DownloadUpdateToFolder = ""
+End Function
+
+Public Sub LaunchUpdateRunnerScript(Optional ByVal silentMode As Boolean = False)
+    On Error GoTo ErrHandler
+    If Trim(gUpdRunnerPath) = "" Or Dir(gUpdRunnerPath) = "" Then
+        If Not silentMode Then
+            MsgBox "Update_Runner.vbs is not generated yet. Download the update first or contact BuildX Support WhatsApp: " & SUPPORT_WHATSAPP, vbExclamation, "Update Runner"
+        End If
+        Exit Sub
+    End If
+
+    modSecurity.LogAudit "Updates", "UPDATE_RUNNER_LAUNCHED", gUpdRunnerPath
+    Shell "wscript.exe """ & gUpdRunnerPath & """", vbNormalFocus
+    Exit Sub
+ErrHandler:
+    If Not silentMode Then
+        MsgBox "Could not launch Update_Runner.vbs (" & Err.Description & ")." & vbCrLf & _
+               "You can open the downloaded file manually from: " & gUpdExtractedXlsm & vbCrLf & _
+               "WhatsApp Support: " & SUPPORT_WHATSAPP, vbExclamation, "Update Runner"
+    End If
+End Sub
+
+Private Sub RotateNamedBackups(ByVal backupDir As String, ByVal patternMask As String, Optional ByVal keepCount As Long = 15)
     On Error Resume Next
     Dim colFiles As New Collection
     Dim fName As String
-    fName = Dir(backupDir & "\Sarker_Brothers_PreCustImport_*.xlsm")
+    fName = Dir(backupDir & "\" & patternMask)
     Do While fName <> ""
         colFiles.Add fName
         fName = Dir()
@@ -5873,7 +6340,7 @@ Private Sub ImportCustomersAndVehiclesCore(ByVal explicitPath As String, ByVal s
     snapPath = backupDir & "\" & snapName
     ThisWorkbook.SaveCopyAs snapPath
     ThisWorkbook.SaveCopyAs backupDir & "\Sarker_Brothers_Auto_Bill_System_LATEST_BACKUP.xlsm"
-    RotatePreImportBackups backupDir, 15
+    RotateNamedBackups backupDir, "Sarker_Brothers_PreCustImport_*.xlsm", 15
 
     Dim prevScreen As Boolean, prevAlerts As Boolean, prevEvents As Boolean
     Dim prevCalc As XlCalculation
@@ -11546,6 +12013,67 @@ Private Sub btnClosePay_Click()
 End Sub
 '''
 
+FRM_UPDATE_CENTER_VBA = r'''Option Explicit
+
+Private Sub UserForm_Initialize()
+    On Error Resume Next
+    Me.lblUpdVersions.Caption = "Current: " & modBackupVersion.APP_VERSION & "   ->   New Release: " & modBackupVersion.gUpdLatestVer & _
+                                IIf(modBackupVersion.gUpdReleaseDate <> "", "  (" & modBackupVersion.gUpdReleaseDate & ")", "")
+    Me.lblUpdSource.Caption = "Manifest: " & modBackupVersion.gUpdManifestSource
+    If Trim(modBackupVersion.gUpdChangelog) <> "" Then
+        Me.txtChangelog.Text = modBackupVersion.gUpdChangelog
+    Else
+        Me.txtChangelog.Text = "- General stability, performance and security enhancements."
+    End If
+    Me.lblSupportNote.Caption = "Offline / Manual Help? BuildX Support WhatsApp: " & modBackupVersion.SUPPORT_WHATSAPP
+    Me.lblUpdStatus.Caption = "Click 'Backup & Download Update' to save release to Updates\ (open workbook is never overwritten)."
+    Me.lblUpdStatus.ForeColor = RGB(71, 85, 105)
+    Me.btnDownloadUpdate.Enabled = (Trim(modBackupVersion.gUpdDownloadUrl) <> "")
+    Me.btnLaunchRunner.Enabled = False
+End Sub
+
+Private Sub btnDownloadUpdate_Click()
+    On Error GoTo ErrHandler
+    Me.lblUpdStatus.Caption = "Creating safety backup in Backups\ and downloading update to Updates\..."
+    Me.lblUpdStatus.ForeColor = RGB(180, 83, 9)
+    Me.Repaint
+
+    Dim savedPath As String
+    savedPath = modBackupVersion.DownloadUpdateToFolder(modBackupVersion.gUpdDownloadUrl, modBackupVersion.gUpdLatestVer, False)
+    If savedPath = "" Then
+        Me.lblUpdStatus.Caption = "Download incomplete. " & modBackupVersion.gUpdLastError & " (WhatsApp: " & modBackupVersion.SUPPORT_WHATSAPP & ")"
+        Me.lblUpdStatus.ForeColor = RGB(185, 28, 28)
+        Exit Sub
+    End If
+
+    Me.lblUpdStatus.ForeColor = RGB(5, 150, 105)
+    Me.lblUpdStatus.Caption = "Saved to: " & savedPath & IIf(modBackupVersion.gUpdRunnerPath <> "", vbCrLf & "Ready: Updates\Update_Runner.vbs (pre-update backup safe in Backups\).", "")
+    Me.btnDownloadUpdate.Enabled = False
+    Me.btnLaunchRunner.Enabled = (Trim(modBackupVersion.gUpdRunnerPath) <> "")
+    MsgBox "Release package downloaded safely!" & vbCrLf & vbCrLf & _
+           "Saved Package: " & savedPath & vbCrLf & _
+           "Pre-Update Backup: Backups\Sarker_Brothers_Auto_Bill_System_LATEST_BACKUP.xlsm" & vbCrLf & vbCrLf & _
+           "Next: Click 'Launch Update_Runner.vbs' (or open the new workbook from Updates\ and run Settings -> Import Old Data / ImportDataFromPreviousVersion).", _
+           vbInformation, "BuildX Release Downloader"
+    Exit Sub
+ErrHandler:
+    Me.lblUpdStatus.Caption = "Error: " & Err.Description & " (WhatsApp: " & modBackupVersion.SUPPORT_WHATSAPP & ")"
+    Me.lblUpdStatus.ForeColor = RGB(185, 28, 28)
+End Sub
+
+Private Sub btnLaunchRunner_Click()
+    On Error Resume Next
+    If MsgBox("Launch Update_Runner.vbs to open the new version and guide safe data migration (ImportDataFromPreviousVersion)?", vbYesNo + vbQuestion, "Launch Update Runner") = vbYes Then
+        modBackupVersion.LaunchUpdateRunnerScript False
+        Unload Me
+    End If
+End Sub
+
+Private Sub btnCloseUpd_Click()
+    Unload Me
+End Sub
+'''
+
 
 # ---------------------------------------------------------------------------
 # Shape & VBA Injection Helpers
@@ -12630,26 +13158,13 @@ def build_daily_sale_entry_form(vb_proj) -> None:
     td = des.Controls.Add("Forms.TextBox.1", "txtEntryDate")
     td.Left = 120
     td.Top = 230
-    td.Width = 86
+    td.Width = 120
     td.Height = 22
     td.BackColor = bgr(INPUT_YELLOW)
     td.ForeColor = bgr(DEEP_SLATE)
     td.Font.Name = "Calibri"
     td.Font.Size = 10
     td.TabIndex = 4
-
-    bdp = des.Controls.Add("Forms.CommandButton.1", "btnDailyDatePick")
-    bdp.Caption = "Pick"
-    bdp.Left = 208
-    bdp.Top = 230
-    bdp.Width = 32
-    bdp.Height = 22
-    bdp.BackColor = bgr(BUILDX_ORANGE_SOFT)
-    bdp.ForeColor = bgr(BUILDX_ORANGE)
-    bdp.Font.Name = "Calibri"
-    bdp.Font.Size = 8.5
-    bdp.Font.Bold = True
-    bdp.TabStop = False
 
     add_lbl("lblVehNo", "Vehicle / Gari No.", 250, 214, 206, 14)
     cv = des.Controls.Add("Forms.ComboBox.1", "cboVehicleNo")
@@ -13222,6 +13737,210 @@ def build_memo_item_edit_form(vb_proj) -> None:
     if cm.CountOfLines > 0:
         cm.DeleteLines(1, cm.CountOfLines)
     cm.AddFromString(FRM_MEMO_ITEM_EDIT_VBA)
+
+
+def build_update_center_form(vb_proj) -> None:
+    """Programmatically create frmUpdateCenter UserForm for latest.json changelog & Updates\\ downloader."""
+    for idx in range(vb_proj.VBComponents.Count, 0, -1):
+        comp = vb_proj.VBComponents.Item(idx)
+        if comp.Name == "frmUpdateCenter":
+            vb_proj.VBComponents.Remove(comp)
+            break
+
+    uf = vb_proj.VBComponents.Add(3)
+    uf.Name = "frmUpdateCenter"
+    uf.Properties("Caption").Value = "BuildX Software Update Center"
+    uf.Properties("Width").Value = 470
+    uf.Properties("Height").Value = 340
+    uf.Properties("BackColor").Value = bgr(CANVAS_BG)
+    des = uf.Designer
+
+    def add_lbl(name: str, caption: str, left: float, top: float, width: float, height: float,
+                size: float = 9.0, bold: bool = True, color_hex: str = SLATE_700):
+        c = des.Controls.Add("Forms.Label.1", name)
+        c.Caption = caption
+        c.Left = left
+        c.Top = top
+        c.Width = width
+        c.Height = height
+        c.BackStyle = 0
+        c.ForeColor = bgr(color_hex)
+        c.Font.Name = "Calibri"
+        c.Font.Size = size
+        c.Font.Bold = bold
+        return c
+
+    add_lbl("lblUpdTitle", "NEW SOFTWARE UPDATE AVAILABLE", 14, 10, 440, 18, size=11.5, bold=True, color_hex=BUILDX_ORANGE)
+    add_lbl("lblUpdVersions", "Current -> Latest", 14, 30, 440, 16, size=9.5, bold=True, color_hex=DEEP_SLATE)
+    add_lbl("lblUpdSource", "Manifest:", 14, 48, 440, 14, size=8.0, bold=False, color_hex=MUTED_SLATE)
+    add_lbl("lblUpdClHdr", "Release Changelog:", 14, 66, 440, 14, size=9.0, bold=True, color_hex=SLATE_700)
+
+    txt = des.Controls.Add("Forms.TextBox.1", "txtChangelog")
+    txt.Left = 14
+    txt.Top = 82
+    txt.Width = 438
+    txt.Height = 134
+    txt.MultiLine = True
+    txt.WordWrap = True
+    txt.ScrollBars = 2
+    txt.Locked = True
+    txt.BackColor = bgr(PURE_WHITE)
+    txt.ForeColor = bgr(DEEP_SLATE)
+    txt.Font.Name = "Calibri"
+    txt.Font.Size = 9.5
+    txt.TabIndex = 0
+
+    add_lbl("lblSupportNote", "Offline / Manual Help? BuildX Support WhatsApp: 01711-370852", 14, 222, 438, 14, size=8.5, bold=True, color_hex=SLATE_700)
+    add_lbl("lblUpdStatus", "", 14, 238, 438, 28, size=8.5, bold=False, color_hex=SLATE_700)
+
+    bdl = des.Controls.Add("Forms.CommandButton.1", "btnDownloadUpdate")
+    bdl.Caption = "Backup & Download Update"
+    bdl.Left = 14
+    bdl.Top = 274
+    bdl.Width = 172
+    bdl.Height = 28
+    bdl.BackColor = bgr(BUILDX_ORANGE)
+    bdl.ForeColor = bgr(PURE_WHITE)
+    bdl.Font.Name = "Calibri"
+    bdl.Font.Size = 9.5
+    bdl.Font.Bold = True
+    bdl.Default = True
+    bdl.TabIndex = 1
+
+    brun = des.Controls.Add("Forms.CommandButton.1", "btnLaunchRunner")
+    brun.Caption = "Launch Update_Runner.vbs"
+    brun.Left = 194
+    brun.Top = 274
+    brun.Width = 166
+    brun.Height = 28
+    brun.BackColor = bgr(EMERALD_TEXT)
+    brun.ForeColor = bgr(PURE_WHITE)
+    brun.Font.Name = "Calibri"
+    brun.Font.Size = 9.5
+    brun.Font.Bold = True
+    brun.Enabled = False
+    brun.TabIndex = 2
+
+    bcls = des.Controls.Add("Forms.CommandButton.1", "btnCloseUpd")
+    bcls.Caption = "Close"
+    bcls.Left = 368
+    bcls.Top = 274
+    bcls.Width = 84
+    bcls.Height = 28
+    bcls.BackColor = bgr(PURE_WHITE)
+    bcls.ForeColor = bgr(SLATE_700)
+    bcls.Font.Name = "Calibri"
+    bcls.Font.Size = 9.5
+    bcls.Font.Bold = True
+    bcls.Cancel = True
+    bcls.TabIndex = 3
+
+    cm = uf.CodeModule
+    if cm.CountOfLines > 0:
+        cm.DeleteLines(1, cm.CountOfLines)
+    cm.AddFromString(FRM_UPDATE_CENTER_VBA)
+
+
+def build_update_center_form(vb_proj) -> None:
+    """Programmatically create frmUpdateCenter UserForm for latest.json changelog & Updates\\ downloader."""
+    for idx in range(vb_proj.VBComponents.Count, 0, -1):
+        comp = vb_proj.VBComponents.Item(idx)
+        if comp.Name == "frmUpdateCenter":
+            vb_proj.VBComponents.Remove(comp)
+            break
+
+    uf = vb_proj.VBComponents.Add(3)
+    uf.Name = "frmUpdateCenter"
+    uf.Properties("Caption").Value = "BuildX Software Update Center"
+    uf.Properties("Width").Value = 470
+    uf.Properties("Height").Value = 340
+    uf.Properties("BackColor").Value = bgr(CANVAS_BG)
+    des = uf.Designer
+
+    def add_lbl(name: str, caption: str, left: float, top: float, width: float, height: float,
+                size: float = 9.0, bold: bool = True, color_hex: str = SLATE_700):
+        c = des.Controls.Add("Forms.Label.1", name)
+        c.Caption = caption
+        c.Left = left
+        c.Top = top
+        c.Width = width
+        c.Height = height
+        c.BackStyle = 0
+        c.ForeColor = bgr(color_hex)
+        c.Font.Name = "Calibri"
+        c.Font.Size = size
+        c.Font.Bold = bold
+        return c
+
+    add_lbl("lblUpdTitle", "NEW SOFTWARE UPDATE AVAILABLE", 14, 10, 440, 18, size=11.5, bold=True, color_hex=BUILDX_ORANGE)
+    add_lbl("lblUpdVersions", "Current -> Latest", 14, 30, 440, 16, size=9.5, bold=True, color_hex=DEEP_SLATE)
+    add_lbl("lblUpdSource", "Manifest:", 14, 48, 440, 14, size=8.0, bold=False, color_hex=MUTED_SLATE)
+    add_lbl("lblUpdClHdr", "Release Changelog:", 14, 66, 440, 14, size=9.0, bold=True, color_hex=SLATE_700)
+
+    txt = des.Controls.Add("Forms.TextBox.1", "txtChangelog")
+    txt.Left = 14
+    txt.Top = 82
+    txt.Width = 438
+    txt.Height = 134
+    txt.MultiLine = True
+    txt.WordWrap = True
+    txt.ScrollBars = 2
+    txt.Locked = True
+    txt.BackColor = bgr(PURE_WHITE)
+    txt.ForeColor = bgr(DEEP_SLATE)
+    txt.Font.Name = "Calibri"
+    txt.Font.Size = 9.5
+    txt.TabIndex = 0
+
+    add_lbl("lblSupportNote", "Offline / Manual Help? BuildX Support WhatsApp: 01711-370852", 14, 222, 438, 14, size=8.5, bold=True, color_hex=SLATE_700)
+    add_lbl("lblUpdStatus", "", 14, 238, 438, 28, size=8.5, bold=False, color_hex=SLATE_700)
+
+    bdl = des.Controls.Add("Forms.CommandButton.1", "btnDownloadUpdate")
+    bdl.Caption = "Backup & Download Update"
+    bdl.Left = 14
+    bdl.Top = 274
+    bdl.Width = 172
+    bdl.Height = 28
+    bdl.BackColor = bgr(BUILDX_ORANGE)
+    bdl.ForeColor = bgr(PURE_WHITE)
+    bdl.Font.Name = "Calibri"
+    bdl.Font.Size = 9.5
+    bdl.Font.Bold = True
+    bdl.Default = True
+    bdl.TabIndex = 1
+
+    brun = des.Controls.Add("Forms.CommandButton.1", "btnLaunchRunner")
+    brun.Caption = "Launch Update_Runner.vbs"
+    brun.Left = 194
+    brun.Top = 274
+    brun.Width = 166
+    brun.Height = 28
+    brun.BackColor = bgr(EMERALD_TEXT)
+    brun.ForeColor = bgr(PURE_WHITE)
+    brun.Font.Name = "Calibri"
+    brun.Font.Size = 9.5
+    brun.Font.Bold = True
+    brun.Enabled = False
+    brun.TabIndex = 2
+
+    bcls = des.Controls.Add("Forms.CommandButton.1", "btnCloseUpd")
+    bcls.Caption = "Close"
+    bcls.Left = 368
+    bcls.Top = 274
+    bcls.Width = 84
+    bcls.Height = 28
+    bcls.BackColor = bgr(PURE_WHITE)
+    bcls.ForeColor = bgr(SLATE_700)
+    bcls.Font.Name = "Calibri"
+    bcls.Font.Size = 9.5
+    bcls.Font.Bold = True
+    bcls.Cancel = True
+    bcls.TabIndex = 3
+
+    cm = uf.CodeModule
+    if cm.CountOfLines > 0:
+        cm.DeleteLines(1, cm.CountOfLines)
+    cm.AddFromString(FRM_UPDATE_CENTER_VBA)
 
 
 # ---------------------------------------------------------------------------
@@ -15355,7 +16074,7 @@ def create_settings_sheet(wb) -> None:
     upd_val = ws.Range("C27:E27")
     upd_val.Merge()
     ws.Range("C27").NumberFormat = "@"
-    ws.Range("C27").Value = ""
+    ws.Range("C27").Value = "https://github.com/<OWNER>/<REPO>/releases/latest/download/latest.json"
     upd_val.Font.Size = 9.0
     upd_val.Font.Color = bgr(DEEP_SLATE)
     upd_val.HorizontalAlignment = -4131
@@ -15365,13 +16084,37 @@ def create_settings_sheet(wb) -> None:
     ws.Range("F27").Interior.Color = bgr(PEARL_SLATE)
     ws.Rows(28).RowHeight = 22.0
     ws.Range("B28:F28").Merge()
-    ws.Range("B28").Value = "Optional: Set HTTP/HTTPS URL or local/Google Drive path to version.json for update alerts."
+    ws.Range("B28").Value = "Offline-safe: Replace <OWNER>/<REPO> with your GitHub or local/Drive latest.json URL. Support WhatsApp: 01711-370852."
     ws.Range("B28").Font.Size = 8.0
     ws.Range("B28").Font.Italic = True
     ws.Range("B28").Font.Color = bgr(MUTED_SLATE)
     ws.Range("B28").WrapText = True
     ws.Range("B28").IndentLevel = 1
     ws.Range("B28").VerticalAlignment = -4108
+
+    # Row 29: Official Support Contact (Md. Sohel Rana, WhatsApp 01711-370852)
+    ws.Rows(29).RowHeight = 22.0
+    sup_lbl = ws.Range("B29")
+    sup_lbl.Value = "Support Contact"
+    sup_lbl.Font.Size = 9
+    sup_lbl.Font.Bold = True
+    sup_lbl.Font.Color = bgr(SLATE_700)
+    sup_lbl.Interior.Color = bgr(PEARL_SLATE)
+    sup_lbl.IndentLevel = 1
+    sup_lbl.VerticalAlignment = -4108
+    set_grid_borders(sup_lbl, BORDER_SLATE, weight=2)
+
+    sup_val = ws.Range("C29:F29")
+    sup_val.Merge()
+    ws.Range("C29").NumberFormat = "@"
+    ws.Range("C29").Value = "Md. Sohel Rana  •  WhatsApp: 01711-370852"
+    sup_val.Font.Size = 9.0
+    sup_val.Font.Bold = True
+    sup_val.Font.Color = bgr(DEEP_SLATE)
+    sup_val.Interior.Color = bgr(PURE_WHITE)
+    sup_val.HorizontalAlignment = -4131
+    sup_val.VerticalAlignment = -4108
+    set_grid_borders(sup_val, BORDER_SLATE, weight=2)
 
     # Section D: Version History Log Card (H20:N37)
     hist_card = ws.Range("H20:N37")
@@ -17899,6 +18642,159 @@ def create_pre_update_backup(base_dir: Path, dst_path: Path) -> Optional[Path]:
     return snap_path
 
 
+def export_release_package(base_dir: Path, src_final_path: Path) -> Path:
+    """Export clean Release\\v2.4.2_RELEASE.xlsm (demo transactions cleared; masters/accounts/roles preserved), latest.json & README_RELEASE.md."""
+    release_dir = base_dir / "Release"
+    release_dir.mkdir(parents=True, exist_ok=True)
+    rel_xlsm = release_dir / f"Sarker_Brothers_Auto_Bill_System_{APP_VERSION}_RELEASE.xlsm"
+    if rel_xlsm.exists():
+        os.remove(rel_xlsm)
+    shutil.copy2(src_final_path, rel_xlsm)
+
+    pythoncom.CoInitialize()
+    excel = None
+    wb = None
+    try:
+        excel = win32com.client.DispatchEx("Excel.Application")
+        excel.Visible = False
+        excel.DisplayAlerts = False
+        excel.ScreenUpdating = False
+        excel.EnableEvents = False
+        excel.AskToUpdateLinks = False
+        excel.AutomationSecurity = 1  # EnableEvents=False suppresses Workbook_Open while allowing macro Run()
+
+        wb = excel.Workbooks.Open(str(rel_xlsm), UpdateLinks=0, ReadOnly=False)
+        excel.Calculation = -4135  # xlCalculationManual
+
+        for i in range(1, wb.Worksheets.Count + 1):
+            ws_u = wb.Worksheets(i)
+            if ws_u.ProtectContents:
+                ws_u.Unprotect(SHEET_PASS)
+
+        # 1. Clear demo bills on 06_Bill_Register (preserve C,E,H,J,K,M,O,P formulas)
+        ws_reg = wb.Worksheets("06_Bill_Register")
+        last_reg = max(7, ws_reg.Cells(ws_reg.Rows.Count, "A").End(-4162).Row)
+        for col_l in ("A", "B", "D", "F", "G", "I", "L", "N"):
+            ws_reg.Range(f"{col_l}7:{col_l}{last_reg}").ClearContents()
+
+        # 2. Clear demo items on 07_Bill_Items_DB (preserve Col H formula)
+        ws_itm = wb.Worksheets("07_Bill_Items_DB")
+        last_itm = max(7, ws_itm.Cells(ws_itm.Rows.Count, "B").End(-4162).Row, ws_itm.Cells(ws_itm.Rows.Count, "A").End(-4162).Row)
+        for col_l in ("A", "B", "C", "D", "E", "F", "G", "I"):
+            ws_itm.Range(f"{col_l}7:{col_l}{last_itm}").ClearContents()
+
+        # 3. Clear demo payments on 11_Payment_Register (keep tblPayments & Col 4 formula)
+        ws_pay = wb.Worksheets("11_Payment_Register")
+        tbl_pay = ws_pay.ListObjects("tblPayments")
+        while tbl_pay.ListRows.Count > 1:
+            tbl_pay.ListRows(tbl_pay.ListRows.Count).Delete()
+        if not (tbl_pay.DataBodyRange is None):
+            for c_idx in (1, 2, 3, 5, 6, 7, 8, 9, 10, 11):
+                tbl_pay.DataBodyRange.Cells(1, c_idx).ClearContents()
+
+        # 4. Clear demo daily entries on 17_Daily_Sales_Log (keep tblDailySales & Cols 3, 5, 11 formulas)
+        ws_ds = wb.Worksheets("17_Daily_Sales_Log")
+        tbl_ds = ws_ds.ListObjects("tblDailySales")
+        while tbl_ds.ListRows.Count > 1:
+            tbl_ds.ListRows(tbl_ds.ListRows.Count).Delete()
+        if not (tbl_ds.DataBodyRange is None):
+            for c_idx in (1, 2, 4, 6, 7, 8, 9, 10, 12):
+                tbl_ds.DataBodyRange.Cells(1, c_idx).ClearContents()
+
+        # 5. Reset 03_Credit_Memo cleanly & refresh dependent reports
+        excel.Calculation = -4105  # xlCalculationAutomatic
+        excel.Run("NewClearBill")
+        excel.Run("GenerateDynamicTopsheet")
+        excel.Run("GenerateCustomerLedger", 1001)
+        excel.Run("RefreshDueReport", "HIGH")
+        wb.Worksheets("18_Daily_Summary_Report").Activate()
+        excel.Run("RefreshDailyCustomerReport")
+        excel.Run("SyncMemoVehicleDropdown")
+        excel.Run("RefreshMemoItemBorders")
+        excel.Run("RefreshMemoOwnerInspector")
+        apply_formula_locking_yellow_inputs_and_protection(excel, wb)
+        excel.CalculateFull()
+
+        errors = check_all_sheet_errors(wb)
+        if errors:
+            raise RuntimeError(f"Release workbook formula errors: {errors}")
+
+        ws_dash = wb.Worksheets("02_Dashboard")
+        ws_dash.Activate()
+        ws_dash.Range("A1").Select()
+        excel.ActiveWindow.ScrollRow = 1
+        excel.ActiveWindow.ScrollColumn = 1
+        excel.ActiveWindow.DisplayHeadings = False
+        excel.ActiveWindow.DisplayGridlines = False
+        excel.ActiveWindow.DisplayWorkbookTabs = False
+
+        excel.ScreenUpdating = True
+        excel.EnableEvents = True
+        wb.Save()
+    finally:
+        if wb is not None:
+            try:
+                wb.Close(SaveChanges=False)
+            except Exception:
+                pass
+        if excel is not None:
+            try:
+                excel.Quit()
+            except Exception:
+                pass
+        pythoncom.CoUninitialize()
+
+    sha256_hex = hashlib.sha256(rel_xlsm.read_bytes()).hexdigest()
+
+    manifest = {
+        "version": APP_VERSION,
+        "released_at": RELEASE_DATE,
+        "product": "BuildX Petrol Pump Bill Management Software",
+        "station": "M/S. SARKER BROTHERS FILLING STATION",
+        "download_url": f"https://github.com/<OWNER>/<REPO>/releases/download/{APP_VERSION}/{rel_xlsm.name}",
+        "sha256": sha256_hex,
+        "changelog": [
+            "Standardized 4-tier corporate monochrome headers & italic BuildX footer across all printable sheets",
+            "Added frmUpdateCenter, latest.json manifest checker (offline-safe), Updates\\ downloader & Update_Runner.vbs",
+            "Added ImportDataFromPreviousVersion (data-safe migration) and ImportCustomersAndVehicles (.xlsx/.csv bulk upsert)",
+            "Added Jr. Manager & Cashier RBAC matrix roles, Smart Memo Line Editor, Car-Wise Topsheet, Daily Entry & Due Reports",
+        ],
+        "migration_notes": (
+            "Never overwrite your active workbook in place. Keep your existing file closed during launch, "
+            "open the downloaded release from Updates\\, log in, and use Settings -> Import Old Data "
+            "(ImportDataFromPreviousVersion) to safely transfer historical bills, items, customers, payments, daily sales, and owner accounts."
+        ),
+        "support": {
+            "developer": "Md. Sohel Rana",
+            "company": "BuildX Engineering Ltd.",
+            "whatsapp": "01711-370852",
+            "email": "buildxengineeringltd@gmail.com",
+        },
+    }
+    latest_json_path = release_dir / "latest.json"
+    latest_json_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+    readme_txt = (
+        f"# BuildX Petrol Pump Bill Management Software — Release {APP_VERSION}\n\n"
+        f"- **Station:** M/S. SARKER BROTHERS FILLING STATION (Kalikapur, Chowrasta, Patuakhali Sadar - 8600)\n"
+        f"- **Released:** {RELEASE_DATE}\n"
+        f"- **Release File:** `{rel_xlsm.name}`\n"
+        f"- **SHA-256:** `{sha256_hex}`\n"
+        f"- **Support:** Md. Sohel Rana | WhatsApp: `01711-370852` | Email: `buildxengineeringltd@gmail.com`\n\n"
+        "## Fresh Installation\n"
+        "1. Copy `Sarker_Brothers_Auto_Bill_System_v2.4.2_RELEASE.xlsm` into a dedicated local folder (e.g., `D:\\BuildX_Billing\\`).\n"
+        "2. Enable Macros when Excel opens and sign in with default Admin (`buildx` / `123456` — change password in `Users` right away).\n"
+        "3. Configure your GitHub Releases or Google Drive `latest.json` path in `Settings!C27`.\n\n"
+        "## Data-Safe Upgrade from an Earlier Version\n"
+        "1. Open your existing workbook and click `Settings -> Backup Now` (or `Check Update -> Backup & Download Update`, which saves the new release inside `Updates\\` and generates `Updates\\Update_Runner.vbs`).\n"
+        "2. Open the new `v2.4.2` workbook from `Updates\\` and log in as `Admin` or `Manager`.\n"
+        "3. Open `Settings -> Import Old Data` (runs `ImportDataFromPreviousVersion`), select your previous `.xlsm` file, and confirm — all historical bills, line items, customers & Opening B/F, products, vehicles, payment receipts, daily sales, owner accounts, users, and audit logs transfer safely without overwriting formulas or VBA.\n"
+    )
+    (release_dir / "README_RELEASE.md").write_text(readme_txt, encoding="utf-8")
+    print(f"Exported clean release package: {rel_xlsm} (SHA256={sha256_hex})", flush=True)
+    return rel_xlsm
+
+
 def build_final_workbook(base_dir: Path) -> int:
     src_path = base_dir / "Sarker_Brothers_Auto_Bill_System_v1.xlsx"
     dst_path = base_dir / "Sarker_Brothers_Auto_Bill_System_FINAL.xlsm"
@@ -17924,7 +18820,7 @@ def build_final_workbook(base_dir: Path) -> int:
         excel.ScreenUpdating = False
         excel.EnableEvents = False
         excel.AskToUpdateLinks = False
-        excel.AutomationSecurity = 3  # msoAutomationSecurityForceDisable
+        excel.AutomationSecurity = 1  # EnableEvents=False suppresses Workbook_Open while allowing macro Run()
 
         print(f"[1/7] Loading workbook {src_path.name}...", flush=True)
         wb = excel.Workbooks.Open(str(src_path), UpdateLinks=0, ReadOnly=False)
@@ -17977,6 +18873,7 @@ def build_final_workbook(base_dir: Path) -> int:
         build_customer_search_form(vb_proj)
         build_same_month_choice_form(vb_proj)
         build_memo_item_edit_form(vb_proj)
+        build_update_center_form(vb_proj)
 
         ws_explorer = wb.Worksheets("05_Bill_Explorer")
         ws_explorer.Range("C7").NumberFormat = "@"
@@ -18074,7 +18971,14 @@ def build_final_workbook(base_dir: Path) -> int:
         excel.ScreenUpdating = True
         excel.EnableEvents = True
         wb.Save()
+        wb.Close(SaveChanges=False)
+        wb = None
+        excel.Quit()
+        excel = None
+        pythoncom.CoUninitialize()
         print(f"Successfully saved final workbook (Software Mode + Protected): {dst_path}", flush=True)
+        if not errors:
+            export_release_package(base_dir, dst_path)
         return 0 if not errors else 2
 
     finally:
@@ -18088,7 +18992,10 @@ def build_final_workbook(base_dir: Path) -> int:
                 excel.Quit()
             except Exception:
                 pass
-        pythoncom.CoUninitialize()
+        try:
+            pythoncom.CoUninitialize()
+        except Exception:
+            pass
 
 
 if __name__ == "__main__":

@@ -3737,6 +3737,8 @@ Private Sub Workbook_Open()
                    UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
     Next ws
 
+    modBackupVersion.EnsureLockedManifestCell
+
     modNavigation.gAdminUnlocked = False
     modSecurity.gIsLoggedIn = False
     modSecurity.gCurrentUser = ""
@@ -4236,6 +4238,7 @@ Public Const APP_VERSION As String = "v2.4.2"
 Public Const RELEASE_DATE As String = "2026-12-19"
 Public Const BUILD_CHANNEL As String = "Production / Neumorphic 3D"
 Public Const SUPPORT_WHATSAPP As String = "01711-370852"
+Private Const DEFAULT_MANIFEST_URL As String = "https://raw.githubusercontent.com/buildxit/buildx-pump-billing/main/Release/latest.json"
 
 Public gUpdLatestVer As String
 Public gUpdReleaseDate As String
@@ -5610,6 +5613,39 @@ Private Function ResolveManifestLocation(ByVal rawLoc As String) As String
     End If
 End Function
 
+Public Sub EnsureLockedManifestCell()
+    On Error Resume Next
+    Dim wsSet As Worksheet
+    Set wsSet = ThisWorkbook.Worksheets("Settings")
+    If wsSet Is Nothing Then Exit Sub
+
+    Dim needProtect As Boolean
+    needProtect = False
+    If wsSet.ProtectContents Then
+        wsSet.Unprotect "BuildX@2026"
+        needProtect = True
+    End If
+
+    If StrComp(Trim(CStr(wsSet.Range("C27").Value & "")), DEFAULT_MANIFEST_URL, vbBinaryCompare) <> 0 Then
+        wsSet.Range("C27").NumberFormat = "@"
+        wsSet.Range("C27").Value = DEFAULT_MANIFEST_URL
+    End If
+    wsSet.Range("C27:E27").Locked = True
+    wsSet.Range("C27:E27").FormulaHidden = False
+    wsSet.Range("C27:E27").Interior.Color = RGB(238, 242, 246)
+    wsSet.Range("C27:E27").Font.Color = RGB(51, 65, 85)
+
+    If needProtect Or True Then
+        wsSet.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
+                      UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+    End If
+    Err.Clear
+End Sub
+
+Public Sub CheckForUpdateNote(Optional ByVal silentMode As Boolean = False)
+    CheckForAppUpdate silentMode
+End Sub
+
 Public Sub CheckForAppUpdate(Optional ByVal silentMode As Boolean = False)
     On Error GoTo ErrHandler
     gUpdLatestVer = ""
@@ -5622,26 +5658,9 @@ Public Sub CheckForAppUpdate(Optional ByVal silentMode As Boolean = False)
     gUpdRunnerPath = ""
     gUpdLastError = ""
 
+    EnsureLockedManifestCell
     Dim rawCfg As String
-    rawCfg = ""
-    On Error Resume Next
-    rawCfg = Trim(CStr(ThisWorkbook.Worksheets("Settings").Range("C27").Value & ""))
-    On Error GoTo ErrHandler
-
-    If rawCfg = "" Or InStr(1, rawCfg, "<OWNER>", vbTextCompare) > 0 Or InStr(1, rawCfg, "<REPO>", vbTextCompare) > 0 Or InStr(1, rawCfg, "<YOUR", vbTextCompare) > 0 Then
-        gUpdLastError = "No live update manifest URL configured in Settings!C27."
-        If Not silentMode Then
-            If Not (modSecurity.HasPermission("Can_Settings", False) Or modSecurity.HasPermission("Can_Dashboard", False)) Then
-                MsgBox "Access Denied.", vbExclamation, "Access Control"
-                Exit Sub
-            End If
-            MsgBox "No live Update Manifest URL or file path is configured yet." & vbCrLf & vbCrLf & _
-                   "Set your GitHub Releases latest.json URL or local/Google Drive latest.json path in Settings (cell C27) and click 'Check Update'." & vbCrLf & vbCrLf & _
-                   "Offline or need manual assistance? BuildX Support WhatsApp: " & SUPPORT_WHATSAPP, _
-                   vbInformation, "BuildX Update Checker"
-        End If
-        Exit Sub
-    End If
+    rawCfg = DEFAULT_MANIFEST_URL
 
     If Not silentMode Then
         If Not (modSecurity.HasPermission("Can_Settings", False) Or modSecurity.HasPermission("Can_Dashboard", False)) Then
@@ -5852,6 +5871,10 @@ Public Function DownloadUpdateToFolder(Optional ByVal dlUrl As String = "", _
     Dim srcUrl As String
     srcUrl = Trim(dlUrl)
     If srcUrl = "" Then srcUrl = Trim(gUpdDownloadUrl)
+    If srcUrl = "" Then
+        CheckForAppUpdate True
+        srcUrl = Trim(gUpdDownloadUrl)
+    End If
     Dim verTag As String
     verTag = Trim(targetVer)
     If verTag = "" Then verTag = Trim(gUpdLatestVer)
@@ -6784,7 +6807,15 @@ SETTINGS_EVENTS_VBA = r'''Option Explicit
 Private Sub Worksheet_Change(ByVal Target As Range)
     On Error GoTo ErrHandler
     If Target.CountLarge > 1 Then Exit Sub
-    If Not Intersect(Target, Me.Range("C6:F17,C25:E25,C27:E27,B43:J50")) Is Nothing Then
+    If Not Intersect(Target, Me.Range("C27:E27")) Is Nothing Then
+        Application.EnableEvents = False
+        modBackupVersion.EnsureLockedManifestCell
+        Application.EnableEvents = True
+        modSecurity.LogAudit "Settings", "ACCESS_DENIED_EDIT", "Restored locked Update Manifest URL at C27"
+        MsgBox "Locked by BuildX: Update Manifest URL cannot be modified or deleted.", vbExclamation, "Locked Setting"
+        Exit Sub
+    End If
+    If Not Intersect(Target, Me.Range("C6:F17,C25:E25,B43:J50")) Is Nothing Then
         If modSecurity.gIsLoggedIn Then
             If Not (modSecurity.HasPermission("Can_Settings", False) Or StrComp(Trim(modSecurity.gCurrentRole), "Admin", vbTextCompare) = 0) Then
                 Application.EnableEvents = False
@@ -16074,17 +16105,19 @@ def create_settings_sheet(wb) -> None:
     upd_val = ws.Range("C27:E27")
     upd_val.Merge()
     ws.Range("C27").NumberFormat = "@"
-    ws.Range("C27").Value = "https://github.com/<OWNER>/<REPO>/releases/latest/download/latest.json"
-    upd_val.Font.Size = 9.0
-    upd_val.Font.Color = bgr(DEEP_SLATE)
+    ws.Range("C27").Value = "https://raw.githubusercontent.com/buildxit/buildx-pump-billing/main/Release/latest.json"
+    upd_val.Font.Size = 8.5
+    upd_val.Font.Color = bgr(SLATE_700)
+    upd_val.Interior.Color = bgr(PEARL_SLATE)
     upd_val.HorizontalAlignment = -4131
     upd_val.VerticalAlignment = -4108
+    upd_val.Locked = True
     set_grid_borders(upd_val, BORDER_SLATE, weight=2)
 
     ws.Range("F27").Interior.Color = bgr(PEARL_SLATE)
     ws.Rows(28).RowHeight = 22.0
     ws.Range("B28:F28").Merge()
-    ws.Range("B28").Value = "Offline-safe: Replace <OWNER>/<REPO> with your GitHub or local/Drive latest.json URL. Support WhatsApp: 01711-370852."
+    ws.Range("B28").Value = "Locked by BuildX: Auto-checks BuildX official release manifest (offline-safe). Support WhatsApp: 01711-370852."
     ws.Range("B28").Font.Size = 8.0
     ws.Range("B28").Font.Italic = True
     ws.Range("B28").Font.Color = bgr(MUTED_SLATE)
@@ -18522,7 +18555,10 @@ def apply_formula_locking_yellow_inputs_and_protection(excel, wb) -> None:
         ws_s = wb.Worksheets("Settings")
         mark_manual_input(ws_s, "C6:F17", add_recessed_border=True)
         mark_manual_input(ws_s, "C25:E25", add_recessed_border=True)
-        mark_manual_input(ws_s, "C27:E27", add_recessed_border=True)
+        ws_s.Range("C27:E27").Locked = True
+        ws_s.Range("C27:E27").FormulaHidden = False
+        ws_s.Range("C27:E27").Interior.Color = bgr(PEARL_SLATE)
+        ws_s.Range("C27:E27").Font.Color = bgr(SLATE_700)
         ws_s.Range("B43:J50").Locked = False
         ws_s.Range("B43:J50").FormulaHidden = False
         tbl_own = ws_s.ListObjects("tblOwnerAccounts")
@@ -18751,7 +18787,7 @@ def export_release_package(base_dir: Path, src_final_path: Path) -> Path:
         "released_at": RELEASE_DATE,
         "product": "BuildX Petrol Pump Bill Management Software",
         "station": "M/S. SARKER BROTHERS FILLING STATION",
-        "download_url": f"https://github.com/<OWNER>/<REPO>/releases/download/{APP_VERSION}/{rel_xlsm.name}",
+        "download_url": f"https://github.com/buildxit/buildx-pump-billing/releases/download/{APP_VERSION}/{rel_xlsm.name}",
         "sha256": sha256_hex,
         "changelog": [
             "Standardized 4-tier corporate monochrome headers & italic BuildX footer across all printable sheets",
@@ -18784,7 +18820,7 @@ def export_release_package(base_dir: Path, src_final_path: Path) -> Path:
         "## Fresh Installation\n"
         "1. Copy `Sarker_Brothers_Auto_Bill_System_v2.4.2_RELEASE.xlsm` into a dedicated local folder (e.g., `D:\\BuildX_Billing\\`).\n"
         "2. Enable Macros when Excel opens and sign in with default Admin (`buildx` / `123456` — change password in `Users` right away).\n"
-        "3. Configure your GitHub Releases or Google Drive `latest.json` path in `Settings!C27`.\n\n"
+        "3. The Update Manifest URL (`Settings!C27`) is pre-configured & locked by BuildX to `https://raw.githubusercontent.com/buildxit/buildx-pump-billing/main/Release/latest.json`.\n\n"
         "## Data-Safe Upgrade from an Earlier Version\n"
         "1. Open your existing workbook and click `Settings -> Backup Now` (or `Check Update -> Backup & Download Update`, which saves the new release inside `Updates\\` and generates `Updates\\Update_Runner.vbs`).\n"
         "2. Open the new `v2.4.2` workbook from `Updates\\` and log in as `Admin` or `Manager`.\n"

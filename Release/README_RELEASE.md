@@ -1,9 +1,12 @@
-# BuildX Petrol Pump Bill Management Software — Release v2.4.4
+# BuildX Pump Manager — Release v2.4.4
 
-- **Station:** M/S. SARKER BROTHERS FILLING STATION (Kalikapur, Chowrasta, Patuakhali Sadar - 8600)
-- **Released:** 2026-12-19
+> **The Smarter Way to Manage Your Fuel Business.**  
+> *Complete Filling Station Management.*
+
+- **Station / Business:** M/S. SARKER BROTHERS FILLING STATION (Kalikapur, Chowrasta, Patuakhali Sadar - 8600)
+- **Released:** 2026-12-20
 - **Release File:** `Sarker_Brothers_Auto_Bill_System_v2.4.4_RELEASE.xlsm`
-- **SHA-256:** `ab143018e2f02817d0b002e41dfb0219ffd72c0a13cdc64f9c2231fc71bf8a99`
+- **SHA-256:** `e10f259e4c4ec0931bd293a82d4c989ee19014cd1b19cf604397d4bf66712411`
 - **Support:** Md. Sohel Rana | WhatsApp: `01711-370852` | Email: `buildxengineeringltd@gmail.com`
 
 ## Fresh Installation

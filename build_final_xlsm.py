@@ -21,19 +21,24 @@ import tempfile
 import time
 import zipfile
 from datetime import datetime
+from io import BytesIO
 from pathlib import Path
 from typing import Optional
 
 import openpyxl
 import pythoncom
 import win32com.client
+from PIL import Image
 
 
 # ---------------------------------------------------------------------------
-# Version Control Metadata
+# Version & Brand Control Metadata
 # ---------------------------------------------------------------------------
+SOFTWARE_NAME = "BuildX Pump Manager"
+SOFTWARE_TAGLINE = "The Smarter Way to Manage Your Fuel Business."
+SOFTWARE_SUBTITLE = "Complete Filling Station Management."
 APP_VERSION = "v2.4.4"
-RELEASE_DATE = "2026-12-19"
+RELEASE_DATE = "2026-12-20"
 BUILD_CHANNEL = "Production / Neumorphic 3D"
 VERSION_HISTORY = (
     ("v2.4.4", "2026-12-19", "Locked Billing Details (Customer ID, Memo No., Bill Date/Month), dynamic Customer Vehicle dropdown + Credit Memo Add Vehicle button, uniform Totals/IT% borders, and centralized Business Setup (Dealer Line & Trade License) synced to all headers."),
@@ -2172,8 +2177,8 @@ End Sub
 Public Function BrandPrintFooterText() As String
     Dim b As String
     b = "  " & ChrW(8226) & "  "
-    BrandPrintFooterText = "Copyright " & ChrW(169) & " BuildX Petrol Pump Bill Management Software" & _
-                           b & "Powered by BuildX" & _
+    BrandPrintFooterText = "Copyright " & ChrW(169) & " BuildX Pump Manager" & _
+                           b & "Complete Filling Station Management." & _
                            b & "Developed by Md. Sohel Rana" & _
                            b & "WhatsApp: 01711-370852"
 End Function
@@ -4465,7 +4470,7 @@ End Sub
 MOD_BACKUP_VERSION_VBA = r'''Option Explicit
 
 Public Const APP_VERSION As String = "v2.4.4"
-Public Const RELEASE_DATE As String = "2026-12-19"
+Public Const RELEASE_DATE As String = "2026-12-20"
 Public Const BUILD_CHANNEL As String = "Production / Neumorphic 3D"
 Public Const SUPPORT_WHATSAPP As String = "01711-370852"
 Private Const DEFAULT_MANIFEST_URL As String = "https://raw.githubusercontent.com/buildxit/buildx-pump-billing/main/Release/latest.json"
@@ -5980,7 +5985,7 @@ Public Sub CheckForAppUpdate(Optional ByVal silentMode As Boolean = False)
             MsgBox "Invalid latest.json manifest format (missing 'version' / 'latest_version') at:" & vbCrLf & _
                    srcLoc & vbCrLf & vbCrLf & _
                    "For support, contact BuildX Support on WhatsApp: " & SUPPORT_WHATSAPP, _
-                   vbExclamation, "BuildX Update Checker"
+                   vbExclamation, "BuildX Pump Manager — Update Checker"
         End If
         Exit Sub
     End If
@@ -5999,9 +6004,11 @@ Public Sub CheckForAppUpdate(Optional ByVal silentMode As Boolean = False)
         End If
     Else
         If Not silentMode Then
-            MsgBox "You are already running the latest version (" & APP_VERSION & ")." & vbCrLf & vbCrLf & _
+            MsgBox "BuildX Pump Manager — Complete Filling Station Management." & vbCrLf & _
+                   "The Smarter Way to Manage Your Fuel Business." & vbCrLf & vbCrLf & _
+                   "You are already running the latest version (" & APP_VERSION & ")." & vbCrLf & _
                    "Manifest Version: " & latestVer & vbCrLf & _
-                   "WhatsApp Support: " & SUPPORT_WHATSAPP, vbInformation, "BuildX Update Checker"
+                   "WhatsApp Support: " & SUPPORT_WHATSAPP, vbInformation, "BuildX Pump Manager — About & Updates"
         End If
     End If
     Exit Sub
@@ -6011,7 +6018,7 @@ ErrHandler:
     If Not silentMode Then
         MsgBox "Update check stopped safely (you can keep working offline):" & vbCrLf & _
                Err.Description & vbCrLf & vbCrLf & _
-               "BuildX Support WhatsApp: " & SUPPORT_WHATSAPP, vbExclamation, "BuildX Update Checker"
+               "BuildX Support WhatsApp: " & SUPPORT_WHATSAPP, vbExclamation, "BuildX Pump Manager — Update Checker"
     End If
 End Sub
 
@@ -12981,8 +12988,8 @@ def build_payment_entry_form(vb_proj) -> None:
     cm.AddFromString(FRM_PAYMENT_ENTRY_VBA)
 
 
-def build_login_form(vb_proj) -> None:
-    """Programmatically create frmLogin MSForms UserForm (Welcome banner + Remember User ID)."""
+def build_login_form(vb_proj, base_dir: Optional[Path] = None, excel=None) -> Optional[Path]:
+    """Programmatically create frmLogin MSForms UserForm with prominent BuildX Pump Manager logo, taglines, and Remember User ID."""
     for idx in range(vb_proj.VBComponents.Count, 0, -1):
         comp = vb_proj.VBComponents.Item(idx)
         if comp.Name == "frmLogin":
@@ -12991,9 +12998,9 @@ def build_login_form(vb_proj) -> None:
 
     uf = vb_proj.VBComponents.Add(3)
     uf.Name = "frmLogin"
-    uf.Properties("Caption").Value = "M/S. Sarker Brothers Filling Station — Secure Login"
-    uf.Properties("Width").Value = 368
-    uf.Properties("Height").Value = 286
+    uf.Properties("Caption").Value = f"{SOFTWARE_NAME} — Secure Login"
+    uf.Properties("Width").Value = 412
+    uf.Properties("Height").Value = 442
     uf.Properties("BackColor").Value = bgr(CANVAS_BG)
 
     des = uf.Designer
@@ -13002,16 +13009,69 @@ def build_login_form(vb_proj) -> None:
     hdr_bg.Caption = ""
     hdr_bg.Left = 0
     hdr_bg.Top = 0
-    hdr_bg.Width = 368
-    hdr_bg.Height = 62
+    hdr_bg.Width = 412
+    hdr_bg.Height = 194
     hdr_bg.BackStyle = 1
-    hdr_bg.BackColor = bgr(PEARL_SLATE)
+    hdr_bg.BackColor = bgr(PURE_WHITE)
+
+    logo_ctl = des.Controls.Add("Forms.Image.1", "imgBrandLogo")
+    logo_ctl.Left = 68
+    logo_ctl.Top = 6
+    logo_ctl.Width = 260
+    logo_ctl.Height = 130
+    logo_ctl.PictureSizeMode = 3  # fmPictureSizeModeZoom (preserve aspect ratio)
+    logo_ctl.PictureAlignment = 2  # fmPictureAlignmentCenter
+    logo_ctl.BackStyle = 0
+    logo_ctl.BorderStyle = 0
+
+    resolved_root = base_dir if base_dir is not None else Path(__file__).resolve().parent
+    logo_path = find_buildx_logo_image(resolved_root)
+    if logo_path is not None and logo_path.exists():
+        raw_bytes = logo_path.read_bytes()
+        with Image.open(BytesIO(raw_bytes)) as raw_im:
+            if raw_im.mode in ("RGBA", "LA") or (raw_im.mode == "P" and "transparency" in raw_im.info):
+                rgba_im = raw_im.convert("RGBA")
+                white_bg = Image.new("RGB", rgba_im.size, (255, 255, 255))
+                white_bg.paste(rgba_im, mask=rgba_im.split()[3])
+                clean_im = white_bg
+            else:
+                clean_im = raw_im.convert("RGB")
+            clean_im.thumbnail((780, 390), Image.Resampling.LANCZOS)
+            with tempfile.NamedTemporaryFile(delete=False, suffix=".bmp") as tf:
+                clean_im.save(tf.name, format="BMP")
+                bmp_path = tf.name
+
+        loader_mod = None
+        try:
+            excel_app = excel if excel is not None else getattr(vb_proj, "Application", None)
+            loader_mod = vb_proj.VBComponents.Add(1)
+            loader_mod.Name = "zzTmpLoginLogoLoader"
+            loader_mod.CodeModule.AddFromString(
+                "Public Sub LoadLoginLogoTmp()\n"
+                "    Dim c As Object\n"
+                '    Set c = ThisWorkbook.VBProject.VBComponents("frmLogin").Designer.Controls("imgBrandLogo")\n'
+                f'    Set c.Picture = stdole.LoadPicture("{bmp_path}")\n'
+                "End Sub\n"
+            )
+            if excel_app is not None:
+                excel_app.Run("zzTmpLoginLogoLoader.LoadLoginLogoTmp")
+            print(f"  [LoginLogo] Embedded Buildx Logo from: {logo_path} ({len(raw_bytes)} bytes)", flush=True)
+        finally:
+            if loader_mod is not None:
+                try:
+                    vb_proj.VBComponents.Remove(loader_mod)
+                except Exception:
+                    pass
+            try:
+                os.remove(bmp_path)
+            except Exception:
+                pass
 
     accent = des.Controls.Add("Forms.Label.1", "lblBannerAccent")
     accent.Caption = ""
     accent.Left = 0
-    accent.Top = 62
-    accent.Width = 368
+    accent.Top = 194
+    accent.Width = 412
     accent.Height = 3
     accent.BackStyle = 1
     accent.BackColor = bgr(BUILDX_ORANGE)
@@ -13032,15 +13092,15 @@ def build_login_form(vb_proj) -> None:
         c.TextAlign = align
         return c
 
-    add_lbl("lblWelcome", "Welcome to M/S. SARKER BROTHERS FILLING STATION", 12, 10, 340, 19, size=10.5, bold=True, color_hex=DEEP_SLATE, align=2)
-    add_lbl("lblTitle", "BuildX Filling Station Management Software", 12, 30, 340, 15, size=9.0, bold=True, color_hex=BUILDX_ORANGE, align=2)
-    add_lbl("lblSub", f"Authorized User Login  •  {APP_VERSION}", 12, 45, 340, 13, size=8.0, bold=False, color_hex=MUTED_SLATE, align=2)
+    add_lbl("lblTitle", SOFTWARE_NAME, 14, 138, 368, 16, size=10.5, bold=True, color_hex=DEEP_SLATE, align=2)
+    add_lbl("lblWelcome", SOFTWARE_TAGLINE, 14, 155, 368, 14, size=8.5, bold=True, color_hex=BUILDX_ORANGE, align=2)
+    add_lbl("lblSub", f"{SOFTWARE_SUBTITLE}  •  M/S. Sarker Brothers  •  {APP_VERSION}", 14, 171, 368, 14, size=7.8, bold=False, color_hex=MUTED_SLATE, align=2)
 
-    add_lbl("lblUser", "User ID", 22, 76, 320, 14)
+    add_lbl("lblUser", "User ID", 28, 208, 340, 14)
     tu = des.Controls.Add("Forms.TextBox.1", "txtUser")
-    tu.Left = 22
-    tu.Top = 92
-    tu.Width = 320
+    tu.Left = 28
+    tu.Top = 224
+    tu.Width = 340
     tu.Height = 23
     tu.BackColor = bgr(INPUT_YELLOW)
     tu.ForeColor = bgr(DEEP_SLATE)
@@ -13048,11 +13108,11 @@ def build_login_form(vb_proj) -> None:
     tu.Font.Size = 10
     tu.TabIndex = 1
 
-    add_lbl("lblPass", "Password", 22, 123, 320, 14)
+    add_lbl("lblPass", "Password", 28, 255, 340, 14)
     tp = des.Controls.Add("Forms.TextBox.1", "txtPass")
-    tp.Left = 22
-    tp.Top = 139
-    tp.Width = 320
+    tp.Left = 28
+    tp.Top = 271
+    tp.Width = 340
     tp.Height = 23
     tp.BackColor = bgr(INPUT_YELLOW)
     tp.ForeColor = bgr(DEEP_SLATE)
@@ -13063,8 +13123,8 @@ def build_login_form(vb_proj) -> None:
 
     chk = des.Controls.Add("Forms.CheckBox.1", "chkRememberUser")
     chk.Caption = "Remember User ID"
-    chk.Left = 22
-    chk.Top = 169
+    chk.Left = 28
+    chk.Top = 301
     chk.Width = 180
     chk.Height = 18
     chk.BackStyle = 0
@@ -13073,13 +13133,13 @@ def build_login_form(vb_proj) -> None:
     chk.Font.Size = 9
     chk.TabIndex = 3
 
-    add_lbl("lblErr", "", 22, 191, 320, 16, size=8.5, bold=True, color_hex=CRIMSON_TEXT)
+    add_lbl("lblErr", "", 28, 323, 340, 16, size=8.5, bold=True, color_hex=CRIMSON_TEXT)
 
     b_in = des.Controls.Add("Forms.CommandButton.1", "btnLogin")
     b_in.Caption = "Login"
-    b_in.Left = 22
-    b_in.Top = 214
-    b_in.Width = 212
+    b_in.Left = 28
+    b_in.Top = 345
+    b_in.Width = 226
     b_in.Height = 28
     b_in.BackColor = bgr(BUILDX_ORANGE)
     b_in.ForeColor = bgr(PURE_WHITE)
@@ -13091,9 +13151,9 @@ def build_login_form(vb_proj) -> None:
 
     b_ex = des.Controls.Add("Forms.CommandButton.1", "btnExit")
     b_ex.Caption = "Exit"
-    b_ex.Left = 242
-    b_ex.Top = 214
-    b_ex.Width = 100
+    b_ex.Left = 264
+    b_ex.Top = 345
+    b_ex.Width = 104
     b_ex.Height = 28
     b_ex.BackColor = bgr(PURE_WHITE)
     b_ex.ForeColor = bgr(SLATE_700)
@@ -13103,10 +13163,14 @@ def build_login_form(vb_proj) -> None:
     b_ex.Cancel = True
     b_ex.TabIndex = 5
 
+    sf = add_lbl("lblSupportFooter", "BuildX Engineering Ltd.  •  WhatsApp: 01711-370852", 14, 384, 368, 14, size=7.8, bold=False, color_hex=MUTED_SLATE, align=2)
+    sf.Font.Italic = True
+
     cm = uf.CodeModule
     if cm.CountOfLines > 0:
         cm.DeleteLines(1, cm.CountOfLines)
     cm.AddFromString(FRM_LOGIN_VBA)
+    return logo_path
 
 
 def build_change_password_form(vb_proj) -> None:
@@ -14234,9 +14298,9 @@ def build_update_center_form(vb_proj) -> None:
 
     uf = vb_proj.VBComponents.Add(3)
     uf.Name = "frmUpdateCenter"
-    uf.Properties("Caption").Value = "BuildX Software Update Center"
+    uf.Properties("Caption").Value = f"{SOFTWARE_NAME} — Update Center"
     uf.Properties("Width").Value = 470
-    uf.Properties("Height").Value = 340
+    uf.Properties("Height").Value = 352
     uf.Properties("BackColor").Value = bgr(CANVAS_BG)
     des = uf.Designer
 
@@ -14255,16 +14319,16 @@ def build_update_center_form(vb_proj) -> None:
         c.Font.Bold = bold
         return c
 
-    add_lbl("lblUpdTitle", "NEW SOFTWARE UPDATE AVAILABLE", 14, 10, 440, 18, size=11.5, bold=True, color_hex=BUILDX_ORANGE)
-    add_lbl("lblUpdVersions", "Current -> Latest", 14, 30, 440, 16, size=9.5, bold=True, color_hex=DEEP_SLATE)
-    add_lbl("lblUpdSource", "Manifest:", 14, 48, 440, 14, size=8.0, bold=False, color_hex=MUTED_SLATE)
-    add_lbl("lblUpdClHdr", "Release Changelog:", 14, 66, 440, 14, size=9.0, bold=True, color_hex=SLATE_700)
+    add_lbl("lblUpdTitle", f"{SOFTWARE_NAME.upper()} — UPDATE AVAILABLE", 14, 10, 440, 18, size=11.0, bold=True, color_hex=BUILDX_ORANGE)
+    add_lbl("lblUpdVersions", "Current -> Latest", 14, 29, 440, 16, size=9.5, bold=True, color_hex=DEEP_SLATE)
+    add_lbl("lblUpdSource", f"{SOFTWARE_TAGLINE}  •  Manifest:", 14, 46, 440, 14, size=8.0, bold=False, color_hex=MUTED_SLATE)
+    add_lbl("lblUpdClHdr", f"Release Changelog ({SOFTWARE_SUBTITLE}):", 14, 64, 440, 14, size=8.8, bold=True, color_hex=SLATE_700)
 
     txt = des.Controls.Add("Forms.TextBox.1", "txtChangelog")
     txt.Left = 14
-    txt.Top = 82
+    txt.Top = 80
     txt.Width = 438
-    txt.Height = 134
+    txt.Height = 136
     txt.MultiLine = True
     txt.WordWrap = True
     txt.ScrollBars = 2
@@ -14275,13 +14339,13 @@ def build_update_center_form(vb_proj) -> None:
     txt.Font.Size = 9.5
     txt.TabIndex = 0
 
-    add_lbl("lblSupportNote", "Offline / Manual Help? BuildX Support WhatsApp: 01711-370852", 14, 222, 438, 14, size=8.5, bold=True, color_hex=SLATE_700)
-    add_lbl("lblUpdStatus", "", 14, 238, 438, 28, size=8.5, bold=False, color_hex=SLATE_700)
+    add_lbl("lblSupportNote", "Offline / Manual Help? BuildX Support WhatsApp: 01711-370852", 14, 224, 438, 14, size=8.5, bold=True, color_hex=SLATE_700)
+    add_lbl("lblUpdStatus", "", 14, 240, 438, 28, size=8.5, bold=False, color_hex=SLATE_700)
 
     bdl = des.Controls.Add("Forms.CommandButton.1", "btnDownloadUpdate")
     bdl.Caption = "Backup & Download Update"
     bdl.Left = 14
-    bdl.Top = 274
+    bdl.Top = 278
     bdl.Width = 172
     bdl.Height = 28
     bdl.BackColor = bgr(BUILDX_ORANGE)
@@ -14295,7 +14359,7 @@ def build_update_center_form(vb_proj) -> None:
     brun = des.Controls.Add("Forms.CommandButton.1", "btnLaunchRunner")
     brun.Caption = "Launch Update_Runner.vbs"
     brun.Left = 194
-    brun.Top = 274
+    brun.Top = 278
     brun.Width = 166
     brun.Height = 28
     brun.BackColor = bgr(EMERALD_TEXT)
@@ -14309,7 +14373,7 @@ def build_update_center_form(vb_proj) -> None:
     bcls = des.Controls.Add("Forms.CommandButton.1", "btnCloseUpd")
     bcls.Caption = "Close"
     bcls.Left = 368
-    bcls.Top = 274
+    bcls.Top = 278
     bcls.Width = 84
     bcls.Height = 28
     bcls.BackColor = bgr(PURE_WHITE)
@@ -14661,9 +14725,9 @@ def redesign_dashboard(excel, wb) -> None:
     ws.Range("B2").Font.Color = bgr(DEEP_SLATE)
     ws.Range("B2").VerticalAlignment = -4107
 
-    ws.Range("B3").Value = "Filling Station • Billing Hub"
+    ws.Range("B3").Value = SOFTWARE_SUBTITLE
     ws.Range("B3").Font.Name = "Calibri"
-    ws.Range("B3").Font.Size = 8.5
+    ws.Range("B3").Font.Size = 7.8
     ws.Range("B3").Font.Color = bgr(MUTED_SLATE)
     ws.Range("B3").VerticalAlignment = -4160
 
@@ -14869,10 +14933,10 @@ def redesign_dashboard(excel, wb) -> None:
     vtf.MarginLeft = 4
     vtf.MarginRight = 4
     vtr = vtf.TextRange
-    vtr.Text = f"BuildX Software • {APP_VERSION}"
+    vtr.Text = f"{SOFTWARE_NAME} • {APP_VERSION}"
     vtr.ParagraphFormat.Alignment = 2
     vtr.Font.Name = "Calibri"
-    vtr.Font.Size = 8.0
+    vtr.Font.Size = 7.5
     vtr.Font.Bold = -1
     vtr.Font.Fill.ForeColor.RGB = bgr(BUILDX_ORANGE)
 
@@ -14892,7 +14956,7 @@ def redesign_dashboard(excel, wb) -> None:
     ws.Range("E2").VerticalAlignment = -4107
 
     ws.Range("E3:K3").Merge()
-    ws.Range("E3").Formula = '=Settings!C6&" — Real-Time Billing & Receivables  •  "&Settings!C21'
+    ws.Range("E3").Formula = f'=Settings!C6&" — {SOFTWARE_NAME} ({SOFTWARE_TAGLINE})  •  "&Settings!C21'
     ws.Range("E3").Font.Size = 9
     ws.Range("E3").Font.Color = bgr(MUTED_SLATE)
     ws.Range("E3").IndentLevel = 1
@@ -16285,7 +16349,7 @@ def create_settings_sheet(wb) -> None:
 
     # Banner A3:N4
     ws.Range("A3:N4").Merge()
-    ws.Range("A3").Value = "M/S SARKER BROTHERS FILLING STATION — COMPANY SETTINGS & DUAL-LOGO MANAGER"
+    ws.Range("A3").Value = f"M/S SARKER BROTHERS FILLING STATION — {SOFTWARE_NAME.upper()} ({SOFTWARE_TAGLINE})"
     ws.Range("A3:N4").VerticalAlignment = -4108
     ws.Range("A3:N4").HorizontalAlignment = -4131
     ws.Range("A3").IndentLevel = 1
@@ -16410,8 +16474,8 @@ def create_settings_sheet(wb) -> None:
     v_top.Color = bgr(BUILDX_ORANGE)
 
     ws.Range("B20:F20").Merge()
-    ws.Range("B20").Value = "APPLICATION VERSION & BACKUP SETTINGS"
-    ws.Range("B20").Font.Size = 10
+    ws.Range("B20").Value = f"{SOFTWARE_NAME.upper()} — VERSION & BACKUP SETTINGS"
+    ws.Range("B20").Font.Size = 9.5
     ws.Range("B20").Font.Bold = True
     ws.Range("B20").Font.Color = bgr(DEEP_SLATE)
     ws.Range("B20").IndentLevel = 1
@@ -16421,8 +16485,8 @@ def create_settings_sheet(wb) -> None:
     ver_fields = [
         (21, "App Version", APP_VERSION, True, BUILDX_ORANGE),
         (22, "Release Date", RELEASE_DATE, True, DEEP_SLATE),
-        (23, "Build Channel", BUILD_CHANNEL, False, SLATE_700),
-        (24, "Auto Pre-Backup", "Enabled (Backups\\ folder, keeps last 15)", False, EMERALD_TEXT),
+        (23, "Product & Edition", f"{SOFTWARE_NAME}  •  {SOFTWARE_SUBTITLE}", False, SLATE_700),
+        (24, "Auto Save & Backup", "On Transaction Save + 30 Rolling AutoBackup_*.xlsm", False, EMERALD_TEXT),
     ]
     for r_num, lbl, val, is_b, col_h in ver_fields:
         lc = ws.Range(f"B{r_num}")
@@ -16858,8 +16922,37 @@ def embed_default_sbfs_logos(wb, src_path: Path, preserved_right_logo: Optional[
                 pass
 
 
+def find_buildx_logo_image(base_dir: Path) -> Optional[Path]:
+    """Recursively locate Buildx Logo.png (case-insensitive / space-tolerant) in workspace or subfolders."""
+    img_exts = {".png", ".jpg", ".jpeg", ".bmp"}
+    skip_dirs = {".git", "backups", "updates", "__pycache__", ".venv", "venv"}
+    candidates: list[Path] = []
+    for p in base_dir.rglob("*"):
+        if not p.is_file() or p.suffix.lower() not in img_exts:
+            continue
+        rel_parts = {part.lower() for part in p.relative_to(base_dir).parts[:-1]}
+        if rel_parts & skip_dirs:
+            continue
+        candidates.append(p)
+    # Sort root files before subfolders, then alphabetically
+    candidates.sort(key=lambda p: (len(p.relative_to(base_dir).parts), p.name.lower()))
+    for p in candidates:
+        norm = re.sub(r"[\s_-]+", "", p.name.lower())
+        if norm == "buildxlogo.png":
+            return p
+    for p in candidates:
+        norm = re.sub(r"[\s_-]+", "", p.stem.lower())
+        if "buildx" in norm and "logo" in norm:
+            return p
+    for p in candidates:
+        nm = p.name.lower()
+        if "sohel" not in nm and "jamuna" not in nm and "right_logo" not in nm and ("buildx" in nm or "logo" in nm):
+            return p
+    return None
+
+
 def find_workspace_images(base_dir: Path) -> tuple[Optional[Path], Optional[Path]]:
-    """Discover developer photo (*SOHEL*) and BuildX logo (*logo*/*BuildX*) in workspace root."""
+    """Discover developer photo (*SOHEL*) and BuildX logo (Buildx Logo.png) across workspace & subfolders."""
     img_exts = {".png", ".jpg", ".jpeg", ".bmp"}
     files = [p for p in base_dir.iterdir() if p.is_file() and p.suffix.lower() in img_exts]
 
@@ -16873,18 +16966,9 @@ def find_workspace_images(base_dir: Path) -> tuple[Optional[Path], Optional[Path
                 dev_photo = p
                 break
 
-    logo_img: Optional[Path] = None
-    for candidate_name in ("logo New-2 copy.jpg", "Buildx Logo.png"):
-        cand = base_dir / candidate_name
-        if cand.exists():
-            logo_img = cand
-            break
-    if logo_img is None:
-        for p in files:
-            nm = p.name.lower()
-            if p != dev_photo and ("buildx" in nm or "logo" in nm):
-                logo_img = p
-                break
+    logo_img = find_buildx_logo_image(base_dir)
+    if logo_img is not None and dev_photo is not None and logo_img == dev_photo:
+        logo_img = None
 
     return dev_photo, logo_img
 
@@ -17143,7 +17227,7 @@ def create_developer_info_sheet(wb, base_dir: Path) -> tuple[bool, bool, str, st
 
     ws.Range("D6:K9").Merge()
     ws.Range("D10:K10").Merge()
-    ws.Range("D10").Value = "BuildX Filling Station Management Software"
+    ws.Range("D10").Value = SOFTWARE_NAME
     ws.Range("D10").Font.Size = 15
     ws.Range("D10").Font.Bold = True
     ws.Range("D10").Font.Color = bgr(DEEP_SLATE)
@@ -17151,7 +17235,7 @@ def create_developer_info_sheet(wb, base_dir: Path) -> tuple[bool, bool, str, st
     ws.Range("D10").VerticalAlignment = -4108
 
     ws.Range("D11:K11").Merge()
-    ws.Range("D11").Value = f"Version: {APP_VERSION} (Released: {RELEASE_DATE})  •  {BUILD_CHANNEL}"
+    ws.Range("D11").Value = f"{SOFTWARE_TAGLINE}  •  {APP_VERSION} ({RELEASE_DATE})"
     ws.Range("D11").Font.Size = 10.0
     ws.Range("D11").Font.Bold = True
     ws.Range("D11").Font.Color = bgr(BUILDX_ORANGE)
@@ -17194,7 +17278,7 @@ def create_developer_info_sheet(wb, base_dir: Path) -> tuple[bool, bool, str, st
             ws.Rows(19).RowHeight = 28.0
 
     ws.Range("D24:K24").Merge()
-    ws.Range("D24").Value = "Protected Formulas  •  Role-Based Access Control  •  Automated Activity Audit Trail  •  Auto Pre-Update Backups"
+    ws.Range("D24").Value = f"{SOFTWARE_SUBTITLE}  •  Protected Formulas  •  RBAC  •  Audit Trail  •  Auto Save & Backup"
     ws.Range("D24").Font.Size = 8.5
     ws.Range("D24").Font.Italic = True
     ws.Range("D24").Font.Color = bgr(MUTED_SLATE)
@@ -17559,7 +17643,7 @@ def create_daily_summary_report_sheet(wb) -> None:
 
 def apply_software_footers(wb) -> None:
     """Place subtle 8pt Italic software footer on interactive/system sheets and brand-identity PageSetup footers on printable sheets."""
-    footer_text = f"BuildX Filling Station Management Software ({APP_VERSION})  |  Developed by MD. Sohel Rana (WhatsApp: +880 1711-370852 | Mail: buildxengineeringltd@gmail.com)"
+    footer_text = f"{SOFTWARE_NAME} ({APP_VERSION}) — {SOFTWARE_SUBTITLE}  |  Developed by MD. Sohel Rana (WhatsApp: +880 1711-370852 | Mail: buildxengineeringltd@gmail.com)"
     targets = (
         ("02_Dashboard", "E42:P42"),
         ("Settings", "B52:N52"),
@@ -17585,8 +17669,8 @@ def apply_software_footers(wb) -> None:
 
     print_footer = (
         '&"Calibri,Italic"&8'
-        "Copyright © BuildX Petrol Pump Bill Management Software  •  "
-        "Powered by BuildX  •  "
+        f"Copyright © {SOFTWARE_NAME}  •  "
+        f"{SOFTWARE_SUBTITLE}  •  "
         "Developed by Md. Sohel Rana  •  "
         "WhatsApp: 01711-370852"
     )
@@ -18169,8 +18253,8 @@ def polish_printable_sheets(wb) -> None:
     ps_m.RightFooter = ""
     ps_m.CenterFooter = (
         '&"Calibri,Italic"&8'
-        "Copyright © BuildX Petrol Pump Bill Management Software  •  "
-        "Powered by BuildX  •  "
+        f"Copyright © {SOFTWARE_NAME}  •  "
+        f"{SOFTWARE_SUBTITLE}  •  "
         "Developed by Md. Sohel Rana  •  "
         "WhatsApp: 01711-370852"
     )
@@ -19274,16 +19358,18 @@ def export_release_package(base_dir: Path, src_final_path: Path) -> Path:
     manifest = {
         "version": APP_VERSION,
         "released_at": RELEASE_DATE,
-        "product": "BuildX Petrol Pump Bill Management Software",
+        "product": SOFTWARE_NAME,
+        "tagline": SOFTWARE_TAGLINE,
+        "subtitle": SOFTWARE_SUBTITLE,
         "station": "M/S. SARKER BROTHERS FILLING STATION",
         "download_url": f"https://github.com/buildxit/buildx-pump-billing/releases/download/{APP_VERSION}/{rel_xlsm.name}",
         "sha256": sha256_hex,
         "changelog": [
+            "Official BuildX Pump Manager branding & taglines across login dialog, Settings, Update Center, Developer Info, footers, and release docs",
+            "Prominent aspect-preserved Buildx Logo.png embedded directly on frmLogin above User ID",
+            "Auto-Save (SafeAutoSaveWorkbook) after completed entry saves + 30-file rolling AutoBackup_*.xlsm on close",
             "Added 1-click Sample CSV template downloaders & sheet buttons on Customer Master and Vehicle Master (online GitHub + offline fallback)",
-            "Standardized 4-tier corporate monochrome headers & italic BuildX footer across all printable sheets",
-            "Added frmUpdateCenter, latest.json manifest checker (offline-safe), Updates\\ downloader & Update_Runner.vbs",
-            "Added ImportDataFromPreviousVersion (data-safe migration) and ImportCustomersAndVehicles (.xlsx/.csv bulk upsert)",
-            "Added Jr. Manager & Cashier RBAC matrix roles, Smart Memo Line Editor, Car-Wise Topsheet, Daily Entry & Due Reports",
+            "Standardized 4-tier corporate monochrome headers & italic footer across all printable sheets",
         ],
         "migration_notes": (
             "Never overwrite your active workbook in place. Keep your existing file closed during launch, "
@@ -19301,8 +19387,10 @@ def export_release_package(base_dir: Path, src_final_path: Path) -> Path:
     latest_json_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
     readme_txt = (
-        f"# BuildX Petrol Pump Bill Management Software — Release {APP_VERSION}\n\n"
-        f"- **Station:** M/S. SARKER BROTHERS FILLING STATION (Kalikapur, Chowrasta, Patuakhali Sadar - 8600)\n"
+        f"# {SOFTWARE_NAME} — Release {APP_VERSION}\n\n"
+        f"> **{SOFTWARE_TAGLINE}**  \n"
+        f"> *{SOFTWARE_SUBTITLE}*\n\n"
+        f"- **Station / Business:** M/S. SARKER BROTHERS FILLING STATION (Kalikapur, Chowrasta, Patuakhali Sadar - 8600)\n"
         f"- **Released:** {RELEASE_DATE}\n"
         f"- **Release File:** `{rel_xlsm.name}`\n"
         f"- **SHA-256:** `{sha256_hex}`\n"
@@ -19389,7 +19477,7 @@ def build_final_workbook(base_dir: Path) -> int:
         inject_code_into_component(vb_proj, "ThisWorkbook", THIS_WORKBOOK_VBA)
         build_item_entry_form(vb_proj)
         build_payment_entry_form(vb_proj)
-        build_login_form(vb_proj)
+        build_login_form(vb_proj, base_dir, excel)
         build_change_password_form(vb_proj)
         build_add_user_form(vb_proj)
         build_monthly_gen_form(vb_proj)

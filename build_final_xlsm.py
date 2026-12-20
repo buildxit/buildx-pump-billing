@@ -1,5 +1,5 @@
 """Automates conversion of Sarker_Brothers_Auto_Bill_System_v1.xlsx into
-Sarker_Brothers_Auto_Bill_System_FINAL.xlsm via Excel COM (win32com.client),
+BuildX_Pump_Manager_FINAL.xlsm via Excel COM (win32com.client),
 applying:
 - Option 2 Global Navigation Architecture (Dashboard Left Sidebar + Frozen Top Nav Bar on all other sheets)
 - Hidden Bottom Excel Sheet Tabs (App Mode) + ToggleSheetTabs() admin helper
@@ -37,10 +37,11 @@ from PIL import Image
 SOFTWARE_NAME = "BuildX Pump Manager"
 SOFTWARE_TAGLINE = "The Smarter Way to Manage Your Fuel Business."
 SOFTWARE_SUBTITLE = "Complete Filling Station Management."
-APP_VERSION = "v2.4.4"
+APP_VERSION = "v2.4.5"
 RELEASE_DATE = "2026-12-20"
 BUILD_CHANNEL = "Production / Neumorphic 3D"
 VERSION_HISTORY = (
+    ("v2.4.5", "2026-12-20", "BuildX Pump Manager v2.4.5 brand release naming (BuildX_Pump_Manager_FINAL.xlsm, BuildX_Pump_Manager_v2.4.5_RELEASE.xlsm, BuildX_Customer/Vehicle_Import_Sample.csv), login logo branding, Auto-Save & 30-file rolling AutoBackup, and zero-demo release export."),
     ("v2.4.4", "2026-12-19", "Locked Billing Details (Customer ID, Memo No., Bill Date/Month), dynamic Customer Vehicle dropdown + Credit Memo Add Vehicle button, uniform Totals/IT% borders, and centralized Business Setup (Dealer Line & Trade License) synced to all headers."),
     ("v2.4.3", "2026-12-19", "Added 1-click Sample CSV template downloaders & sheet buttons on Customer Master (DownloadCustomerSampleTemplate) and Vehicle Master (DownloadVehicleSampleTemplate) with GitHub raw download + offline fallback."),
     ("v2.4.2", "2026-12-19", "Final Enterprise Release: Standardized 4-tier monochrome headers & italic footer, frmUpdateCenter + latest.json downloader/Update_Runner.vbs, ImportDataFromPreviousVersion, ImportCustomersAndVehicles, Jr. Manager & Cashier RBAC, Car-Wise Topsheet & Smart Line Editor."),
@@ -260,6 +261,67 @@ Public Sub SaveOrUpdateBill()
         itPct = 0
     End If
 
+    If vatPct < 0# Or vatPct > 0.5# Then
+        MsgBox "VAT % (" & Format(vatPct, "0.0%") & ") must be between 0.0% and 50.0% (0.00 to 0.50)." & vbCrLf & _
+               "Tip: Type '5%' or '0.05' for 5% (do not enter 5 without %).", vbExclamation, "Invalid VAT %"
+        wsMemo.Activate
+        wsMemo.Range("I36").Select
+        Exit Sub
+    End If
+
+    If itPct < 0# Or itPct > 0.5# Then
+        MsgBox "IT % (" & Format(itPct, "0.0%") & ") must be between 0.0% and 50.0% (0.00 to 0.50)." & vbCrLf & _
+               "Tip: Type '1%' or '0.01' for 1% (do not enter 1 without %).", vbExclamation, "Invalid IT %"
+        wsMemo.Activate
+        wsMemo.Range("I37").Select
+        Exit Sub
+    End If
+
+    ' Verify Customer Status in 08_Customer_Master (block Inactive customers)
+    Dim wsCustChk As Worksheet, tblCustChk As ListObject
+    Set wsCustChk = ThisWorkbook.Worksheets("08_Customer_Master")
+    Set tblCustChk = wsCustChk.ListObjects("tblCustomers")
+    Dim custFoundInMaster As Boolean, custStatusStr As String
+    custFoundInMaster = False
+    custStatusStr = "Active"
+    If Not tblCustChk.DataBodyRange Is Nothing Then
+        Dim rcChk As Long
+        For rcChk = 1 To tblCustChk.DataBodyRange.Rows.Count
+            If StrComp(Trim(CStr(tblCustChk.DataBodyRange.Cells(rcChk, 1).Value & "")), Trim(CStr(custIdVal & "")), vbTextCompare) = 0 Then
+                custFoundInMaster = True
+                custStatusStr = Trim(CStr(tblCustChk.DataBodyRange.Cells(rcChk, 6).Value & ""))
+                Exit For
+            End If
+        Next rcChk
+    End If
+    If Not custFoundInMaster Then
+        MsgBox "Customer ID '" & CStr(custIdVal) & "' was not found in 08_Customer_Master.", vbExclamation, "Invalid Customer ID"
+        wsMemo.Activate
+        wsMemo.Range("J11").Select
+        Exit Sub
+    End If
+    If StrComp(custStatusStr, "Inactive", vbTextCompare) = 0 Then
+        MsgBox "Customer '" & custNameCheck & "' (ID: " & CStr(custIdVal) & ") is INACTIVE in 08_Customer_Master. Billing is blocked.", vbExclamation, "Inactive Customer"
+        wsMemo.Activate
+        wsMemo.Range("J11").Select
+        Exit Sub
+    End If
+
+    ' Index 09_Product_Master statuses for inactive/unknown/zero-rate guards
+    Dim dictProdStat As Object
+    Set dictProdStat = CreateObject("Scripting.Dictionary")
+    dictProdStat.CompareMode = 1
+    Dim tblProdChk As ListObject
+    Set tblProdChk = ThisWorkbook.Worksheets("09_Product_Master").ListObjects("tblProducts")
+    If Not tblProdChk.DataBodyRange Is Nothing Then
+        Dim rpChk As Long, pNmChk As String, pStChk As String
+        For rpChk = 1 To tblProdChk.DataBodyRange.Rows.Count
+            pNmChk = Trim(CStr(tblProdChk.DataBodyRange.Cells(rpChk, 2).Value & ""))
+            pStChk = Trim(CStr(tblProdChk.DataBodyRange.Cells(rpChk, 6).Value & ""))
+            If pNmChk <> "" Then dictProdStat(pNmChk) = pStChk
+        Next rpChk
+    End If
+
     Dim r As Long
     Dim itemCount As Long
     Dim prodName As String
@@ -273,6 +335,14 @@ Public Sub SaveOrUpdateBill()
         priceVal = wsMemo.Cells(r, "I").Value
 
         If prodName <> "" Then
+            If dictProdStat.Exists(prodName) Then
+                If StrComp(CStr(dictProdStat(prodName)), "Inactive", vbTextCompare) = 0 Then
+                    MsgBox "Row " & r & ": Product '" & prodName & "' is marked INACTIVE in 09_Product_Master.", vbExclamation, "Inactive Product"
+                    wsMemo.Activate
+                    wsMemo.Cells(r, "B").Select
+                    Exit Sub
+                End If
+            End If
             If Not IsNumeric(qtyVal) Or Trim(CStr(qtyVal & "")) = "" Or Val(qtyVal) <= 0 Then
                 MsgBox "Row " & r & ": Please enter a valid quantity (> 0) for '" & prodName & "'.", vbExclamation, "Validation Error"
                 wsMemo.Activate
@@ -284,6 +354,18 @@ Public Sub SaveOrUpdateBill()
                 wsMemo.Activate
                 wsMemo.Cells(r, "I").Select
                 Exit Sub
+            End If
+            If Val(priceVal) <= 0# Then
+                If Not dictProdStat.Exists(prodName) Then
+                    MsgBox "Row " & r & ": Product '" & prodName & "' is not in 09_Product_Master and has a 0.00 unit rate. Select a valid product or enter an override rate in column M.", vbExclamation, "Unknown Product / Zero Rate"
+                    wsMemo.Activate
+                    wsMemo.Cells(r, "B").Select
+                    Exit Sub
+                ElseIf MsgBox("Row " & r & ": Unit Price for '" & prodName & "' is 0.00. Save this line item at zero rate?", vbExclamation + vbYesNo + vbDefaultButton2, "Confirm Zero Rate") <> vbYes Then
+                    wsMemo.Activate
+                    wsMemo.Cells(r, "M").Select
+                    Exit Sub
+                End If
             End If
             itemCount = itemCount + 1
         ElseIf Trim(CStr(qtyVal & "")) <> "" Then
@@ -318,6 +400,23 @@ Public Sub SaveOrUpdateBill()
             Exit For
         End If
     Next r
+
+    ' Guard against silently losing line items 16+ in 07_Bill_Items_DB (both existing bills and multi-page splits)
+    Dim chkLastItm As Long, dbExistingCnt As Long
+    chkLastItm = wsItems.Cells(wsItems.Rows.Count, "B").End(xlUp).Row
+    dbExistingCnt = 0
+    If chkLastItm >= 7 Then
+        For r = 7 To chkLastItm
+            If StrComp(Trim(CStr(wsItems.Cells(r, "B").Value & "")), memoNo, vbTextCompare) = 0 Then
+                dbExistingCnt = dbExistingCnt + 1
+            End If
+        Next r
+    End If
+    If dbExistingCnt > 15 Then
+        MsgBox "Blocked: Memo No. '" & memoNo & "' currently has " & dbExistingCnt & " line items in 07_Bill_Items_DB, while 03_Credit_Memo holds at most 15 rows." & vbCrLf & _
+               "Saving from 03_Credit_Memo is blocked so items 16+ are not deleted.", vbCritical, "Line Item Overflow Guard"
+        Exit Sub
+    End If
 
     If existingRow > 0 Then
         If Not modSecurity.HasPermission("Can_Edit_Bill") Then Exit Sub
@@ -822,7 +921,15 @@ Public Sub AddNewCustomer()
     If wasProt Then wsCust.Unprotect "BuildX@2026"
 
     Set tbl = wsCust.ListObjects("tblCustomers")
-    Set newRow = tbl.ListRows.Add
+    If Not tbl.DataBodyRange Is Nothing Then
+        If tbl.ListRows.Count = 1 And Trim(CStr(tbl.DataBodyRange.Cells(1, 1).Value & "")) = "" And Trim(CStr(tbl.DataBodyRange.Cells(1, 3).Value & "")) = "" Then
+            Set newRow = tbl.ListRows(1)
+        Else
+            Set newRow = tbl.ListRows.Add
+        End If
+    Else
+        Set newRow = tbl.ListRows.Add
+    End If
 
     newRow.Range.Cells(1, 1).Value = newId
     newRow.Range.Cells(1, 1).NumberFormat = "0"
@@ -2746,6 +2853,7 @@ Public Sub ApplyCustomerToCreditMemo(ByVal custIdVal As Variant)
     newCust = Trim(CStr(wsMemo.Range("J11").Value & ""))
     If StrComp(prevCust, newCust, vbTextCompare) <> 0 Then
         wsMemo.Range("J15").MergeArea.ClearContents
+        wsMemo.Range("O7").MergeArea.ClearContents
     End If
 
     If wasProt Then
@@ -2912,7 +3020,63 @@ Public Function MergeItemsIntoExistingBill(ByVal targetMemo As String, ByRef new
         Exit Function
     End If
 
-    Dim mNames() As String, mDescs() As String, mQtys() As Double, mRates() As Double
+    ' Check differing VAT %, IT %, and Vehicle No. explicitly before modifying existing bill
+    Dim oldVat As Double, oldIt As Double, newVat As Double, newIt As Double
+    oldVat = Val(wsReg.Cells(regRow, "I").Value)
+    oldIt = Val(wsReg.Cells(regRow, "L").Value)
+    newVat = IIf(IsNumeric(wsMemo.Range("I36").Value) And Trim(CStr(wsMemo.Range("I36").Value & "")) <> "", Val(wsMemo.Range("I36").Value), 0#)
+    newIt = IIf(IsNumeric(wsMemo.Range("I37").Value) And Trim(CStr(wsMemo.Range("I37").Value & "")) <> "", Val(wsMemo.Range("I37").Value), 0#)
+    If newVat < 0# Or newVat > 0.5# Or newIt < 0# Or newIt > 0.5# Then
+        MsgBox "VAT % / IT % on Credit Memo must be between 0.0% and 50.0% before merging.", vbExclamation, "Invalid Tax Rate"
+        Exit Function
+    End If
+    Dim applyNewTax As Boolean
+    applyNewTax = False
+    If Abs(oldVat - newVat) > 0.0001 Or Abs(oldIt - newIt) > 0.0001 Then
+        Dim taxResp As VbMsgBoxResult
+        taxResp = MsgBox("Existing Memo '" & targetMemo & "' has VAT " & Format(oldVat, "0.0%") & " / IT " & Format(oldIt, "0.0%") & "," & vbCrLf & _
+                         "while current entries have VAT " & Format(newVat, "0.0%") & " / IT " & Format(newIt, "0.0%") & "." & vbCrLf & vbCrLf & _
+                         "Yes = Keep existing bill VAT/IT rates" & vbCrLf & _
+                         "No = Update bill to new VAT/IT rates" & vbCrLf & _
+                         "Cancel = Abort merge", vbQuestion + vbYesNoCancel, "Tax Rate Mismatch on Merge")
+        If taxResp = vbCancel Then Exit Function
+        applyNewTax = (taxResp = vbNo)
+    End If
+
+    Dim oldVeh As String, mergedVeh As String
+    oldVeh = Trim(CStr(wsReg.Cells(regRow, "F").Value & ""))
+    mergedVeh = oldVeh
+    If Trim(newVeh) <> "" Then
+        If oldVeh = "" Then
+            mergedVeh = Trim(newVeh)
+        ElseIf StrComp(oldVeh, Trim(newVeh), vbTextCompare) <> 0 Then
+            Dim vehResp As VbMsgBoxResult
+            vehResp = MsgBox("Existing Memo '" & targetMemo & "' is for Vehicle '" & oldVeh & "'," & vbCrLf & _
+                             "but new supply specifies Vehicle '" & Trim(newVeh) & "'." & vbCrLf & vbCrLf & _
+                             "Yes = Mark Vehicle as 'Multiple Vehicles'" & vbCrLf & _
+                             "No = Keep existing Vehicle '" & oldVeh & "'" & vbCrLf & _
+                             "Cancel = Abort merge", vbQuestion + vbYesNoCancel, "Vehicle Mismatch on Merge")
+            If vehResp = vbCancel Then Exit Function
+            If vehResp = vbYes Then mergedVeh = "Multiple Vehicles"
+        End If
+    End If
+
+    ' Index 09_Product_Master Codes so product codes are preserved on all merged rows
+    Dim dictProdCode As Object
+    Set dictProdCode = CreateObject("Scripting.Dictionary")
+    dictProdCode.CompareMode = 1
+    Dim tblPM As ListObject
+    Set tblPM = ThisWorkbook.Worksheets("09_Product_Master").ListObjects("tblProducts")
+    If Not tblPM.DataBodyRange Is Nothing Then
+        Dim rpIdx As Long
+        For rpIdx = 1 To tblPM.DataBodyRange.Rows.Count
+            Dim pmName As String
+            pmName = Trim(CStr(tblPM.DataBodyRange.Cells(rpIdx, 2).Value & ""))
+            If pmName <> "" Then dictProdCode(pmName) = tblPM.DataBodyRange.Cells(rpIdx, 1).Value
+        Next rpIdx
+    End If
+
+    Dim mCodes() As Variant, mNames() As String, mDescs() As String, mQtys() As Double, mRates() As Double
     Dim mCount As Long
     mCount = 0
 
@@ -2922,16 +3086,25 @@ Public Function MergeItemsIntoExistingBill(ByVal targetMemo As String, ByRef new
         For r = 7 To lastItemRow
             If StrComp(Trim(CStr(wsItems.Cells(r, "B").Value & "")), Trim(targetMemo), vbTextCompare) = 0 Then
                 mCount = mCount + 1
+                ReDim Preserve mCodes(1 To mCount)
                 ReDim Preserve mNames(1 To mCount)
                 ReDim Preserve mDescs(1 To mCount)
                 ReDim Preserve mQtys(1 To mCount)
                 ReDim Preserve mRates(1 To mCount)
                 mNames(mCount) = Trim(CStr(wsItems.Cells(r, "D").Value & ""))
+                mCodes(mCount) = wsItems.Cells(r, "C").Value
+                If Trim(CStr(mCodes(mCount) & "")) = "" And dictProdCode.Exists(mNames(mCount)) Then
+                    mCodes(mCount) = dictProdCode(mNames(mCount))
+                End If
                 mDescs(mCount) = Trim(CStr(wsItems.Cells(r, "E").Value & ""))
                 mQtys(mCount) = Val(wsItems.Cells(r, "F").Value)
                 mRates(mCount) = Val(wsItems.Cells(r, "G").Value)
             End If
         Next r
+    End If
+    If mCount > 15 Then
+        MsgBox "Blocked: Existing memo '" & targetMemo & "' already has " & mCount & " items in 07_Bill_Items_DB (>15 rows). Cannot merge safely from Credit Memo.", vbCritical, "Line Item Overflow Guard"
+        Exit Function
     End If
 
     Dim k As Long, j As Long, matchIdx As Long
@@ -2959,11 +3132,13 @@ Public Function MergeItemsIntoExistingBill(ByVal targetMemo As String, ByRef new
                     Exit Function
                 End If
                 mCount = mCount + 1
+                ReDim Preserve mCodes(1 To mCount)
                 ReDim Preserve mNames(1 To mCount)
                 ReDim Preserve mDescs(1 To mCount)
                 ReDim Preserve mQtys(1 To mCount)
                 ReDim Preserve mRates(1 To mCount)
                 mNames(mCount) = Trim(newNames(k))
+                If dictProdCode.Exists(mNames(mCount)) Then mCodes(mCount) = dictProdCode(mNames(mCount)) Else mCodes(mCount) = ""
                 mDescs(mCount) = Trim(newDescs(k))
                 mQtys(mCount) = newQtys(k)
                 mRates(mCount) = newRates(k)
@@ -2978,9 +3153,23 @@ Public Function MergeItemsIntoExistingBill(ByVal targetMemo As String, ByRef new
     If wasProtItems Then wsItems.Unprotect "BuildX@2026"
 
     wsReg.Cells(regRow, "G").Value = Val(wsReg.Cells(regRow, "G").Value) + addIndent
-    If Trim(CStr(wsReg.Cells(regRow, "F").Value & "")) = "" And Trim(newVeh) <> "" Then
-        wsReg.Cells(regRow, "F").Value = Trim(newVeh)
+    If mergedVeh <> oldVeh And mergedVeh <> "" Then
+        wsReg.Cells(regRow, "F").Value = mergedVeh
+        If StrComp(mergedVeh, "Multiple Vehicles", vbTextCompare) <> 0 Then
+            SyncVehicleToMaster wsReg.Cells(regRow, "D").Value, mergedVeh
+        End If
+    End If
+    If Trim(newVeh) <> "" Then
         SyncVehicleToMaster wsReg.Cells(regRow, "D").Value, Trim(newVeh)
+    End If
+    If applyNewTax Then
+        wsReg.Cells(regRow, "I").Value = newVat
+        wsReg.Cells(regRow, "L").Value = newIt
+    End If
+    Dim prevBillStat As String
+    prevBillStat = Trim(CStr(wsReg.Cells(regRow, "N").Value & ""))
+    If prevBillStat = "" Or StrComp(prevBillStat, "Paid", vbTextCompare) = 0 Or StrComp(prevBillStat, "Settled", vbTextCompare) = 0 Then
+        wsReg.Cells(regRow, "N").Value = "Saved"
     End If
 
     If lastItemRow >= 7 Then
@@ -3005,7 +3194,7 @@ Public Function MergeItemsIntoExistingBill(ByVal targetMemo As String, ByRef new
     For itemSeq = 1 To mCount
         wsItems.Cells(nextItemRow, "A").Value = Trim(targetMemo) & "-" & Format(itemSeq, "00")
         wsItems.Cells(nextItemRow, "B").Value = Trim(targetMemo)
-        wsItems.Cells(nextItemRow, "C").Value = itemSeq
+        wsItems.Cells(nextItemRow, "C").Value = mCodes(itemSeq)
         wsItems.Cells(nextItemRow, "D").Value = mNames(itemSeq)
         wsItems.Cells(nextItemRow, "E").Value = mDescs(itemSeq)
         wsItems.Cells(nextItemRow, "F").Value = mQtys(itemSeq)
@@ -3304,6 +3493,7 @@ Public Function MemoApplyRowEdit( _
 
     Application.Calculation = xlCalculationAutomatic
     Application.Calculate
+    wsMemo.Range("O7").MergeArea.ClearContents
     RefreshMemoItemBorders
     If Not ActiveSheet Is Nothing Then
         If StrComp(ActiveSheet.Name, wsMemo.Name, vbTextCompare) = 0 Then wsMemo.Cells(writeRow, "B").Select
@@ -3356,6 +3546,7 @@ Public Function MemoDeleteRowShiftUp(ByVal targetRow As Long) As Boolean
 
     Application.Calculation = xlCalculationAutomatic
     Application.Calculate
+    wsMemo.Range("O7").MergeArea.ClearContents
     RefreshMemoItemBorders
 
     Dim selRow As Long
@@ -3420,6 +3611,7 @@ Public Function MemoMoveRow(ByVal targetRow As Long, ByVal delta As Long) As Boo
 
     Application.Calculation = xlCalculationAutomatic
     Application.Calculate
+    wsMemo.Range("O7").MergeArea.ClearContents
     RefreshMemoItemBorders
     If Not ActiveSheet Is Nothing Then
         If StrComp(ActiveSheet.Name, wsMemo.Name, vbTextCompare) = 0 Then wsMemo.Cells(destRow, "B").Select
@@ -4469,13 +4661,13 @@ End Sub
 
 MOD_BACKUP_VERSION_VBA = r'''Option Explicit
 
-Public Const APP_VERSION As String = "v2.4.4"
+Public Const APP_VERSION As String = "v2.4.5"
 Public Const RELEASE_DATE As String = "2026-12-20"
 Public Const BUILD_CHANNEL As String = "Production / Neumorphic 3D"
 Public Const SUPPORT_WHATSAPP As String = "01711-370852"
 Private Const DEFAULT_MANIFEST_URL As String = "https://raw.githubusercontent.com/buildxit/buildx-pump-billing/main/Release/latest.json"
-Private Const CUSTOMER_SAMPLE_URL As String = "https://raw.githubusercontent.com/buildxit/buildx-pump-billing/main/Release/Customer_Vehicle_Import_Sample.csv"
-Private Const VEHICLE_SAMPLE_URL As String = "https://raw.githubusercontent.com/buildxit/buildx-pump-billing/main/Release/Vehicle_Import_Sample.csv"
+Private Const CUSTOMER_SAMPLE_URL As String = "https://raw.githubusercontent.com/buildxit/buildx-pump-billing/main/Release/BuildX_Customer_Import_Sample.csv"
+Private Const VEHICLE_SAMPLE_URL As String = "https://raw.githubusercontent.com/buildxit/buildx-pump-billing/main/Release/BuildX_Vehicle_Import_Sample.csv"
 
 Public gUpdLatestVer As String
 Public gUpdReleaseDate As String
@@ -4486,6 +4678,7 @@ Public gUpdDownloadedPath As String
 Public gUpdExtractedXlsm As String
 Public gUpdRunnerPath As String
 Public gUpdLastError As String
+Public gUpdExpectedSha256 As String
 
 Public Sub CreateManualBackup()
     On Error GoTo ErrHandler
@@ -4507,12 +4700,12 @@ Public Sub CreateManualBackup()
     If Left(LCase(verTag), 1) = "v" Then verTag = Mid(verTag, 2)
 
     Dim snapName As String
-    snapName = "Sarker_Brothers_Auto_Bill_System_v" & verTag & "_" & Format(Now, "yyyymmdd_hhnnss") & ".xlsm"
+    snapName = "BuildX_Pump_Manager_v" & verTag & "_" & Format(Now, "yyyymmdd_hhnnss") & ".xlsm"
     Dim snapPath As String
     snapPath = backupDir & "\" & snapName
 
     Dim latestPath As String
-    latestPath = backupDir & "\Sarker_Brothers_Auto_Bill_System_LATEST_BACKUP.xlsm"
+    latestPath = backupDir & "\BuildX_Pump_Manager_LATEST_BACKUP.xlsm"
 
     ThisWorkbook.SaveCopyAs snapPath
     ThisWorkbook.SaveCopyAs latestPath
@@ -4535,7 +4728,7 @@ Public Sub CreateManualBackup()
         On Error Resume Next
         If Dir(gdRaw, vbDirectory) <> "" Then
             ThisWorkbook.SaveCopyAs gdRaw & "\" & snapName
-            ThisWorkbook.SaveCopyAs gdRaw & "\Sarker_Brothers_Auto_Bill_System_LATEST_BACKUP.xlsm"
+            ThisWorkbook.SaveCopyAs gdRaw & "\BuildX_Pump_Manager_LATEST_BACKUP.xlsm"
             If Err.Number = 0 Then gdOk = True
         End If
         Err.Clear
@@ -4557,7 +4750,7 @@ Public Sub CreateManualBackup()
     MsgBox "Backup completed successfully!" & vbCrLf & vbCrLf & _
            "Version: " & APP_VERSION & vbCrLf & _
            "Local Snapshot: Backups\" & snapName & vbCrLf & _
-           "Rolling Copy: Backups\Sarker_Brothers_Auto_Bill_System_LATEST_BACKUP.xlsm" & vbCrLf & vbCrLf & _
+           "Rolling Copy: Backups\BuildX_Pump_Manager_LATEST_BACKUP.xlsm" & vbCrLf & vbCrLf & _
            gdStatus, _
            vbInformation, "BuildX Backup Manager"
     Exit Sub
@@ -5520,10 +5713,10 @@ Private Sub MigrateFromOldWorkbookCore(ByVal explicitOldPath As String, ByVal si
     backupDir = ThisWorkbook.Path & "\Backups"
     If Dir(backupDir, vbDirectory) = "" Then MkDir backupDir
     Dim preMigPath As String
-    preMigPath = backupDir & "\Sarker_Brothers_PreMigration_" & Format(Now, "yyyymmdd_hhnnss") & ".xlsm"
+    preMigPath = backupDir & "\BuildX_PreMigration_" & Format(Now, "yyyymmdd_hhnnss") & ".xlsm"
     ThisWorkbook.SaveCopyAs preMigPath
-    ThisWorkbook.SaveCopyAs backupDir & "\Sarker_Brothers_Auto_Bill_System_LATEST_BACKUP.xlsm"
-    RotateNamedBackups backupDir, "Sarker_Brothers_PreMigration_*.xlsm", 15
+    ThisWorkbook.SaveCopyAs backupDir & "\BuildX_Pump_Manager_LATEST_BACKUP.xlsm"
+    RotateNamedBackups backupDir, "BuildX_PreMigration_*.xlsm", 15
 
     ' 2. File Picker for source workbook
     Dim srcPath As String
@@ -5933,10 +6126,16 @@ Public Sub CheckForAppUpdate(Optional ByVal silentMode As Boolean = False)
     gUpdExtractedXlsm = ""
     gUpdRunnerPath = ""
     gUpdLastError = ""
+    gUpdExpectedSha256 = ""
 
     EnsureLockedManifestCell
     Dim rawCfg As String
     rawCfg = DEFAULT_MANIFEST_URL
+    If Not IsAllowedUpdateUrl(rawCfg) Then
+        gUpdLastError = "Manifest URL is outside allowed GitHub repository policy."
+        If Not silentMode Then MsgBox gUpdLastError, vbCritical, "Update Security"
+        Exit Sub
+    End If
 
     If Not silentMode Then
         If Not (modSecurity.HasPermission("Can_Settings", False) Or modSecurity.HasPermission("Can_Dashboard", False)) Then
@@ -5978,6 +6177,8 @@ Public Sub CheckForAppUpdate(Optional ByVal silentMode As Boolean = False)
     If dlUrl = "" Then dlUrl = ExtractJsonValue(rawJson, "url")
     If dlUrl = "" Then dlUrl = ExtractJsonValue(rawJson, "file_url")
     If dlUrl = "" Then dlUrl = ExtractJsonValue(rawJson, "package_url")
+    Dim expSha As String
+    expSha = LCase(Trim(ExtractJsonValue(rawJson, "sha256")))
 
     If latestVer = "" Then
         gUpdLastError = "Invalid update manifest format (missing 'version' or 'latest_version') at " & srcLoc
@@ -5990,10 +6191,18 @@ Public Sub CheckForAppUpdate(Optional ByVal silentMode As Boolean = False)
         Exit Sub
     End If
 
+    If LCase(Left(dlUrl, 4)) = "http" And Not IsAllowedUpdateUrl(dlUrl) Then
+        gUpdLastError = "Blocked untrusted download_url outside official BuildX GitHub repo: " & dlUrl
+        modSecurity.LogAudit "Updates", "UPDATE_URL_BLOCKED", gUpdLastError
+        If Not silentMode Then MsgBox gUpdLastError, vbCritical, "Update Security Policy"
+        Exit Sub
+    End If
+
     gUpdLatestVer = latestVer
     gUpdReleaseDate = relDate
     gUpdChangelog = notes
     gUpdDownloadUrl = dlUrl
+    gUpdExpectedSha256 = expSha
 
     If IsNewerVersion(latestVer, APP_VERSION) Then
         modSecurity.LogAudit "Updates", "UPDATE_AVAILABLE_NOTIFIED", _
@@ -6048,7 +6257,7 @@ Private Function ExtractFileNameFromUrlOrPath(ByVal srcLoc As String, ByVal verT
         Dim cleanV As String
         cleanV = Trim(verTag)
         If cleanV = "" Then cleanV = "latest"
-        fname = "Sarker_Brothers_Auto_Bill_System_" & cleanV & ".xlsm"
+        fname = "BuildX_Pump_Manager_" & cleanV & "_RELEASE.xlsm"
     End If
     ExtractFileNameFromUrlOrPath = fname
 End Function
@@ -6175,10 +6384,10 @@ Public Function DownloadUpdateToFolder(Optional ByVal dlUrl As String = "", _
     curClean = APP_VERSION
     If Left(LCase(curClean), 1) = "v" Then curClean = Mid(curClean, 2)
     Dim preSnap As String
-    preSnap = backupDir & "\Sarker_Brothers_PreUpdate_v" & curClean & "_" & Format(Now, "yyyymmdd_hhnnss") & ".xlsm"
+    preSnap = backupDir & "\BuildX_PreUpdate_v" & curClean & "_" & Format(Now, "yyyymmdd_hhnnss") & ".xlsm"
     ThisWorkbook.SaveCopyAs preSnap
-    ThisWorkbook.SaveCopyAs backupDir & "\Sarker_Brothers_Auto_Bill_System_LATEST_BACKUP.xlsm"
-    RotateNamedBackups backupDir, "Sarker_Brothers_PreUpdate_*.xlsm", 15
+    ThisWorkbook.SaveCopyAs backupDir & "\BuildX_Pump_Manager_LATEST_BACKUP.xlsm"
+    RotateNamedBackups backupDir, "BuildX_PreUpdate_*.xlsm", 15
 
     ' 2. Prepare Updates\ folder (NEVER overwrite currently open workbook in place)
     Dim updatesDir As String
@@ -6195,6 +6404,12 @@ Public Function DownloadUpdateToFolder(Optional ByVal dlUrl As String = "", _
 
     ' 3. Download over HTTP/HTTPS or copy from local/Google Drive path
     If LCase(Left(srcUrl, 7)) = "http://" Or LCase(Left(srcUrl, 8)) = "https://" Then
+        If Not IsAllowedUpdateUrl(srcUrl) Then
+            gUpdLastError = "Blocked untrusted update URL (only official GitHub buildxit/buildx-pump-billing URLs allowed): " & srcUrl
+            modSecurity.LogAudit "Updates", "UPDATE_URL_BLOCKED", gUpdLastError
+            If Not silentMode Then MsgBox gUpdLastError, vbCritical, "Update Security Policy"
+            Exit Function
+        End If
         Dim httpObj As Object, okHttp As Boolean
         okHttp = False
         On Error Resume Next
@@ -6279,6 +6494,31 @@ Public Function DownloadUpdateToFolder(Optional ByVal dlUrl As String = "", _
         runnableXlsm = destPath
     End If
 
+    Dim expHash As String
+    expHash = LCase(Trim(gUpdExpectedSha256))
+    If LCase(Left(srcUrl, 4)) = "http" Or expHash <> "" Then
+        If Len(expHash) <> 64 Then
+            On Error Resume Next
+            Kill destPath
+            On Error GoTo ErrHandler
+            Err.Raise vbObjectError + 5202, "DownloadUpdateToFolder", _
+                "Missing or invalid expected SHA-256 digest in release manifest. Download aborted for safety."
+        End If
+        Dim actualHash As String
+        actualHash = LCase(Trim(ComputeFileSha256(destPath)))
+        If actualHash = "" Or StrComp(actualHash, expHash, vbTextCompare) <> 0 Then
+            On Error Resume Next
+            Kill destPath
+            If runnableXlsm <> "" And StrComp(runnableXlsm, destPath, vbTextCompare) <> 0 Then Kill runnableXlsm
+            On Error GoTo ErrHandler
+            modSecurity.LogAudit "Updates", "UPDATE_SHA256_MISMATCH", _
+                "Expected=" & expHash & " | Actual=" & actualHash & " | File=" & destName
+            Err.Raise vbObjectError + 5203, "DownloadUpdateToFolder", _
+                "SHA-256 checksum mismatch! Expected " & Left(expHash, 16) & "... but got " & _
+                IIf(actualHash = "", "<unreadable>", Left(actualHash, 16) & "...") & ". Downloaded file was removed."
+        End If
+    End If
+
     gUpdExtractedXlsm = runnableXlsm
     If runnableXlsm <> "" Then
         gUpdRunnerPath = CreateUpdateRunnerVbs(updatesDir, runnableXlsm, backupDir, verTag)
@@ -6319,6 +6559,57 @@ ErrHandler:
                "WhatsApp Support: " & SUPPORT_WHATSAPP, vbExclamation, "Update Runner"
     End If
 End Sub
+
+Private Function IsAllowedUpdateUrl(ByVal rawUrl As String) As Boolean
+    Dim u As String
+    u = LCase(Trim(rawUrl))
+    IsAllowedUpdateUrl = (Left(u, 45) = "https://github.com/buildxit/buildx-pump-billing/") Or _
+                         (Left(u, 56) = "https://raw.githubusercontent.com/buildxit/buildx-pump-billing/")
+End Function
+
+Private Function ComputeFileSha256(ByVal filePath As String) As String
+    On Error GoTo ErrHandler
+    ComputeFileSha256 = ""
+    If Trim(filePath) = "" Or Dir(filePath) = "" Then Exit Function
+    Dim tmpOut As String
+    tmpOut = Environ("TEMP") & "\bx_sha_" & Format(Now, "yyyymmddhhnnss") & ".txt"
+    Dim wsh As Object
+    Set wsh = CreateObject("WScript.Shell")
+    wsh.Run "cmd.exe /c certutil -hashfile """ & filePath & """ SHA256 > """ & tmpOut & """", 0, True
+    If Dir(tmpOut) = "" Then Exit Function
+
+    Dim ff As Integer, ln As String, cleaned As String
+    ff = FreeFile
+    Open tmpOut For Input As #ff
+    Do While Not EOF(ff)
+        Line Input #ff, ln
+        cleaned = LCase(Replace(Replace(Trim(ln), " ", ""), vbTab, ""))
+        If Len(cleaned) = 64 And InStr(1, cleaned, "certutil", vbTextCompare) = 0 Then
+            Dim i As Long, okHex As Boolean, ch As String
+            okHex = True
+            For i = 1 To 64
+                ch = Mid(cleaned, i, 1)
+                If InStr(1, "0123456789abcdef", ch, vbBinaryCompare) = 0 Then
+                    okHex = False
+                    Exit For
+                End If
+            Next i
+            If okHex Then
+                ComputeFileSha256 = cleaned
+                Exit Do
+            End If
+        End If
+    Loop
+    Close #ff
+    On Error Resume Next
+    Kill tmpOut
+    Exit Function
+ErrHandler:
+    On Error Resume Next
+    Close #ff
+    If tmpOut <> "" And Dir(tmpOut) <> "" Then Kill tmpOut
+    ComputeFileSha256 = ""
+End Function
 
 Private Sub RotateNamedBackups(ByVal backupDir As String, ByVal patternMask As String, Optional ByVal keepCount As Long = 15)
     On Error Resume Next
@@ -6424,7 +6715,7 @@ Private Function CleanImpMoney(ByVal rawVal As Variant, ByRef hasValueOut As Boo
     End If
 End Function
 
-Private Function CleanImpRate(ByVal rawVal As Variant, ByRef hasValueOut As Boolean) As Double
+Private Function CleanImpRate(ByVal rawVal As Variant, ByRef hasValueOut As Boolean, Optional ByVal headerHasPct As Boolean = False) As Double
     hasValueOut = False
     CleanImpRate = 0#
     Dim s As String
@@ -6438,7 +6729,7 @@ Private Function CleanImpRate(ByVal rawVal As Variant, ByRef hasValueOut As Bool
     If IsNumeric(s) Then
         Dim v As Double
         v = CDbl(s)
-        If hadPct Or v > 1# Then v = v / 100#
+        If hadPct Or headerHasPct Or v > 1# Then v = v / 100#
         If v < 0# Then v = 0#
         CleanImpRate = v
         hasValueOut = True
@@ -6636,12 +6927,12 @@ Private Sub ImportCustomersAndVehiclesCore(ByVal explicitPath As String, ByVal s
     verTag = APP_VERSION
     If Left(LCase(verTag), 1) = "v" Then verTag = Mid(verTag, 2)
     Dim snapName As String
-    snapName = "Sarker_Brothers_PreCustImport_v" & verTag & "_" & Format(Now, "yyyymmdd_hhnnss") & ".xlsm"
+    snapName = "BuildX_PreCustImport_v" & verTag & "_" & Format(Now, "yyyymmdd_hhnnss") & ".xlsm"
     Dim snapPath As String
     snapPath = backupDir & "\" & snapName
     ThisWorkbook.SaveCopyAs snapPath
-    ThisWorkbook.SaveCopyAs backupDir & "\Sarker_Brothers_Auto_Bill_System_LATEST_BACKUP.xlsm"
-    RotateNamedBackups backupDir, "Sarker_Brothers_PreCustImport_*.xlsm", 15
+    ThisWorkbook.SaveCopyAs backupDir & "\BuildX_Pump_Manager_LATEST_BACKUP.xlsm"
+    RotateNamedBackups backupDir, "BuildX_PreCustImport_*.xlsm", 15
 
     Dim prevScreen As Boolean, prevAlerts As Boolean, prevEvents As Boolean
     Dim prevCalc As XlCalculation
@@ -6896,16 +7187,18 @@ Private Sub ImportCustomersAndVehiclesCore(ByVal explicitPath As String, ByVal s
             If vSt <> "" Then lrCust.Range.Cells(1, 6).Value = vSt
         End If
         If CLng(colMap(7)) > 0 Then
-            Dim okVat As Boolean, vatVal As Double
-            vatVal = CleanImpRate(wsSrc.Cells(sr, CLng(colMap(7))).Value, okVat)
+            Dim okVat As Boolean, vatVal As Double, vatHdrPct As Boolean
+            vatHdrPct = (InStr(1, CStr(wsSrc.Cells(hdrRow, CLng(colMap(7))).Value & ""), "%") > 0)
+            vatVal = CleanImpRate(wsSrc.Cells(sr, CLng(colMap(7))).Value, okVat, vatHdrPct)
             If okVat Then
                 lrCust.Range.Cells(1, 8).NumberFormat = "0.0%"
                 lrCust.Range.Cells(1, 8).Value = vatVal
             End If
         End If
         If CLng(colMap(8)) > 0 Then
-            Dim okIt As Boolean, itVal As Double
-            itVal = CleanImpRate(wsSrc.Cells(sr, CLng(colMap(8))).Value, okIt)
+            Dim okIt As Boolean, itVal As Double, itHdrPct As Boolean
+            itHdrPct = (InStr(1, CStr(wsSrc.Cells(hdrRow, CLng(colMap(8))).Value & ""), "%") > 0)
+            itVal = CleanImpRate(wsSrc.Cells(sr, CLng(colMap(8))).Value, okIt, itHdrPct)
             If okIt Then
                 lrCust.Range.Cells(1, 9).NumberFormat = "0.0%"
                 lrCust.Range.Cells(1, 9).Value = itVal
@@ -7085,7 +7378,7 @@ Public Sub DownloadCustomerSampleTemplate()
     csvFallback = "Customer ID,Designation / Attn,Customer / Organization Name,Address,Phone,Status,Default VAT %,Default IT %,Opening B/F,B/F Date,TIN,BIN,Vehicle No." & vbCrLf & _
                   "1001,Deputy Commissioner,Deputy Commissioner Office,Patuakhali-8600,01737-119903,Active,5.0,1.0,0.00,,,,Patuakhali-Gha-11-0021" & vbCrLf & _
                   "1125,Executive Engineer,LGED Patuakhali,Patuakhali-8600,01711-000000,Active,0.0,0.0,15000.00,2026-12-01,123456789012,001234567-0806,""Dhaka-Metro-Ga-12-3456, Patuakhali-Kha-05-1122""" & vbCrLf
-    DownloadSampleCsvCore CUSTOMER_SAMPLE_URL, "Customer_Vehicle_Import_Sample.csv", csvFallback, "Customer & Vehicle Sample CSV", ""
+    DownloadSampleCsvCore CUSTOMER_SAMPLE_URL, "BuildX_Customer_Import_Sample.csv", csvFallback, "Customer & Vehicle Sample CSV", ""
 End Sub
 
 Public Function DownloadCustomerSampleTemplateToFile(ByVal destPath As String) As String
@@ -7093,7 +7386,7 @@ Public Function DownloadCustomerSampleTemplateToFile(ByVal destPath As String) A
     csvFallback = "Customer ID,Designation / Attn,Customer / Organization Name,Address,Phone,Status,Default VAT %,Default IT %,Opening B/F,B/F Date,TIN,BIN,Vehicle No." & vbCrLf & _
                   "1001,Deputy Commissioner,Deputy Commissioner Office,Patuakhali-8600,01737-119903,Active,5.0,1.0,0.00,,,,Patuakhali-Gha-11-0021" & vbCrLf & _
                   "1125,Executive Engineer,LGED Patuakhali,Patuakhali-8600,01711-000000,Active,0.0,0.0,15000.00,2026-12-01,123456789012,001234567-0806,""Dhaka-Metro-Ga-12-3456, Patuakhali-Kha-05-1122""" & vbCrLf
-    DownloadCustomerSampleTemplateToFile = DownloadSampleCsvCore(CUSTOMER_SAMPLE_URL, "Customer_Vehicle_Import_Sample.csv", csvFallback, "Customer & Vehicle Sample CSV", destPath)
+    DownloadCustomerSampleTemplateToFile = DownloadSampleCsvCore(CUSTOMER_SAMPLE_URL, "BuildX_Customer_Import_Sample.csv", csvFallback, "Customer & Vehicle Sample CSV", destPath)
 End Function
 
 Public Sub DownloadVehicleSampleTemplate()
@@ -7103,7 +7396,7 @@ Public Sub DownloadVehicleSampleTemplate()
                   "Deputy Commissioner Office,01737-119903,Patuakhali-Tha-11-3173,Microbus,Diesel,0.00,150000.00,Active" & vbCrLf & _
                   "LGED Patuakhali,01711-000000,Dhaka-Metro-Ga-12-3456,Pickup,Petrol,15000.00,100000.00,Active" & vbCrLf & _
                   "District Police Patuakhali,01713-373900,Patuakhali-Ta-02-0411,Patrol Van,Diesel,8500.00,200000.00,Active" & vbCrLf
-    DownloadSampleCsvCore VEHICLE_SAMPLE_URL, "Vehicle_Import_Sample.csv", csvFallback, "Vehicle Sample CSV", ""
+    DownloadSampleCsvCore VEHICLE_SAMPLE_URL, "BuildX_Vehicle_Import_Sample.csv", csvFallback, "Vehicle Sample CSV", ""
 End Sub
 
 Public Function DownloadVehicleSampleTemplateToFile(ByVal destPath As String) As String
@@ -7113,7 +7406,7 @@ Public Function DownloadVehicleSampleTemplateToFile(ByVal destPath As String) As
                   "Deputy Commissioner Office,01737-119903,Patuakhali-Tha-11-3173,Microbus,Diesel,0.00,150000.00,Active" & vbCrLf & _
                   "LGED Patuakhali,01711-000000,Dhaka-Metro-Ga-12-3456,Pickup,Petrol,15000.00,100000.00,Active" & vbCrLf & _
                   "District Police Patuakhali,01713-373900,Patuakhali-Ta-02-0411,Patrol Van,Diesel,8500.00,200000.00,Active" & vbCrLf
-    DownloadVehicleSampleTemplateToFile = DownloadSampleCsvCore(VEHICLE_SAMPLE_URL, "Vehicle_Import_Sample.csv", csvFallback, "Vehicle Sample CSV", destPath)
+    DownloadVehicleSampleTemplateToFile = DownloadSampleCsvCore(VEHICLE_SAMPLE_URL, "BuildX_Vehicle_Import_Sample.csv", csvFallback, "Vehicle Sample CSV", destPath)
 End Function
 
 Private Function DownloadSampleCsvCore(ByVal remoteUrl As String, ByVal defaultFileName As String, _
@@ -8348,6 +8641,13 @@ Public Sub GenerateMonthlyBillFromDailyLog(Optional ByVal targetCID As Variant, 
 
     Dim entryCount As Long
     entryCount = 0
+    Dim alreadyBilledHits As Long
+    alreadyBilledHits = 0
+    Dim skippedEntryCount As Long
+    skippedEntryCount = 0
+    Dim dictSkippedProds As Object
+    Set dictSkippedProds = CreateObject("Scripting.Dictionary")
+    dictSkippedProds.CompareMode = 1
     Dim idCsv As String
     idCsv = ""
     Dim latestDt As Date
@@ -8378,24 +8678,8 @@ Public Sub GenerateMonthlyBillFromDailyLog(Optional ByVal targetCID As Variant, 
             statusMatch = (Not pendingOnly) Or (rStat = "") Or (StrComp(rStat, "Pending Monthly", vbTextCompare) = 0)
 
             If rCid = cidNum And StrComp(rMon, normTarget, vbTextCompare) = 0 And statusMatch Then
-                entryCount = entryCount + 1
-                If idCsv = "" Then idCsv = eid Else idCsv = idCsv & "," & eid
-
-                If IsDate(tbl.DataBodyRange.Cells(r, 2).Value) Then
-                    Dim ed As Date
-                    ed = CDate(tbl.DataBodyRange.Cells(r, 2).Value)
-                    If ed > latestDt Then latestDt = ed
-                End If
-
-                Dim rVeh As String
-                rVeh = Trim(CStr(tbl.DataBodyRange.Cells(r, 6).Value & ""))
-                If rVeh <> "" Then
-                    If singleVeh = "" And Not multiVeh Then
-                        singleVeh = rVeh
-                    ElseIf StrComp(singleVeh, rVeh, vbTextCompare) <> 0 Then
-                        multiVeh = True
-                        singleVeh = ""
-                    End If
+                If StrComp(rStat, "Billed", vbTextCompare) = 0 Then
+                    alreadyBilledHits = alreadyBilledHits + 1
                 End If
 
                 Dim pName As String, slp As String
@@ -8414,10 +8698,32 @@ Public Sub GenerateMonthlyBillFromDailyLog(Optional ByVal targetCID As Variant, 
                     End If
                 Next k
 
-                If pIdx = 0 Then
-                    If prodCount >= 15 Then
-                        MsgBox "More than 15 unique products found for this customer & month. First 15 unique products will be loaded.", vbExclamation, "Product Limit"
-                    Else
+                If pIdx = 0 And prodCount >= 15 Then
+                    ' Do NOT append eid to idCsv or mark skipped product #16+ entries as Billed
+                    skippedEntryCount = skippedEntryCount + 1
+                    If Not dictSkippedProds.Exists(pName) Then dictSkippedProds.Add pName, 1
+                Else
+                    entryCount = entryCount + 1
+                    If idCsv = "" Then idCsv = eid Else idCsv = idCsv & "," & eid
+
+                    If IsDate(tbl.DataBodyRange.Cells(r, 2).Value) Then
+                        Dim ed As Date
+                        ed = CDate(tbl.DataBodyRange.Cells(r, 2).Value)
+                        If ed > latestDt Then latestDt = ed
+                    End If
+
+                    Dim rVeh As String
+                    rVeh = Trim(CStr(tbl.DataBodyRange.Cells(r, 6).Value & ""))
+                    If rVeh <> "" Then
+                        If singleVeh = "" And Not multiVeh Then
+                            singleVeh = rVeh
+                        ElseIf StrComp(singleVeh, rVeh, vbTextCompare) <> 0 Then
+                            multiVeh = True
+                            singleVeh = ""
+                        End If
+                    End If
+
+                    If pIdx = 0 Then
                         prodCount = prodCount + 1
                         ReDim Preserve prodNames(1 To prodCount)
                         ReDim Preserve prodQty(1 To prodCount)
@@ -8429,17 +8735,17 @@ Public Sub GenerateMonthlyBillFromDailyLog(Optional ByVal targetCID As Variant, 
                         prodAmt(prodCount) = Round(qv * rv, 2)
                         prodDays(prodCount) = 1
                         If slp <> "" Then prodSlips(prodCount) = slp Else prodSlips(prodCount) = ""
-                    End If
-                Else
-                    prodQty(pIdx) = prodQty(pIdx) + qv
-                    prodAmt(pIdx) = prodAmt(pIdx) + Round(qv * rv, 2)
-                    prodDays(pIdx) = prodDays(pIdx) + 1
-                    If slp <> "" Then
-                        If prodSlips(pIdx) = "" Then
-                            prodSlips(pIdx) = slp
-                        ElseIf InStr(1, ", " & prodSlips(pIdx) & ", ", ", " & slp & ", ", vbTextCompare) = 0 Then
-                            If Len(prodSlips(pIdx)) < 75 Then
-                                prodSlips(pIdx) = prodSlips(pIdx) & ", " & slp
+                    Else
+                        prodQty(pIdx) = prodQty(pIdx) + qv
+                        prodAmt(pIdx) = prodAmt(pIdx) + Round(qv * rv, 2)
+                        prodDays(pIdx) = prodDays(pIdx) + 1
+                        If slp <> "" Then
+                            If prodSlips(pIdx) = "" Then
+                                prodSlips(pIdx) = slp
+                            ElseIf InStr(1, ", " & prodSlips(pIdx) & ", ", ", " & slp & ", ", vbTextCompare) = 0 Then
+                                If Len(prodSlips(pIdx)) < 75 Then
+                                    prodSlips(pIdx) = prodSlips(pIdx) & ", " & slp
+                                End If
                             End If
                         End If
                     End If
@@ -8451,6 +8757,22 @@ Public Sub GenerateMonthlyBillFromDailyLog(Optional ByVal targetCID As Variant, 
     If entryCount = 0 Or prodCount = 0 Then
         MsgBox "No matching daily sales entries found for Customer " & CStr(cidNum) & " in " & targetMonth & ".", vbInformation, "No Entries Found"
         Exit Sub
+    End If
+
+    If Not pendingOnly And alreadyBilledHits > 0 Then
+        If MsgBox(alreadyBilledHits & " already-Billed daily entry(ies) match your 'Pending Only = Unchecked' filter for Customer " & CStr(cidNum) & " (" & targetMonth & ")." & vbCrLf & vbCrLf & _
+                  "Generating a bill from already-Billed entries can duplicate charges on the ledger. Proceed anyway?", _
+                  vbYesNo + vbExclamation + vbDefaultButton2, "Confirm Re-Billing Billed Entries") <> vbYes Then
+            Exit Sub
+        End If
+    End If
+
+    If skippedEntryCount > 0 Then
+        If MsgBox("Found " & (15 + dictSkippedProds.Count) & " unique products for " & normTarget & " (" & skippedEntryCount & " extra entries exceed the 15-line memo capacity)." & vbCrLf & vbCrLf & _
+                  "Only the first 15 products (" & entryCount & " entries) will be loaded onto this bill; the remaining " & dictSkippedProds.Count & " product(s) (" & skippedEntryCount & " entries) will stay 'Pending Monthly' for a separate bill. Continue?", _
+                  vbYesNo + vbQuestion, "15-Product Memo Limit") <> vbYes Then
+            Exit Sub
+        End If
     End If
 
     Dim refDt As Date
@@ -10099,6 +10421,13 @@ MEMO_EVENTS_VBA = r'''Option Explicit
 
 Private Sub Worksheet_Change(ByVal Target As Range)
     On Error GoTo ErrHandler
+    If Not modAutoBill.gIsLoadingBill Then
+        If Not Intersect(Target, Me.Range("J11,B20:M34")) Is Nothing Then
+            Application.EnableEvents = False
+            Me.Range("O7").MergeArea.ClearContents
+            Application.EnableEvents = True
+        End If
+    End If
     If Not Intersect(Target, Me.Range("B20:B34")) Is Nothing Then
         Application.EnableEvents = False
         modAutoBill.RefreshMemoItemBorders
@@ -10407,6 +10736,7 @@ Private Sub btnAdd_Click()
         Me.lblStatus.Caption = "Added: " & prodName & " (Qty: " & Format(qtyVal, "#,##0.00") & ")"
     End If
 
+    wsMemo.Range("O7").MergeArea.ClearContents
     modAutoBill.RefreshMemoItemBorders
     Application.Calculate
     Application.EnableEvents = prevEvents
@@ -10807,6 +11137,108 @@ Public Function GetNextReceiptNo(ByVal payDate As Date) As String
     Exit Function
 ErrHandler:
     GetNextReceiptNo = "PAY-" & Format(payDate, "yyyymm") & "-001"
+End Function
+
+Public Function GetCustomerMasterInfo(ByVal custIdStr As String, ByRef outName As String, ByRef outStatus As String) As Boolean
+    On Error GoTo ErrHandler
+    GetCustomerMasterInfo = False
+    outName = ""
+    outStatus = ""
+    Dim cleanCid As String
+    cleanCid = Trim(custIdStr)
+    If cleanCid = "" Then Exit Function
+
+    Dim wsCust As Worksheet
+    Set wsCust = ThisWorkbook.Worksheets("08_Customer_Master")
+    Dim tbl As ListObject
+    Set tbl = wsCust.ListObjects("tblCustomers")
+    If tbl.DataBodyRange Is Nothing Then Exit Function
+
+    Dim r As Long
+    For r = 1 To tbl.DataBodyRange.Rows.Count
+        Dim rCid As String
+        rCid = Trim(CStr(tbl.DataBodyRange.Cells(r, 1).Value & ""))
+        If rCid <> "" Then
+            If StrComp(rCid, cleanCid, vbTextCompare) = 0 Or _
+               (IsNumeric(rCid) And IsNumeric(cleanCid) And CLng(Val(rCid)) = CLng(Val(cleanCid))) Then
+                outName = Trim(CStr(tbl.DataBodyRange.Cells(r, 3).Value & ""))
+                outStatus = Trim(CStr(tbl.DataBodyRange.Cells(r, 6).Value & ""))
+                GetCustomerMasterInfo = True
+                Exit Function
+            End If
+        End If
+    Next r
+    Exit Function
+ErrHandler:
+    GetCustomerMasterInfo = False
+End Function
+
+Public Function GetCustomerCurrentDue(ByVal custIdStr As String) As Double
+    On Error GoTo ErrHandler
+    GetCustomerCurrentDue = 0#
+    Dim cleanCid As String
+    cleanCid = Trim(custIdStr)
+    If cleanCid = "" Or Not IsNumeric(cleanCid) Then Exit Function
+    Dim cidNum As Long
+    cidNum = CLng(Val(cleanCid))
+
+    Dim openBF As Double
+    openBF = 0#
+    Dim wsCust As Worksheet
+    Set wsCust = ThisWorkbook.Worksheets("08_Customer_Master")
+    Dim tblC As ListObject
+    Set tblC = wsCust.ListObjects("tblCustomers")
+    If Not tblC.DataBodyRange Is Nothing Then
+        Dim r As Long
+        For r = 1 To tblC.DataBodyRange.Rows.Count
+            If Trim(CStr(tblC.DataBodyRange.Cells(r, 1).Value & "")) <> "" Then
+                If CLng(Val(tblC.DataBodyRange.Cells(r, 1).Value)) = cidNum Then
+                    openBF = Val(tblC.DataBodyRange.Cells(r, 10).Value)
+                    Exit For
+                End If
+            End If
+        Next r
+    End If
+
+    Dim totBilled As Double
+    totBilled = 0#
+    Dim wsReg As Worksheet
+    Set wsReg = ThisWorkbook.Worksheets("06_Bill_Register")
+    Dim lastReg As Long
+    lastReg = wsReg.Cells(wsReg.Rows.Count, "A").End(xlUp).Row
+    If lastReg >= 7 Then
+        Dim rr As Long
+        For rr = 7 To lastReg
+            If Trim(CStr(wsReg.Cells(rr, "A").Value & "")) <> "" Then
+                If CLng(Val(wsReg.Cells(rr, "D").Value)) = cidNum Then
+                    totBilled = totBilled + Val(wsReg.Cells(rr, "K").Value)
+                End If
+            End If
+        Next rr
+    End If
+
+    Dim totPaid As Double, totIT As Double
+    totPaid = 0#: totIT = 0#
+    Dim wsPay As Worksheet
+    Set wsPay = ThisWorkbook.Worksheets("11_Payment_Register")
+    Dim tblP As ListObject
+    Set tblP = wsPay.ListObjects("tblPayments")
+    If Not tblP.DataBodyRange Is Nothing Then
+        Dim rp As Long
+        For rp = 1 To tblP.DataBodyRange.Rows.Count
+            If Trim(CStr(tblP.DataBodyRange.Cells(rp, 1).Value & "")) <> "" Then
+                If CLng(Val(tblP.DataBodyRange.Cells(rp, 3).Value)) = cidNum Then
+                    totPaid = totPaid + Val(tblP.DataBodyRange.Cells(rp, 9).Value)
+                    totIT = totIT + Val(tblP.DataBodyRange.Cells(rp, 11).Value)
+                End If
+            End If
+        Next rp
+    End If
+
+    GetCustomerCurrentDue = Round(openBF + totBilled - totPaid - totIT, 2)
+    Exit Function
+ErrHandler:
+    GetCustomerCurrentDue = 0#
 End Function
 
 Public Sub LoadLedgerFromSheet()
@@ -12303,9 +12735,52 @@ Private Sub UserForm_Initialize()
         .Value = "Cash"
     End With
     UpdateChequeState
+    UpdateCustomerDuePreview
     Exit Sub
 ErrHandler:
     ' Non-fatal init guard
+End Sub
+
+Private Sub cboCustomer_Change()
+    UpdateCustomerDuePreview
+End Sub
+
+Private Sub cboCustomer_Click()
+    UpdateCustomerDuePreview
+End Sub
+
+Private Sub UpdateCustomerDuePreview()
+    On Error Resume Next
+    Dim custPick As String, custIdStr As String
+    custPick = Trim(CStr(Me.cboCustomer.Value & ""))
+    If custPick = "" Then
+        Me.lblCustDue.ForeColor = RGB(71, 85, 105)
+        Me.lblCustDue.Caption = "Current Customer Due: (select customer)"
+        Exit Sub
+    End If
+    If InStr(custPick, " - ") > 0 Then
+        custIdStr = Trim(Left(custPick, InStr(custPick, " - ") - 1))
+    Else
+        custIdStr = custPick
+    End If
+    Dim cNm As String, cSt As String
+    If Not modAccounting.GetCustomerMasterInfo(custIdStr, cNm, cSt) Then
+        Me.lblCustDue.ForeColor = RGB(185, 28, 28)
+        Me.lblCustDue.Caption = "Customer ID not found in Customer Master"
+        Exit Sub
+    End If
+    Dim curDue As Double
+    curDue = modAccounting.GetCustomerCurrentDue(custIdStr)
+    If curDue > 0.01 Then
+        Me.lblCustDue.ForeColor = RGB(180, 83, 9)
+        Me.lblCustDue.Caption = "Current Due: " & Format(curDue, "#,##0.00") & IIf(StrComp(cSt, "Inactive", vbTextCompare) = 0, "  [INACTIVE]", "")
+    ElseIf curDue < -0.01 Then
+        Me.lblCustDue.ForeColor = RGB(5, 150, 105)
+        Me.lblCustDue.Caption = "Advance Balance: " & Format(Abs(curDue), "#,##0.00") & IIf(StrComp(cSt, "Inactive", vbTextCompare) = 0, "  [INACTIVE]", "")
+    Else
+        Me.lblCustDue.ForeColor = RGB(5, 150, 105)
+        Me.lblCustDue.Caption = "Current Due: 0.00 (Settled)" & IIf(StrComp(cSt, "Inactive", vbTextCompare) = 0, "  [INACTIVE]", "")
+    End If
 End Sub
 
 Private Sub cboMode_Change()
@@ -12341,6 +12816,7 @@ End Sub
 
 Private Sub btnSavePay_Click()
     On Error GoTo ErrHandler
+    If Not modSecurity.HasPermission("Can_Payments") Then Exit Sub
 
     Dim dtStr As String
     dtStr = Trim(Me.txtPayDate.Text)
@@ -12368,6 +12844,20 @@ Private Sub btnSavePay_Click()
         MsgBox "Invalid Customer ID '" & custIdStr & "'. Please select from the list.", vbExclamation, "Validation"
         Me.cboCustomer.SetFocus
         Exit Sub
+    End If
+
+    Dim cNameCheck As String, cStatCheck As String
+    If Not modAccounting.GetCustomerMasterInfo(custIdStr, cNameCheck, cStatCheck) Then
+        MsgBox "Customer ID '" & custIdStr & "' does not exist in 08_Customer_Master." & vbCrLf & _
+               "Please add the customer first before posting a payment.", vbExclamation, "Unknown Customer"
+        Me.cboCustomer.SetFocus
+        Exit Sub
+    End If
+    If StrComp(cStatCheck, "Inactive", vbTextCompare) = 0 Then
+        If MsgBox("Customer '" & cNameCheck & "' (ID: " & custIdStr & ") is marked Inactive." & vbCrLf & _
+                  "Do you still want to record this payment?", vbYesNo + vbExclamation + vbDefaultButton2, "Inactive Customer") <> vbYes Then
+            Exit Sub
+        End If
     End If
 
     Dim payMode As String
@@ -12406,12 +12896,39 @@ Private Sub btnSavePay_Click()
 
     Dim wsPay As Worksheet
     Set wsPay = ThisWorkbook.Worksheets("11_Payment_Register")
+    Dim tbl As ListObject
+    Set tbl = wsPay.ListObjects("tblPayments")
+
+    If chqNo <> "" And Not tbl.DataBodyRange Is Nothing Then
+        Dim rDup As Long
+        For rDup = 1 To tbl.DataBodyRange.Rows.Count
+            Dim existChq As String
+            existChq = Trim(CStr(tbl.DataBodyRange.Cells(rDup, 6).Value & ""))
+            If existChq <> "" And StrComp(existChq, chqNo, vbTextCompare) = 0 Then
+                Dim dupRec As String
+                dupRec = Trim(CStr(tbl.DataBodyRange.Cells(rDup, 1).Value & ""))
+                MsgBox "Duplicate Cheque / Ref No. '" & chqNo & "' already exists on Receipt " & dupRec & "." & vbCrLf & _
+                       "Payment blocked to prevent double entry.", vbExclamation, "Duplicate Cheque / Ref No."
+                Me.txtChequeNo.SetFocus
+                Exit Sub
+            End If
+        Next rDup
+    End If
+
+    Dim curDue As Double
+    curDue = modAccounting.GetCustomerCurrentDue(custIdStr)
+    If (payAmt + itDed) > (curDue + 0.01) Then
+        If MsgBox("Total collection (" & Format(payAmt + itDed, "#,##0.00") & ") exceeds " & cNameCheck & _
+                  "'s current due (" & Format(curDue, "#,##0.00") & ") by " & Format((payAmt + itDed) - curDue, "#,##0.00") & "." & vbCrLf & _
+                  "Record as advance / overpayment anyway?", vbYesNo + vbExclamation + vbDefaultButton2, "Confirm Over-Collection") <> vbYes Then
+            Exit Sub
+        End If
+    End If
+
     Dim wasProt As Boolean
     wasProt = wsPay.ProtectContents
     If wasProt Then wsPay.Unprotect "BuildX@2026"
 
-    Dim tbl As ListObject
-    Set tbl = wsPay.ListObjects("tblPayments")
     Dim recNo As String
     recNo = modAccounting.GetNextReceiptNo(payDt)
 
@@ -12464,6 +12981,7 @@ Private Sub btnSavePay_Click()
     End If
 
     Application.Calculate
+    UpdateCustomerDuePreview
     Me.lblPayStatus.ForeColor = RGB(5, 150, 105)
     Me.lblPayStatus.Caption = "Saved: " & recNo & " (Rec: " & Format(payAmt, "#,##0.00") & ", IT: " & Format(itDed, "#,##0.00") & ")"
     Me.txtAmount.Text = ""
@@ -12531,7 +13049,7 @@ Private Sub btnDownloadUpdate_Click()
     Me.btnLaunchRunner.Enabled = (Trim(modBackupVersion.gUpdRunnerPath) <> "")
     MsgBox "Release package downloaded safely!" & vbCrLf & vbCrLf & _
            "Saved Package: " & savedPath & vbCrLf & _
-           "Pre-Update Backup: Backups\Sarker_Brothers_Auto_Bill_System_LATEST_BACKUP.xlsm" & vbCrLf & vbCrLf & _
+           "Pre-Update Backup: Backups\BuildX_Pump_Manager_LATEST_BACKUP.xlsm" & vbCrLf & vbCrLf & _
            "Next: Click 'Launch Update_Runner.vbs' (or open the new workbook from Updates\ and run Settings -> Import Old Data / ImportDataFromPreviousVersion).", _
            vbInformation, "BuildX Release Downloader"
     Exit Sub
@@ -12859,7 +13377,7 @@ def build_payment_entry_form(vb_proj) -> None:
     uf.Name = "frmPaymentEntry"
     uf.Properties("Caption").Value = "Receive Customer Payment — Cash / Cheque"
     uf.Properties("Width").Value = 360
-    uf.Properties("Height").Value = 335
+    uf.Properties("Height").Value = 358
     uf.Properties("BackColor").Value = bgr(CANVAS_BG)
 
     des = uf.Designer
@@ -12937,27 +13455,29 @@ def build_payment_entry_form(vb_proj) -> None:
     cbo_c.Style = 0
     cbo_c.TabIndex = 3
 
-    add_lbl("lblChequeNo", "Cheque / Ref No.", 16, 128, 152, 14)
-    add_txt("txtChequeNo", 16, 144, 152, 22, tab_idx=4)
+    add_lbl("lblCustDue", "Current Customer Due: (select customer)", 16, 124, 320, 16, size=8.5, bold=True, color_hex=SLATE_700)
 
-    add_lbl("lblBankName", "Bank Name", 180, 128, 156, 14)
-    add_txt("txtBankName", 180, 144, 156, 22, tab_idx=5)
+    add_lbl("lblChequeNo", "Cheque / Ref No.", 16, 148, 152, 14)
+    add_txt("txtChequeNo", 16, 164, 152, 22, tab_idx=4)
 
-    add_lbl("lblAmount", "Amount Received", 16, 174, 105, 14)
-    add_txt("txtAmount", 16, 190, 105, 22, tab_idx=6)
+    add_lbl("lblBankName", "Bank Name", 180, 148, 156, 14)
+    add_txt("txtBankName", 180, 164, 156, 22, tab_idx=5)
 
-    add_lbl("lblITDed", "IT Deduction", 128, 174, 88, 14)
-    add_txt("txtITDed", 128, 190, 88, 22, tab_idx=7)
+    add_lbl("lblAmount", "Amount Received", 16, 194, 105, 14)
+    add_txt("txtAmount", 16, 210, 105, 22, tab_idx=6)
 
-    add_lbl("lblDesc", "Description / Remarks", 224, 174, 112, 14)
-    add_txt("txtDesc", 224, 190, 112, 22, tab_idx=8)
+    add_lbl("lblITDed", "IT Deduction", 128, 194, 88, 14)
+    add_txt("txtITDed", 128, 210, 88, 22, tab_idx=7)
 
-    add_lbl("lblPayStatus", "", 16, 222, 320, 16, size=8.5, bold=False, color_hex=EMERALD_TEXT)
+    add_lbl("lblDesc", "Description / Remarks", 224, 194, 112, 14)
+    add_txt("txtDesc", 224, 210, 112, 22, tab_idx=8)
+
+    add_lbl("lblPayStatus", "", 16, 242, 320, 16, size=8.5, bold=False, color_hex=EMERALD_TEXT)
 
     btn_save = des.Controls.Add("Forms.CommandButton.1", "btnSavePay")
     btn_save.Caption = "Save Receipt"
     btn_save.Left = 16
-    btn_save.Top = 248
+    btn_save.Top = 268
     btn_save.Width = 196
     btn_save.Height = 28
     btn_save.BackColor = bgr(BUILDX_ORANGE)
@@ -12971,7 +13491,7 @@ def build_payment_entry_form(vb_proj) -> None:
     btn_close = des.Controls.Add("Forms.CommandButton.1", "btnClosePay")
     btn_close.Caption = "Close"
     btn_close.Left = 222
-    btn_close.Top = 248
+    btn_close.Top = 268
     btn_close.Width = 114
     btn_close.Height = 28
     btn_close.BackColor = bgr(PURE_WHITE)
@@ -15339,7 +15859,7 @@ def redesign_dashboard(excel, wb) -> None:
         set_grid_borders(row_rng, BORDER_HAIRLINE, weight=2)
 
         ws.Range(f"L{r}:M{r}").Merge()
-        lg_expr = f"LARGE('08_Customer_Master'!$G$11:$G$502,{k})"
+        lg_expr = f"IFERROR(LARGE('08_Customer_Master'!$G$11:$G$502,{k}),0)"
         ws.Range(f"L{r}").Formula = (
             f'=IF({lg_expr}<=0,"",INDEX(\'08_Customer_Master\'!$C$11:$C$502,'
             f'MATCH({lg_expr},\'08_Customer_Master\'!$G$11:$G$502,0)))'
@@ -15643,8 +16163,8 @@ def create_vehicle_master_sheet(wb) -> None:
     ws_veh.Range("C5:D5").Merge()
     ws_veh.Hyperlinks.Add(
         Anchor=ws_veh.Range("C5"),
-        Address="https://raw.githubusercontent.com/buildxit/buildx-pump-billing/main/Release/Vehicle_Import_Sample.csv",
-        TextToDisplay="Sample CSV Link: Vehicle_Import_Sample.csv",
+        Address="https://raw.githubusercontent.com/buildxit/buildx-pump-billing/main/Release/BuildX_Vehicle_Import_Sample.csv",
+        TextToDisplay="Sample CSV Link: BuildX_Vehicle_Import_Sample.csv",
     )
     ws_veh.Range("C5").Font.Name = "Calibri"
     ws_veh.Range("C5").Font.Size = 8.5
@@ -15818,8 +16338,8 @@ def expand_customer_master_tax_columns(wb) -> None:
     ws.Range("H5:K5").Merge()
     ws.Hyperlinks.Add(
         Anchor=ws.Range("H5"),
-        Address="https://raw.githubusercontent.com/buildxit/buildx-pump-billing/main/Release/Customer_Vehicle_Import_Sample.csv",
-        TextToDisplay="Sample CSV Link: Customer_Vehicle_Import_Sample.csv",
+        Address="https://raw.githubusercontent.com/buildxit/buildx-pump-billing/main/Release/BuildX_Customer_Import_Sample.csv",
+        TextToDisplay="Sample CSV Link: BuildX_Customer_Import_Sample.csv",
     )
     ws.Range("H5").Font.Name = "Calibri"
     ws.Range("H5").Font.Size = 8.5
@@ -19213,15 +19733,15 @@ def create_pre_update_backup(base_dir: Path, dst_path: Path) -> Optional[Path]:
 
     ver_tag = APP_VERSION.lstrip("v")
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    snap_path = backup_dir / f"Sarker_Brothers_Auto_Bill_System_v{ver_tag}_{ts}.xlsm"
-    latest_path = backup_dir / "Sarker_Brothers_Auto_Bill_System_LATEST_BACKUP.xlsm"
+    snap_path = backup_dir / f"BuildX_Pump_Manager_v{ver_tag}_{ts}.xlsm"
+    latest_path = backup_dir / "BuildX_Pump_Manager_LATEST_BACKUP.xlsm"
 
     shutil.copy2(dst_path, snap_path)
     shutil.copy2(dst_path, latest_path)
 
     # Retain only the newest 15 timestamped snapshots
     snapshots = sorted(
-        backup_dir.glob("Sarker_Brothers_Auto_Bill_System_v*.xlsm"),
+        backup_dir.glob("BuildX_Pump_Manager_v*.xlsm"),
         key=lambda p: p.stat().st_mtime,
         reverse=True,
     )
@@ -19235,10 +19755,10 @@ def create_pre_update_backup(base_dir: Path, dst_path: Path) -> Optional[Path]:
 
 
 def export_release_package(base_dir: Path, src_final_path: Path) -> Path:
-    """Export clean Release\\v2.4.2_RELEASE.xlsm (demo transactions cleared; masters/accounts/roles preserved), latest.json & README_RELEASE.md."""
+    """Export clean Release\\BuildX_Pump_Manager_<ver>_RELEASE.xlsm (demo transactions/vehicles cleared; masters/accounts/roles preserved), latest.json & README_RELEASE.md."""
     release_dir = base_dir / "Release"
     release_dir.mkdir(parents=True, exist_ok=True)
-    rel_xlsm = release_dir / f"Sarker_Brothers_Auto_Bill_System_{APP_VERSION}_RELEASE.xlsm"
+    rel_xlsm = release_dir / f"BuildX_Pump_Manager_{APP_VERSION}_RELEASE.xlsm"
     if rel_xlsm.exists():
         os.remove(rel_xlsm)
     shutil.copy2(src_final_path, rel_xlsm)
@@ -19293,17 +19813,71 @@ def export_release_package(base_dir: Path, src_final_path: Path) -> Path:
             for c_idx in (1, 2, 4, 6, 7, 8, 9, 10, 12):
                 tbl_ds.DataBodyRange.Cells(1, c_idx).ClearContents()
 
-        # 5. Reset 03_Credit_Memo cleanly & refresh dependent reports
+        # 5. Clear demo-bill vehicles on 10_Vehicle_Master (keep tblVehicles & Cols 1, 3 formulas)
+        ws_veh = wb.Worksheets("10_Vehicle_Master")
+        tbl_veh = ws_veh.ListObjects("tblVehicles")
+        while tbl_veh.ListRows.Count > 1:
+            tbl_veh.ListRows(tbl_veh.ListRows.Count).Delete()
+        if not (tbl_veh.DataBodyRange is None):
+            for c_idx in (2, 4, 5, 6):
+                tbl_veh.DataBodyRange.Cells(1, c_idx).ClearContents()
+
+        # 5b. Clear preloaded customers on 08_Customer_Master (keep tblCustomers & Col 7 SUMIFS formula)
+        ws_cm = wb.Worksheets("08_Customer_Master")
+        tbl_cm = ws_cm.ListObjects("tblCustomers")
+        while tbl_cm.ListRows.Count > 1:
+            tbl_cm.ListRows(tbl_cm.ListRows.Count).Delete()
+        if not (tbl_cm.DataBodyRange is None):
+            for c_idx in (1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13):
+                tbl_cm.DataBodyRange.Cells(1, c_idx).ClearContents()
+
+        # 5c. Reset station/bank PII in Settings & strip ACC-02/ACC-03 (keep ACC-01 live linked formulas)
+        ws_set = wb.Worksheets("Settings")
+        clean_profile = {
+            6: "YOUR FILLING STATION NAME",
+            7: "Station Address, City - Postcode",
+            8: "01XXXXXXXXX",
+            9: "billing@yourstation.com",
+            10: "",
+            11: "",
+            12: "Manager",
+            13: "YOUR STATION ACCOUNT NAME",
+            14: "",
+            15: "",
+            16: "",
+            18: "",
+            19: "",
+        }
+        for r_idx, p_val in clean_profile.items():
+            ws_set.Range(f"C{r_idx}").Value = p_val
+
+        tbl_own = ws_set.ListObjects("tblOwnerAccounts")
+        while tbl_own.ListRows.Count > 1:
+            tbl_own.ListRows(tbl_own.ListRows.Count).Delete()
+        wb.Worksheets("03_Credit_Memo").Range("O37").Value = "ACC-01"
+
+        # 6. Clear demo pre-selected customer on Topsheet & Ledger, reset 03_Credit_Memo cleanly & refresh dependent reports
+        wb.Worksheets("04_Topsheet").Range("B8").ClearContents()
+        wb.Worksheets("12_Customer_Ledger").Range("B7").ClearContents()
         excel.Calculation = -4105  # xlCalculationAutomatic
         excel.Run("NewClearBill")
         excel.Run("GenerateDynamicTopsheet")
-        excel.Run("GenerateCustomerLedger", 1001)
+        excel.Run("GenerateCustomerLedger")
         excel.Run("RefreshDueReport", "HIGH")
         wb.Worksheets("18_Daily_Summary_Report").Activate()
         excel.Run("RefreshDailyCustomerReport")
         excel.Run("SyncMemoVehicleDropdown")
         excel.Run("RefreshMemoItemBorders")
         excel.Run("RefreshMemoOwnerInspector")
+
+        # 7. Clear 15_Audit_Log to 0 rows AFTER refresh macros (zero operational/PII rows in clean client release)
+        ws_aud = wb.Worksheets("15_Audit_Log")
+        tbl_aud = ws_aud.ListObjects("tblAuditLog")
+        while tbl_aud.ListRows.Count > 1:
+            tbl_aud.ListRows(tbl_aud.ListRows.Count).Delete()
+        if not (tbl_aud.DataBodyRange is None):
+            tbl_aud.DataBodyRange.Rows(1).ClearContents()
+
         apply_formula_locking_yellow_inputs_and_protection(excel, wb)
         excel.CalculateFull()
 
@@ -19357,6 +19931,7 @@ def export_release_package(base_dir: Path, src_final_path: Path) -> Path:
 
     manifest = {
         "version": APP_VERSION,
+        "filename": rel_xlsm.name,
         "released_at": RELEASE_DATE,
         "product": SOFTWARE_NAME,
         "tagline": SOFTWARE_TAGLINE,
@@ -19365,11 +19940,11 @@ def export_release_package(base_dir: Path, src_final_path: Path) -> Path:
         "download_url": f"https://github.com/buildxit/buildx-pump-billing/releases/download/{APP_VERSION}/{rel_xlsm.name}",
         "sha256": sha256_hex,
         "changelog": [
-            "Official BuildX Pump Manager branding & taglines across login dialog, Settings, Update Center, Developer Info, footers, and release docs",
-            "Prominent aspect-preserved Buildx Logo.png embedded directly on frmLogin above User ID",
+            "v2.4.5 official BuildX Pump Manager file naming (BuildX_Pump_Manager_FINAL.xlsm, BuildX_Pump_Manager_v2.4.5_RELEASE.xlsm, BuildX_Customer/Vehicle_Import_Sample.csv)",
+            "Official BuildX Pump Manager branding & taglines + Buildx Logo.png embedded on frmLogin",
             "Auto-Save (SafeAutoSaveWorkbook) after completed entry saves + 30-file rolling AutoBackup_*.xlsm on close",
-            "Added 1-click Sample CSV template downloaders & sheet buttons on Customer Master and Vehicle Master (online GitHub + offline fallback)",
-            "Standardized 4-tier corporate monochrome headers & italic footer across all printable sheets",
+            "Security & financial integrity fixes: % CSV rate normalization, 15-item save/daily-merge guards, VAT/IT [0%-50%] & inactive/zero-rate guards, Payment due preview + duplicate cheque + Can_Payments guard, GitHub URL allowlist + SHA-256 updater verification",
+            "Clean client release workbook: zero demo bills/items/payments/daily sales/vehicles/customers/audit rows & anonymized template station setup (19/19 sheets protected, VBE pre-compiled)",
         ],
         "migration_notes": (
             "Never overwrite your active workbook in place. Keep your existing file closed during launch, "
@@ -19393,6 +19968,8 @@ def export_release_package(base_dir: Path, src_final_path: Path) -> Path:
         f"- **Station / Business:** M/S. SARKER BROTHERS FILLING STATION (Kalikapur, Chowrasta, Patuakhali Sadar - 8600)\n"
         f"- **Released:** {RELEASE_DATE}\n"
         f"- **Release File:** `{rel_xlsm.name}`\n"
+        f"- **Primary Workbook Name:** `BuildX_Pump_Manager_FINAL.xlsm` *(legacy name: `Sarker_Brothers_Auto_Bill_System_FINAL.xlsm`)*\n"
+        f"- **Sample CSV Templates:** `Release/BuildX_Customer_Import_Sample.csv`, `Release/BuildX_Vehicle_Import_Sample.csv`\n"
         f"- **SHA-256:** `{sha256_hex}`\n"
         f"- **Support:** Md. Sohel Rana | WhatsApp: `01711-370852` | Email: `buildxengineeringltd@gmail.com`\n\n"
         "## Fresh Installation\n"
@@ -19400,8 +19977,8 @@ def export_release_package(base_dir: Path, src_final_path: Path) -> Path:
         "2. Enable Macros when Excel opens and sign in with default Admin (`buildx` / `123456` — change password in `Users` right away).\n"
         "3. The Update Manifest URL (`Settings!C27`) is pre-configured & locked by BuildX to `https://raw.githubusercontent.com/buildxit/buildx-pump-billing/main/Release/latest.json`.\n\n"
         "## Data-Safe Upgrade from an Earlier Version\n"
-        "1. Open your existing workbook and click `Settings -> Backup Now` (or `Check Update -> Backup & Download Update`, which saves the new release inside `Updates\\` and generates `Updates\\Update_Runner.vbs`).\n"
-        f"2. Open the new `{APP_VERSION}` workbook from `Updates\\` and log in as `Admin` or `Manager`.\n"
+        "1. Open your existing workbook (including legacy `Sarker_Brothers_Auto_Bill_System_*.xlsm`) and click `Settings -> Backup Now` (or `Check Update -> Backup & Download Update`, which saves the new release inside `Updates\\` and generates `Updates\\Update_Runner.vbs`).\n"
+        f"2. Open `{rel_xlsm.name}` from `Updates\\` and log in as `Admin` or `Manager`.\n"
         "3. Open `Settings -> Import Old Data` (runs `ImportDataFromPreviousVersion`), select your previous `.xlsm` file, and confirm — all historical bills, line items, customers & Opening B/F, products, vehicles, payment receipts, daily sales, owner accounts, users, and audit logs transfer safely without overwriting formulas or VBA.\n"
     )
     (release_dir / "README_RELEASE.md").write_text(readme_txt, encoding="utf-8")
@@ -19411,14 +19988,16 @@ def export_release_package(base_dir: Path, src_final_path: Path) -> Path:
 
 def build_final_workbook(base_dir: Path) -> int:
     src_path = base_dir / "Sarker_Brothers_Auto_Bill_System_v1.xlsx"
-    dst_path = base_dir / "Sarker_Brothers_Auto_Bill_System_FINAL.xlsm"
+    dst_path = base_dir / "BuildX_Pump_Manager_FINAL.xlsm"
 
     if not src_path.exists():
         print(f"ERROR: Source workbook not found: {src_path}", file=sys.stderr)
         return 1
 
-    preserved_right_logo = _extract_named_picture_bytes(dst_path, "Logo_Right")
-    backup_path = create_pre_update_backup(base_dir, dst_path)
+    logo_src = dst_path if dst_path.exists() else (base_dir / "Sarker_Brothers_Auto_Bill_System_FINAL.xlsm")
+    preserved_right_logo = _extract_named_picture_bytes(logo_src, "Logo_Right")
+    backup_src = dst_path if dst_path.exists() else (base_dir / "Sarker_Brothers_Auto_Bill_System_FINAL.xlsm")
+    backup_path = create_pre_update_backup(base_dir, backup_src)
     if backup_path is not None:
         print(f"[0/7] Pre-update backup saved: {backup_path}", flush=True)
 

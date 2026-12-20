@@ -1,18 +1,19 @@
 {
-  "version": "v2.4.4",
+  "version": "v2.4.5",
+  "filename": "BuildX_Pump_Manager_v2.4.5_RELEASE.xlsm",
   "released_at": "2026-12-20",
   "product": "BuildX Pump Manager",
   "tagline": "The Smarter Way to Manage Your Fuel Business.",
   "subtitle": "Complete Filling Station Management.",
   "station": "M/S. SARKER BROTHERS FILLING STATION",
-  "download_url": "https://github.com/buildxit/buildx-pump-billing/releases/download/v2.4.4/Sarker_Brothers_Auto_Bill_System_v2.4.4_RELEASE.xlsm",
-  "sha256": "e10f259e4c4ec0931bd293a82d4c989ee19014cd1b19cf604397d4bf66712411",
+  "download_url": "https://github.com/buildxit/buildx-pump-billing/releases/download/v2.4.5/BuildX_Pump_Manager_v2.4.5_RELEASE.xlsm",
+  "sha256": "125c2e7288ac22c888b7445b855276d8da4dac049323dc64bbdb6e8a94ba1ac0",
   "changelog": [
-    "Official BuildX Pump Manager branding & taglines across login dialog, Settings, Update Center, Developer Info, footers, and release docs",
-    "Prominent aspect-preserved Buildx Logo.png embedded directly on frmLogin above User ID",
+    "v2.4.5 official BuildX Pump Manager file naming (BuildX_Pump_Manager_FINAL.xlsm, BuildX_Pump_Manager_v2.4.5_RELEASE.xlsm, BuildX_Customer/Vehicle_Import_Sample.csv)",
+    "Official BuildX Pump Manager branding & taglines + Buildx Logo.png embedded on frmLogin",
     "Auto-Save (SafeAutoSaveWorkbook) after completed entry saves + 30-file rolling AutoBackup_*.xlsm on close",
-    "Added 1-click Sample CSV template downloaders & sheet buttons on Customer Master and Vehicle Master (online GitHub + offline fallback)",
-    "Standardized 4-tier corporate monochrome headers & italic footer across all printable sheets"
+    "Security & financial integrity fixes: % CSV rate normalization, 15-item save/daily-merge guards, VAT/IT [0%-50%] & inactive/zero-rate guards, Payment due preview + duplicate cheque + Can_Payments guard, GitHub URL allowlist + SHA-256 updater verification",
+    "Clean client release workbook: zero demo bills/items/payments/daily sales/vehicles/customers/audit rows & anonymized template station setup (19/19 sheets protected, VBE pre-compiled)"
   ],
   "migration_notes": "Never overwrite your active workbook in place. Keep your existing file closed during launch, open the downloaded release from Updates\\, log in, and use Settings -> Import Old Data (ImportDataFromPreviousVersion) to safely transfer historical bills, items, customers, payments, daily sales, and owner accounts.",
   "support": {

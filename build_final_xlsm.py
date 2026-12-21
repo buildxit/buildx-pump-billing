@@ -11,6 +11,7 @@ applying:
 
 from __future__ import annotations
 
+import getpass
 import hashlib
 import json
 import os
@@ -99,7 +100,31 @@ PURE_BLACK = "#000000"
 BORDER_HAIRLINE = "#D8E2EE"
 INPUT_YELLOW = "#FEF9C3"
 INPUT_YELLOW_BORDER = "#D4C98A"
-SHEET_PASS = "BuildX@2026"
+
+
+def resolve_sheet_pass() -> str:
+    """Resolve non-empty worksheet protection password from BUILDX_SHEET_PASS (or interactive prompt)."""
+    val = os.environ.get("BUILDX_SHEET_PASS", "").strip()
+    if val:
+        return val
+    if sys.stdin is not None and sys.stdin.isatty():
+        try:
+            entered = getpass.getpass("Enter BUILDX_SHEET_PASS (worksheet protection password): ").strip()
+            if entered:
+                return entered
+        except Exception:
+            pass
+    raise RuntimeError(
+        "BUILDX_SHEET_PASS environment variable is not set or empty. "
+        "Set BUILDX_SHEET_PASS to a non-empty worksheet protection password before building FINAL/RELEASE."
+    )
+
+
+def encode_vba_xor_codes(secret: str) -> str:
+    """Encode sheet protection secret as obfuscated numeric codes for VBA ChrW reconstruction."""
+    if not secret:
+        raise ValueError("Worksheet protection password cannot be empty.")
+    return ", ".join(str((ord(ch) ^ 91) + ((i % 7) * 3)) for i, ch in enumerate(secret))
 
 PRINT_GRAY_700 = "#374151"
 PRINT_GRAY_600 = "#4B5563"
@@ -474,8 +499,8 @@ Public Sub SaveOrUpdateBill()
     Dim wasProtItems As Boolean
     wasProtReg = wsReg.ProtectContents
     wasProtItems = wsItems.ProtectContents
-    If wasProtReg Then wsReg.Unprotect "BuildX@2026"
-    If wasProtItems Then wsItems.Unprotect "BuildX@2026"
+    If wasProtReg Then wsReg.Unprotect modSecurity.SHEET_PASS()
+    If wasProtItems Then wsItems.Unprotect modSecurity.SHEET_PASS()
 
     If targetRegRow > 5002 Then
         Dim fCols As Variant
@@ -550,12 +575,10 @@ Public Sub SaveOrUpdateBill()
     Next r
 
     If wasProtReg Then
-        wsReg.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                      UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsReg
     End If
     If wasProtItems Then
-        wsItems.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                        UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsItems
     End If
 
     Dim dailyRefs As String
@@ -582,12 +605,10 @@ Public Sub SaveOrUpdateBill()
 ErrHandler:
     On Error Resume Next
     If Not wsReg Is Nothing And wasProtReg And Not wsReg.ProtectContents Then
-        wsReg.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                      UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsReg
     End If
     If Not wsItems Is Nothing And wasProtItems And Not wsItems.ProtectContents Then
-        wsItems.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                        UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsItems
     End If
     Application.Calculation = xlCalculationAutomatic
     Application.ScreenUpdating = True
@@ -641,7 +662,7 @@ Public Sub LoadBillByMemo(Optional ByVal targetMemo As String = "")
 
     Application.ScreenUpdating = False
     Application.Calculation = xlCalculationManual
-    If wasProtMemo Then wsMemo.Unprotect Password:="BuildX@2026"
+    If wasProtMemo Then wsMemo.Unprotect Password:=modSecurity.SHEET_PASS()
 
     gIsLoadingBill = True
     ClearMemoInputs wsMemo
@@ -710,8 +731,7 @@ Public Sub LoadBillByMemo(Optional ByVal targetMemo As String = "")
     RefreshMemoOwnerInspector
     gIsLoadingBill = False
     If wasProtMemo Then
-        wsMemo.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                       UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsMemo
     End If
 
     wsMemo.Activate
@@ -731,8 +751,7 @@ ErrHandler:
     On Error Resume Next
     gIsLoadingBill = False
     If Not wsMemo Is Nothing And wasProtMemo And Not wsMemo.ProtectContents Then
-        wsMemo.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                       UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsMemo
     End If
     Application.Calculation = xlCalculationAutomatic
     Application.ScreenUpdating = True
@@ -751,7 +770,7 @@ Public Sub NewClearBill()
     prevScreen = Application.ScreenUpdating
     wasProtMemo = wsMemo.ProtectContents
     Application.ScreenUpdating = False
-    If wasProtMemo Then wsMemo.Unprotect Password:="BuildX@2026"
+    If wasProtMemo Then wsMemo.Unprotect Password:=modSecurity.SHEET_PASS()
 
     ClearMemoInputs wsMemo
 
@@ -767,8 +786,7 @@ Public Sub NewClearBill()
     RefreshMemoOwnerInspector
     Application.Calculate
     If wasProtMemo Then
-        wsMemo.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                       UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsMemo
     End If
     wsMemo.Activate
     wsMemo.Range("J15").Select
@@ -782,8 +800,7 @@ Public Sub NewClearBill()
 ErrHandler:
     On Error Resume Next
     If Not wsMemo Is Nothing And wasProtMemo And Not wsMemo.ProtectContents Then
-        wsMemo.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                       UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsMemo
     End If
     Application.ScreenUpdating = True
     MsgBox "Error in NewClearBill (" & Err.Number & "): " & Err.Description, vbCritical, "Clear Bill Error"
@@ -918,7 +935,7 @@ Public Sub AddNewCustomer()
     Dim newRow As ListRow
     Dim wasProt As Boolean
     wasProt = wsCust.ProtectContents
-    If wasProt Then wsCust.Unprotect "BuildX@2026"
+    If wasProt Then wsCust.Unprotect modSecurity.SHEET_PASS()
 
     Set tbl = wsCust.ListObjects("tblCustomers")
     If Not tbl.DataBodyRange Is Nothing Then
@@ -977,8 +994,7 @@ Public Sub AddNewCustomer()
     newRow.Range.Range("H1:M1").Interior.Color = RGB(254, 249, 195)
 
     If wasProt Then
-        wsCust.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                       UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsCust
     End If
 
     wsCust.Range("B8:E8").ClearContents
@@ -1002,8 +1018,7 @@ ErrHandler:
     On Error Resume Next
     If Not wsCust Is Nothing Then
         If Not wsCust.ProtectContents Then
-            wsCust.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                           UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+            modSecurity.ProtectSheetUIOnly wsCust
         End If
     End If
     MsgBox "Error in AddNewCustomer (" & Err.Number & "): " & Err.Description, vbCritical, "Add Customer Error"
@@ -1167,7 +1182,7 @@ Public Sub SyncVehicleToMaster(ByVal custIdVal As Variant, ByVal vehicleNo As St
 
     Dim wasProt As Boolean
     wasProt = wsVeh.ProtectContents
-    If wasProt Then wsVeh.Unprotect "BuildX@2026"
+    If wasProt Then wsVeh.Unprotect modSecurity.SHEET_PASS()
 
     Set lr = tbl.ListRows.Add
     Dim rowNum As Long
@@ -1190,14 +1205,12 @@ Public Sub SyncVehicleToMaster(ByVal custIdVal As Variant, ByVal vehicleNo As St
     lr.Range.Cells(1, 3).FormulaHidden = True
 
     If wasProt Then
-        wsVeh.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                      UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsVeh
     End If
 ErrHandler:
     On Error Resume Next
     If Not wsVeh Is Nothing And wasProt And Not wsVeh.ProtectContents Then
-        wsVeh.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                      UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsVeh
     End If
 End Sub
 
@@ -1214,7 +1227,7 @@ Public Sub SyncMemoVehicleDropdown()
 
     Dim wasProtMemo As Boolean
     wasProtMemo = wsMemo.ProtectContents
-    If wasProtMemo Then wsMemo.Unprotect "BuildX@2026"
+    If wasProtMemo Then wsMemo.Unprotect modSecurity.SHEET_PASS()
 
     wsMemo.Range("AA100:AA350").ClearContents
     wsMemo.Columns("AA").Hidden = True
@@ -1262,14 +1275,12 @@ Public Sub SyncMemoVehicleDropdown()
     End With
 
     If wasProtMemo Then
-        wsMemo.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                       UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsMemo
     End If
 ErrHandler:
     On Error Resume Next
     If Not wsMemo Is Nothing And wasProtMemo And Not wsMemo.ProtectContents Then
-        wsMemo.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                       UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsMemo
     End If
 End Sub
 
@@ -1336,7 +1347,7 @@ Public Sub QuickAddMemoVehicleDirect(ByVal vehNo As String, Optional ByVal vehTy
     wasProtMemo = wsMemo.ProtectContents
 
     If Not alreadyExists Then
-        If wasProtVeh Then wsVeh.Unprotect "BuildX@2026"
+        If wasProtVeh Then wsVeh.Unprotect modSecurity.SHEET_PASS()
         Dim lr As ListRow
         If tbl.ListRows.Count = 1 And Trim(CStr(tbl.DataBodyRange.Cells(1, 2).Value & "")) = "" And Trim(CStr(tbl.DataBodyRange.Cells(1, 4).Value & "")) = "" Then
             Set lr = tbl.ListRows(1)
@@ -1369,19 +1380,17 @@ Public Sub QuickAddMemoVehicleDirect(ByVal vehNo As String, Optional ByVal vehTy
         lr.Range.Cells(1, 2).Interior.Color = RGB(254, 249, 195)
         lr.Range.Range("D1:F1").Interior.Color = RGB(254, 249, 195)
         If wasProtVeh Then
-            wsVeh.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                          UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+            modSecurity.ProtectSheetUIOnly wsVeh
         End If
         modSecurity.LogAudit "Vehicles", "VEHICLE_ADDED", "QuickAdd CreditMemo | Cust:" & custStr & " | Veh:" & vehNo
     End If
 
     SyncMemoVehicleDropdown
 
-    If wasProtMemo Then wsMemo.Unprotect "BuildX@2026"
+    If wasProtMemo Then wsMemo.Unprotect modSecurity.SHEET_PASS()
     wsMemo.Range("J15").Value = vehNo
     If wasProtMemo Then
-        wsMemo.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                       UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsMemo
     End If
 
     Application.Calculate
@@ -1402,12 +1411,10 @@ Public Sub QuickAddMemoVehicleDirect(ByVal vehNo As String, Optional ByVal vehTy
 ErrHandler:
     On Error Resume Next
     If Not wsVeh Is Nothing And wasProtVeh And Not wsVeh.ProtectContents Then
-        wsVeh.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                      UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsVeh
     End If
     If Not wsMemo Is Nothing And wasProtMemo And Not wsMemo.ProtectContents Then
-        wsMemo.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                       UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsMemo
     End If
     If Not silentMode Then MsgBox "Error in QuickAddMemoVehicleDirect (" & Err.Number & "): " & Err.Description, vbCritical, "Quick Add Vehicle"
 End Sub
@@ -1467,7 +1474,7 @@ Public Sub AddNewVehicle()
     Dim newRow As ListRow
     Dim wasProt As Boolean
     wasProt = wsVeh.ProtectContents
-    If wasProt Then wsVeh.Unprotect "BuildX@2026"
+    If wasProt Then wsVeh.Unprotect modSecurity.SHEET_PASS()
 
     Set newRow = tbl.ListRows.Add
     Dim rowNum As Long
@@ -1491,8 +1498,7 @@ Public Sub AddNewVehicle()
     newRow.Range.Cells(1, 3).FormulaHidden = True
 
     If wasProt Then
-        wsVeh.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                      UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsVeh
     End If
 
     wsVeh.Range("C8:D8").ClearContents
@@ -1509,8 +1515,7 @@ Public Sub AddNewVehicle()
 ErrHandler:
     On Error Resume Next
     If Not wsVeh Is Nothing And wasProt And Not wsVeh.ProtectContents Then
-        wsVeh.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                      UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsVeh
     End If
     MsgBox "Error in AddNewVehicle (" & Err.Number & "): " & Err.Description, vbCritical, "Add Vehicle Error"
 End Sub
@@ -1556,7 +1561,7 @@ Public Sub GenerateDynamicTopsheet()
 
     Dim wasProtTop As Boolean
     wasProtTop = wsTop.ProtectContents
-    If wasProtTop Then wsTop.Unprotect "BuildX@2026"
+    If wasProtTop Then wsTop.Unprotect modSecurity.SHEET_PASS()
 
     Dim custStr As String
     Dim yrStr As String
@@ -2260,8 +2265,7 @@ Public Sub GenerateDynamicTopsheet()
     On Error GoTo ErrHandler
 
     If wasProtTop Then
-        wsTop.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                      UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsTop
     End If
 
     Application.EnableEvents = prevEvents
@@ -2271,8 +2275,7 @@ Public Sub GenerateDynamicTopsheet()
 ErrHandler:
     On Error Resume Next
     If Not wsTop Is Nothing And wasProtTop And Not wsTop.ProtectContents Then
-        wsTop.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                      UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsTop
     End If
     Application.Calculation = xlCalculationAutomatic
     Application.EnableEvents = True
@@ -2777,7 +2780,7 @@ Public Sub ApplyPickedDateToCell(ByVal targetCell As Range, ByVal dtVal As Date)
     Set ws = targetCell.Worksheet
     Dim wasProt As Boolean
     wasProt = ws.ProtectContents
-    If wasProt Then ws.Unprotect "BuildX@2026"
+    If wasProt Then ws.Unprotect modSecurity.SHEET_PASS()
 
     targetCell.NumberFormat = "dd-mmm-yyyy"
     targetCell.Value = CDate(dtVal)
@@ -2792,8 +2795,7 @@ Public Sub ApplyPickedDateToCell(ByVal targetCell As Range, ByVal dtVal As Date)
     End If
 
     If wasProt Then
-        ws.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                   UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly ws
     End If
     Application.Calculate
     If ws.Name = "03_Credit_Memo" And targetCell.Cells(1, 1).Address(False, False) = "J13" Then
@@ -2803,8 +2805,7 @@ Public Sub ApplyPickedDateToCell(ByVal targetCell As Range, ByVal dtVal As Date)
 ErrHandler:
     On Error Resume Next
     If Not ws Is Nothing And wasProt And Not ws.ProtectContents Then
-        ws.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                   UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly ws
     End If
     MsgBox "Error applying date (" & Err.Number & "): " & Err.Description, vbExclamation, "Date Picker"
 End Sub
@@ -2840,7 +2841,7 @@ Public Sub ApplyCustomerToCreditMemo(ByVal custIdVal As Variant)
     Set wsMemo = ThisWorkbook.Worksheets("03_Credit_Memo")
     Dim wasProt As Boolean
     wasProt = wsMemo.ProtectContents
-    If wasProt Then wsMemo.Unprotect "BuildX@2026"
+    If wasProt Then wsMemo.Unprotect modSecurity.SHEET_PASS()
 
     Dim prevCust As String
     prevCust = Trim(CStr(wsMemo.Range("J11").Value & ""))
@@ -2857,8 +2858,7 @@ Public Sub ApplyCustomerToCreditMemo(ByVal custIdVal As Variant)
     End If
 
     If wasProt Then
-        wsMemo.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                       UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsMemo
     End If
 
     SyncCustomerTaxRates
@@ -2874,8 +2874,7 @@ ErrHandler:
     errDescCust = Err.Description
     On Error Resume Next
     If Not wsMemo Is Nothing And wasProt And Not wsMemo.ProtectContents Then
-        wsMemo.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                       UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsMemo
     End If
     MsgBox "Error applying customer (" & errNumCust & "): " & errDescCust, vbExclamation, "Apply Customer"
 End Sub
@@ -3149,8 +3148,8 @@ Public Function MergeItemsIntoExistingBill(ByVal targetMemo As String, ByRef new
     Dim wasProtReg As Boolean, wasProtItems As Boolean
     wasProtReg = wsReg.ProtectContents
     wasProtItems = wsItems.ProtectContents
-    If wasProtReg Then wsReg.Unprotect "BuildX@2026"
-    If wasProtItems Then wsItems.Unprotect "BuildX@2026"
+    If wasProtReg Then wsReg.Unprotect modSecurity.SHEET_PASS()
+    If wasProtItems Then wsItems.Unprotect modSecurity.SHEET_PASS()
 
     wsReg.Cells(regRow, "G").Value = Val(wsReg.Cells(regRow, "G").Value) + addIndent
     If mergedVeh <> oldVeh And mergedVeh <> "" Then
@@ -3212,12 +3211,10 @@ Public Function MergeItemsIntoExistingBill(ByVal targetMemo As String, ByRef new
     Next itemSeq
 
     If wasProtReg Then
-        wsReg.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                      UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsReg
     End If
     If wasProtItems Then
-        wsItems.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                        UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsItems
     End If
 
     If Trim(sourceDailyRefs) <> "" Then
@@ -3240,12 +3237,10 @@ Public Function MergeItemsIntoExistingBill(ByVal targetMemo As String, ByRef new
 ErrHandler:
     On Error Resume Next
     If Not wsReg Is Nothing And wasProtReg And Not wsReg.ProtectContents Then
-        wsReg.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                      UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsReg
     End If
     If Not wsItems Is Nothing And wasProtItems And Not wsItems.ProtectContents Then
-        wsItems.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                        UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsItems
     End If
     MsgBox "Error merging into existing bill (" & Err.Number & "): " & Err.Description, vbCritical, "Merge Error"
 End Function
@@ -3743,14 +3738,13 @@ Public Sub OpenMonthlyBillsFromMemo()
         prevEvents = Application.EnableEvents
         Application.EnableEvents = False
         wasProtExp = wsExp.ProtectContents
-        If wasProtExp Then wsExp.Unprotect "BuildX@2026"
+        If wasProtExp Then wsExp.Unprotect modSecurity.SHEET_PASS()
         wsExp.Range("B7").NumberFormat = "0"
         wsExp.Range("B7").Value = yrVal
         wsExp.Range("C7").NumberFormat = "@"
         wsExp.Range("C7").Value = fullMo
         If wasProtExp Then
-            wsExp.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                          UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+            modSecurity.ProtectSheetUIOnly wsExp
         End If
         Application.EnableEvents = prevEvents
         wsExp.Calculate
@@ -3810,7 +3804,7 @@ Public Sub OpenTopsheetFromMemo()
     prevEvents = Application.EnableEvents
     Application.EnableEvents = False
     wasProtTop = wsTop.ProtectContents
-    If wasProtTop Then wsTop.Unprotect "BuildX@2026"
+    If wasProtTop Then wsTop.Unprotect modSecurity.SHEET_PASS()
 
     If cidStr <> "" Then
         wsTop.Range("B8").NumberFormat = "0"
@@ -3826,8 +3820,7 @@ Public Sub OpenTopsheetFromMemo()
     End If
 
     If wasProtTop Then
-        wsTop.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                      UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsTop
     End If
     Application.EnableEvents = prevEvents
 
@@ -3948,13 +3941,13 @@ Public Sub ToggleSoftwareMode()
 
     If Not gAdminUnlocked Then
         pwd = InputBox("Enter Admin Password to enter Maintenance Mode:", "Admin Authentication")
-        If pwd <> "BuildX@2026" Then
+        If pwd <> modSecurity.SHEET_PASS() Then
             If pwd <> "" Then MsgBox "Invalid Admin Password.", vbExclamation, "Access Denied"
             Exit Sub
         End If
         gAdminUnlocked = True
         For Each ws In ThisWorkbook.Worksheets
-            If ws.ProtectContents Then ws.Unprotect "BuildX@2026"
+            If ws.ProtectContents Then ws.Unprotect modSecurity.SHEET_PASS()
         Next ws
         Application.DisplayFormulaBar = True
         If Not ActiveWindow Is Nothing Then
@@ -3966,8 +3959,7 @@ Public Sub ToggleSoftwareMode()
     Else
         gAdminUnlocked = False
         For Each ws In ThisWorkbook.Worksheets
-            ws.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                       UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+            modSecurity.ProtectSheetUIOnly ws
         Next ws
         ApplySoftwareWindowState
         MsgBox "Software / App Mode RESTORED (Sheets protected, UI locked cleanly).", vbInformation, "Software Mode"
@@ -3997,7 +3989,7 @@ End Sub
 Private Sub InsertAndFitLogo(ByVal ws As Worksheet, ByVal imgPath As String, ByVal targetRangeAddr As String, ByVal shpName As String, ByVal isPrintable As Boolean)
     Dim wasProt As Boolean
     wasProt = ws.ProtectContents
-    If wasProt Then ws.Unprotect "BuildX@2026"
+    If wasProt Then ws.Unprotect modSecurity.SHEET_PASS()
 
     RemoveLogoShape ws, shpName
 
@@ -4035,8 +4027,7 @@ Private Sub InsertAndFitLogo(ByVal ws As Worksheet, ByVal imgPath As String, ByV
     shp.Top = rng.Top + (rng.Height - shp.Height) / 2#
 
     If wasProt Then
-        ws.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                   UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly ws
     End If
 End Sub
 
@@ -4105,11 +4096,10 @@ Public Sub RemoveLeftLogo()
     For Each sName In Array("Settings", "03_Credit_Memo", "04_Topsheet")
         Set ws = ThisWorkbook.Worksheets(CStr(sName))
         wasProt = ws.ProtectContents
-        If wasProt Then ws.Unprotect "BuildX@2026"
+        If wasProt Then ws.Unprotect modSecurity.SHEET_PASS()
         RemoveLogoShape ws, "Logo_Left"
         If wasProt Then
-            ws.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                       UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+            modSecurity.ProtectSheetUIOnly ws
         End If
     Next sName
     modSecurity.LogAudit "Settings", "LOGO_REMOVED", "Left Logo removed"
@@ -4128,11 +4118,10 @@ Public Sub RemoveRightLogo()
     For Each sName In Array("Settings", "03_Credit_Memo", "04_Topsheet")
         Set ws = ThisWorkbook.Worksheets(CStr(sName))
         wasProt = ws.ProtectContents
-        If wasProt Then ws.Unprotect "BuildX@2026"
+        If wasProt Then ws.Unprotect modSecurity.SHEET_PASS()
         RemoveLogoShape ws, "Logo_Right"
         If wasProt Then
-            ws.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                       UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+            modSecurity.ProtectSheetUIOnly ws
         End If
     Next sName
     modSecurity.LogAudit "Settings", "LOGO_REMOVED", "Right Logo removed"
@@ -4158,8 +4147,7 @@ Private Sub Workbook_Open()
 
     Dim ws As Worksheet
     For Each ws In ThisWorkbook.Worksheets
-        ws.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                   UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly ws
     Next ws
 
     modBackupVersion.EnsureLockedManifestCell
@@ -4230,6 +4218,47 @@ Public Const REG_APP_NAME As String = "BuildX_Filling_Station"
 Public Const REG_SECTION As String = "Auth"
 Public Const REG_KEY_USER As String = "RememberedUser"
 Public Const REG_KEY_FLAG As String = "RememberUserFlag"
+
+Public Function SHEET_PASS() As String
+    Dim codes As Variant
+    codes = Array(__BUILDX_SHEET_PASS_OBF__)
+    Dim i As Long, rawCode As Long, s As String
+    s = ""
+    For i = LBound(codes) To UBound(codes)
+        rawCode = CLng(codes(i)) - ((i Mod 7) * 3)
+        s = s & ChrW(rawCode Xor 91)
+    Next i
+    SHEET_PASS = s
+End Function
+
+Public Sub ProtectSheetUIOnly(ByVal ws As Worksheet)
+    On Error Resume Next
+    If ws Is Nothing Then Exit Sub
+    ws.Protect Password:=SHEET_PASS(), _
+               DrawingObjects:=True, Contents:=True, Scenarios:=True, _
+               UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+End Sub
+
+Public Function UnprotectSheetTemp(ByVal ws As Worksheet) As Boolean
+    On Error GoTo ErrH
+    UnprotectSheetTemp = False
+    If ws Is Nothing Then Exit Function
+    If ws.ProtectContents Then
+        ws.Unprotect Password:=SHEET_PASS()
+        UnprotectSheetTemp = True
+    End If
+    Exit Function
+ErrH:
+    UnprotectSheetTemp = False
+End Function
+
+Public Sub RestoreSheetUIOnly(ByVal ws As Worksheet, ByVal wasProtected As Boolean)
+    On Error Resume Next
+    If ws Is Nothing Then Exit Sub
+    If wasProtected Or Not ws.ProtectContents Then
+        ProtectSheetUIOnly ws
+    End If
+End Sub
 
 Public Sub EnableAppModeChrome()
     On Error Resume Next
@@ -4325,7 +4354,7 @@ Public Function AuthenticateUser(ByVal userId As String, ByVal rawPass As String
 
     Dim wasProt As Boolean
     wasProt = wsUsers.ProtectContents
-    If wasProt Then wsUsers.Unprotect "BuildX@2026"
+    If wasProt Then wsUsers.Unprotect modSecurity.SHEET_PASS()
 
     Dim r As Long
     Dim encodedInput As String
@@ -4368,15 +4397,13 @@ Public Function AuthenticateUser(ByVal userId As String, ByVal rawPass As String
 
 CleanUp:
     If wasProt Then
-        wsUsers.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                        UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsUsers
     End If
     Exit Function
 ErrHandler:
     On Error Resume Next
     If Not wsUsers Is Nothing And wasProt And Not wsUsers.ProtectContents Then
-        wsUsers.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                        UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsUsers
     End If
     outErr = "Login error: " & Err.Description
 End Function
@@ -4492,7 +4519,7 @@ Public Sub LogAudit(ByVal modName As String, ByVal actName As String, ByVal deta
 
     Dim wasProt As Boolean
     wasProt = wsAudit.ProtectContents
-    If wasProt Then wsAudit.Unprotect "BuildX@2026"
+    If wasProt Then wsAudit.Unprotect modSecurity.SHEET_PASS()
 
     Dim nextRow As Long
     nextRow = wsAudit.Cells(wsAudit.Rows.Count, "A").End(xlUp).Row + 1
@@ -4516,15 +4543,13 @@ Public Sub LogAudit(ByVal modName As String, ByVal actName As String, ByVal deta
     wsAudit.Range("A" & nextRow & ":G" & nextRow).FormulaHidden = True
 
     If wasProt Then
-        wsAudit.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                        UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsAudit
     End If
     Exit Sub
 ErrHandler:
     On Error Resume Next
     If Not wsAudit Is Nothing And wasProt And Not wsAudit.ProtectContents Then
-        wsAudit.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                        UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsAudit
     End If
 End Sub
 
@@ -4635,15 +4660,14 @@ Public Sub ResetUserPassword()
 
     Dim wasProt As Boolean
     wasProt = wsUsers.ProtectContents
-    If wasProt Then wsUsers.Unprotect "BuildX@2026"
+    If wasProt Then wsUsers.Unprotect modSecurity.SHEET_PASS()
 
     tbl.DataBodyRange.Cells(foundRow, 4).Value = EncodePass(newPass)
     tbl.DataBodyRange.Cells(foundRow, 4).Locked = True
     tbl.DataBodyRange.Cells(foundRow, 4).FormulaHidden = True
 
     If wasProt Then
-        wsUsers.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                        UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsUsers
     End If
 
     LogAudit "UserAdmin", "PASSWORD_RESET", "Reset password for User ID: " & targetUid
@@ -4652,8 +4676,7 @@ Public Sub ResetUserPassword()
 ErrHandler:
     On Error Resume Next
     If Not wsUsers Is Nothing And wasProt And Not wsUsers.ProtectContents Then
-        wsUsers.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                        UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsUsers
     End If
     MsgBox "Error resetting password: " & Err.Description, vbCritical, "Password Reset"
 End Sub
@@ -4864,8 +4887,7 @@ End Sub
 
 Private Sub ProtectTargetSheet(ByVal ws As Worksheet)
     On Error Resume Next
-    ws.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-               UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+    modSecurity.ProtectSheetUIOnly ws
 End Sub
 
 Private Function MigrateCustomers(ByVal srcWb As Workbook, ByVal tgtWb As Workbook) As Long
@@ -4891,7 +4913,7 @@ Private Function MigrateCustomers(ByVal srcWb As Workbook, ByVal tgtWb As Workbo
 
     Dim wasProt As Boolean
     wasProt = wsTgt.ProtectContents
-    If wasProt Then wsTgt.Unprotect "BuildX@2026"
+    If wasProt Then wsTgt.Unprotect modSecurity.SHEET_PASS()
 
     Dim lastSrc As Long
     lastSrc = wsSrc.Cells(wsSrc.Rows.Count, "A").End(xlUp).Row
@@ -5010,7 +5032,7 @@ Private Function MigrateProducts(ByVal srcWb As Workbook, ByVal tgtWb As Workboo
 
     Dim wasProt As Boolean
     wasProt = wsTgt.ProtectContents
-    If wasProt Then wsTgt.Unprotect "BuildX@2026"
+    If wasProt Then wsTgt.Unprotect modSecurity.SHEET_PASS()
 
     Dim lastSrc As Long
     lastSrc = wsSrc.Cells(wsSrc.Rows.Count, "A").End(xlUp).Row
@@ -5078,7 +5100,7 @@ Private Function MigrateVehicles(ByVal srcWb As Workbook, ByVal tgtWb As Workboo
 
     Dim wasProt As Boolean
     wasProt = wsTgt.ProtectContents
-    If wasProt Then wsTgt.Unprotect "BuildX@2026"
+    If wasProt Then wsTgt.Unprotect modSecurity.SHEET_PASS()
 
     Dim lastSrc As Long
     lastSrc = wsSrc.Cells(wsSrc.Rows.Count, "D").End(xlUp).Row
@@ -5148,7 +5170,7 @@ Private Function MigrateBillRegister(ByVal srcWb As Workbook, ByVal tgtWb As Wor
 
     Dim wasProt As Boolean
     wasProt = wsTgt.ProtectContents
-    If wasProt Then wsTgt.Unprotect "BuildX@2026"
+    If wasProt Then wsTgt.Unprotect modSecurity.SHEET_PASS()
 
     Dim lastSrc As Long
     lastSrc = wsSrc.Cells(wsSrc.Rows.Count, "A").End(xlUp).Row
@@ -5221,7 +5243,7 @@ Private Function MigrateBillItems(ByVal srcWb As Workbook, ByVal tgtWb As Workbo
 
     Dim wasProt As Boolean
     wasProt = wsTgt.ProtectContents
-    If wasProt Then wsTgt.Unprotect "BuildX@2026"
+    If wasProt Then wsTgt.Unprotect modSecurity.SHEET_PASS()
 
     Dim lastSrc As Long
     lastSrc = wsSrc.Cells(wsSrc.Rows.Count, "B").End(xlUp).Row
@@ -5291,7 +5313,7 @@ Private Function MigratePayments(ByVal srcWb As Workbook, ByVal tgtWb As Workboo
 
     Dim wasProt As Boolean
     wasProt = wsTgt.ProtectContents
-    If wasProt Then wsTgt.Unprotect "BuildX@2026"
+    If wasProt Then wsTgt.Unprotect modSecurity.SHEET_PASS()
 
     Dim lastSrc As Long
     lastSrc = wsSrc.Cells(wsSrc.Rows.Count, "A").End(xlUp).Row
@@ -5367,7 +5389,7 @@ Private Function MigrateDailySales(ByVal srcWb As Workbook, ByVal tgtWb As Workb
 
     Dim wasProt As Boolean
     wasProt = wsTgt.ProtectContents
-    If wasProt Then wsTgt.Unprotect "BuildX@2026"
+    If wasProt Then wsTgt.Unprotect modSecurity.SHEET_PASS()
 
     Dim lastSrc As Long
     lastSrc = wsSrc.Cells(wsSrc.Rows.Count, "A").End(xlUp).Row
@@ -5448,7 +5470,7 @@ Private Function MigrateUsersAndMatrix(ByVal srcWb As Workbook, ByVal tgtWb As W
 
     Dim wasProt As Boolean
     wasProt = wsTgt.ProtectContents
-    If wasProt Then wsTgt.Unprotect "BuildX@2026"
+    If wasProt Then wsTgt.Unprotect modSecurity.SHEET_PASS()
 
     Dim lastSrc As Long
     lastSrc = wsSrc.Cells(wsSrc.Rows.Count, "A").End(xlUp).Row
@@ -5553,7 +5575,7 @@ Private Function MigrateAuditLogs(ByVal srcWb As Workbook, ByVal tgtWb As Workbo
 
     Dim wasProt As Boolean
     wasProt = wsTgt.ProtectContents
-    If wasProt Then wsTgt.Unprotect "BuildX@2026"
+    If wasProt Then wsTgt.Unprotect modSecurity.SHEET_PASS()
 
     Dim lastTgt As Long
     lastTgt = wsTgt.Cells(wsTgt.Rows.Count, "A").End(xlUp).Row
@@ -5636,7 +5658,7 @@ Private Function MigrateOwnerAccounts(ByVal srcWb As Workbook, ByVal tgtWb As Wo
 
     Dim wasProt As Boolean
     wasProt = wsTgt.ProtectContents
-    If wasProt Then wsTgt.Unprotect "BuildX@2026"
+    If wasProt Then wsTgt.Unprotect modSecurity.SHEET_PASS()
 
     Dim sr As Long, tr As Long, cnt As Long
     cnt = 0
@@ -6091,7 +6113,7 @@ Public Sub EnsureLockedManifestCell()
     Dim needProtect As Boolean
     needProtect = False
     If wsSet.ProtectContents Then
-        wsSet.Unprotect "BuildX@2026"
+        wsSet.Unprotect modSecurity.SHEET_PASS()
         needProtect = True
     End If
 
@@ -6105,8 +6127,7 @@ Public Sub EnsureLockedManifestCell()
     wsSet.Range("C27:E27").Font.Color = RGB(51, 65, 85)
 
     If needProtect Or True Then
-        wsSet.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                      UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsSet
     End If
     Err.Clear
 End Sub
@@ -6987,8 +7008,8 @@ Private Sub ImportCustomersAndVehiclesCore(ByVal explicitPath As String, ByVal s
     Dim wasProtCust As Boolean, wasProtVeh As Boolean
     wasProtCust = wsCust.ProtectContents
     wasProtVeh = wsVeh.ProtectContents
-    If wasProtCust Then wsCust.Unprotect "BuildX@2026"
-    If wasProtVeh Then wsVeh.Unprotect "BuildX@2026"
+    If wasProtCust Then wsCust.Unprotect modSecurity.SHEET_PASS()
+    If wasProtVeh Then wsVeh.Unprotect modSecurity.SHEET_PASS()
 
     ' Index existing Customers by ID and Name + find max numeric Cust ID
     Dim dictCidRow As Object, dictNameRow As Object
@@ -7725,7 +7746,7 @@ Private Sub btnChgSave_Click()
 
     Dim wasProt As Boolean
     wasProt = wsUsers.ProtectContents
-    If wasProt Then wsUsers.Unprotect "BuildX@2026"
+    If wasProt Then wsUsers.Unprotect modSecurity.SHEET_PASS()
 
     Dim r As Long, foundRow As Long
     foundRow = 0
@@ -7755,8 +7776,7 @@ Private Sub btnChgSave_Click()
     tbl.DataBodyRange.Cells(foundRow, 4).FormulaHidden = True
 
     If wasProt Then
-        wsUsers.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                        UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsUsers
     End If
 
     modSecurity.LogAudit "Security", "PASSWORD_CHANGED", "Password changed by " & modSecurity.gCurrentUser
@@ -7766,15 +7786,13 @@ Private Sub btnChgSave_Click()
 
 CleanUp:
     If wasProt And Not wsUsers.ProtectContents Then
-        wsUsers.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                        UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsUsers
     End If
     Exit Sub
 ErrHandler:
     On Error Resume Next
     If Not wsUsers Is Nothing And wasProt And Not wsUsers.ProtectContents Then
-        wsUsers.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                        UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsUsers
     End If
     Me.lblChgErr.Caption = "Error: " & Err.Description
 End Sub
@@ -7995,7 +8013,7 @@ Public Function SaveDailySaleFromPopup(ByVal editRow As Long, ByVal dtText As St
 
     Dim wasProt As Boolean
     wasProt = wsDaily.ProtectContents
-    If wasProt Then wsDaily.Unprotect "BuildX@2026"
+    If wasProt Then wsDaily.Unprotect modSecurity.SHEET_PASS()
 
     If editRow >= 11 Then
         Dim existingId As String
@@ -8076,8 +8094,7 @@ Public Function SaveDailySaleFromPopup(ByVal editRow As Long, ByVal dtText As St
 
 CleanUp:
     If wasProt Then
-        wsDaily.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                        UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsDaily
     End If
     If outErr <> "" Then Exit Function
 
@@ -8107,8 +8124,7 @@ ErrHandler:
     gSuppressDailyEvents = False
     On Error Resume Next
     If Not wsDaily Is Nothing And wasProt And Not wsDaily.ProtectContents Then
-        wsDaily.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                        UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsDaily
     End If
     outErr = "Error saving daily entry: " & Err.Description
 End Function
@@ -8146,7 +8162,7 @@ Public Sub SyncDailyVehicleDropdown()
 
     Dim wasProt As Boolean
     wasProt = wsDaily.ProtectContents
-    If wasProt Then wsDaily.Unprotect "BuildX@2026"
+    If wasProt Then wsDaily.Unprotect modSecurity.SHEET_PASS()
 
     With wsDaily.Range("E7").Validation
         .Delete
@@ -8159,15 +8175,13 @@ Public Sub SyncDailyVehicleDropdown()
     End With
 
     If wasProt Then
-        wsDaily.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                        UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsDaily
     End If
     Exit Sub
 ErrHandler:
     On Error Resume Next
     If Not wsDaily Is Nothing And wasProt And Not wsDaily.ProtectContents Then
-        wsDaily.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                        UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsDaily
     End If
 End Sub
 
@@ -8322,7 +8336,7 @@ Public Sub AddDailySalesEntry()
 
     Dim wasProt As Boolean
     wasProt = wsDaily.ProtectContents
-    If wasProt Then wsDaily.Unprotect "BuildX@2026"
+    If wasProt Then wsDaily.Unprotect modSecurity.SHEET_PASS()
 
     Dim tbl As ListObject
     Set tbl = wsDaily.ListObjects("tblDailySales")
@@ -8374,8 +8388,7 @@ Public Sub AddDailySalesEntry()
     lr.Range.FormulaHidden = True
 
     If wasProt Then
-        wsDaily.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                        UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsDaily
     End If
 
     If vehNo <> "" Then
@@ -8403,8 +8416,7 @@ ErrHandler:
     gSuppressDailyEvents = False
     On Error Resume Next
     If Not wsDaily Is Nothing And wasProt And Not wsDaily.ProtectContents Then
-        wsDaily.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                        UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsDaily
     End If
     MsgBox "Error adding daily entry (" & Err.Number & "): " & Err.Description, vbCritical, "Daily Sales Log"
 End Sub
@@ -8468,7 +8480,7 @@ Public Sub ModifyDailySalesEntry()
 
     Dim wasProt As Boolean
     wasProt = wsDaily.ProtectContents
-    If wasProt Then wsDaily.Unprotect "BuildX@2026"
+    If wasProt Then wsDaily.Unprotect modSecurity.SHEET_PASS()
 
     wsDaily.Cells(targetRow, "B").NumberFormat = "dd-mmm-yyyy"
     wsDaily.Cells(targetRow, "B").Value = CDate(dtVal)
@@ -8484,8 +8496,7 @@ Public Sub ModifyDailySalesEntry()
     wsDaily.Cells(targetRow, "J").Value = CDbl(rateVal)
 
     If wasProt Then
-        wsDaily.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                        UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsDaily
     End If
 
     If vehNo <> "" Then
@@ -8504,8 +8515,7 @@ Public Sub ModifyDailySalesEntry()
 ErrHandler:
     On Error Resume Next
     If Not wsDaily Is Nothing And wasProt And Not wsDaily.ProtectContents Then
-        wsDaily.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                        UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsDaily
     End If
     MsgBox "Error modifying daily entry (" & Err.Number & "): " & Err.Description, vbCritical, "Modify Error"
 End Sub
@@ -8522,7 +8532,7 @@ Public Sub MarkDailyEntriesBilled(ByVal idCsv As String)
 
     Dim wasProt As Boolean
     wasProt = wsDaily.ProtectContents
-    If wasProt Then wsDaily.Unprotect "BuildX@2026"
+    If wasProt Then wsDaily.Unprotect modSecurity.SHEET_PASS()
 
     Dim ids As Variant
     ids = Split(idCsv, ",")
@@ -8541,15 +8551,13 @@ Public Sub MarkDailyEntriesBilled(ByVal idCsv As String)
     Next r
 
     If wasProt Then
-        wsDaily.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                        UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsDaily
     End If
     Exit Sub
 ErrHandler:
     On Error Resume Next
     If Not wsDaily Is Nothing And wasProt And Not wsDaily.ProtectContents Then
-        wsDaily.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                        UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsDaily
     End If
 End Sub
 
@@ -8945,7 +8953,7 @@ Public Sub RefreshDailyCustomerReport(Optional ByVal overrideDate As Variant)
 
     Dim wasProtRpt As Boolean
     wasProtRpt = wsRpt.ProtectContents
-    If wasProtRpt Then wsRpt.Unprotect "BuildX@2026"
+    If wasProtRpt Then wsRpt.Unprotect modSecurity.SHEET_PASS()
 
     ' Determine Report Date (override -> existing C8 -> latest date in tblDailySales -> Date)
     Dim rptDt As Date, hasOvDt As Boolean
@@ -9516,8 +9524,7 @@ Public Sub RefreshDailyCustomerReport(Optional ByVal overrideDate As Variant)
     Application.Calculation = prevCalc
     Application.Calculate
     If wasProtRpt Then
-        wsRpt.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                      UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsRpt
     End If
     Application.EnableEvents = prevEvents
     Application.ScreenUpdating = prevScreen
@@ -9526,8 +9533,7 @@ Public Sub RefreshDailyCustomerReport(Optional ByVal overrideDate As Variant)
 ErrHandler:
     On Error Resume Next
     If Not wsRpt Is Nothing And wasProtRpt And Not wsRpt.ProtectContents Then
-        wsRpt.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                      UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsRpt
     End If
     Application.Calculation = xlCalculationAutomatic
     Application.EnableEvents = True
@@ -10279,7 +10285,7 @@ Private Sub btnAddSave_Click()
 
     Dim wasProt As Boolean
     wasProt = wsUsers.ProtectContents
-    If wasProt Then wsUsers.Unprotect "BuildX@2026"
+    If wasProt Then wsUsers.Unprotect modSecurity.SHEET_PASS()
 
     Dim lrU As ListRow
     Set lrU = tblU.ListRows.Add
@@ -10313,8 +10319,7 @@ Private Sub btnAddSave_Click()
     Next idx
 
     If wasProt Then
-        wsUsers.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                        UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsUsers
     End If
 
     modSecurity.LogAudit "UserAdmin", "USER_ADDED", "Added user '" & uid & "' with role " & rl
@@ -10326,8 +10331,7 @@ Private Sub btnAddSave_Click()
 ErrHandler:
     On Error Resume Next
     If Not wsUsers Is Nothing And wasProt And Not wsUsers.ProtectContents Then
-        wsUsers.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                        UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsUsers
     End If
     Me.lblAddErr.Caption = "Error: " & Err.Description
 End Sub
@@ -11280,7 +11284,7 @@ Public Sub GenerateCustomerLedger(Optional ByVal targetCID As Variant)
 
     Dim wasProt As Boolean
     wasProt = wsLed.ProtectContents
-    If wasProt Then wsLed.Unprotect "BuildX@2026"
+    If wasProt Then wsLed.Unprotect modSecurity.SHEET_PASS()
 
     If Not IsMissing(targetCID) Then
         If Trim(CStr(targetCID & "")) <> "" Then
@@ -11684,8 +11688,7 @@ Public Sub GenerateCustomerLedger(Optional ByVal targetCID As Variant)
     Application.Calculation = prevCalc
     Application.Calculate
     If wasProt Then
-        wsLed.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                      UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsLed
     End If
     Application.EnableEvents = prevEvents
     Application.ScreenUpdating = prevScreen
@@ -11694,8 +11697,7 @@ Public Sub GenerateCustomerLedger(Optional ByVal targetCID As Variant)
 ErrHandler:
     On Error Resume Next
     If Not wsLed Is Nothing And wasProt And Not wsLed.ProtectContents Then
-        wsLed.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                      UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsLed
     End If
     Application.Calculation = xlCalculationAutomatic
     Application.EnableEvents = True
@@ -11802,7 +11804,7 @@ Public Sub RefreshDueReport(Optional ByVal mode As String = "")
 
     Dim wasProt As Boolean
     wasProt = wsDue.ProtectContents
-    If wasProt Then wsDue.Unprotect "BuildX@2026"
+    If wasProt Then wsDue.Unprotect modSecurity.SHEET_PASS()
 
     ' Read Running Year (B10) & Running Month (D10)
     Dim runYr As Long, runMo As Long
@@ -12125,8 +12127,7 @@ Public Sub RefreshDueReport(Optional ByVal mode As String = "")
     Application.Calculation = prevCalc
     Application.Calculate
     If wasProt Then
-        wsDue.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                      UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsDue
     End If
     Application.EnableEvents = prevEvents
     Application.ScreenUpdating = prevScreen
@@ -12135,8 +12136,7 @@ Public Sub RefreshDueReport(Optional ByVal mode As String = "")
 ErrHandler:
     On Error Resume Next
     If Not wsDue Is Nothing And wasProt And Not wsDue.ProtectContents Then
-        wsDue.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                      UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
+        modSecurity.ProtectSheetUIOnly wsDue
     End If
     Application.Calculation = xlCalculationAutomatic
     Application.EnableEvents = True
@@ -12876,7337 +12876,4 @@ Private Sub btnSavePay_Click()
     End If
     Dim payAmt As Double, itDed As Double
     payAmt = CDbl(amtStr)
-    itDed = CDbl(itStr)
-    If payAmt < 0 Or itDed < 0 Or (payAmt <= 0 And itDed <= 0) Then
-        MsgBox "Please enter Amount Received (> 0) or IT Deduction (> 0).", vbExclamation, "Validation"
-        Me.txtAmount.SetFocus
-        Exit Sub
-    End If
-
-    Dim chqNo As String, bnkName As String, remTxt As String
-    chqNo = Trim(Me.txtChequeNo.Text)
-    bnkName = Trim(Me.txtBankName.Text)
-    remTxt = Trim(Me.txtDesc.Text)
-
-    If StrComp(payMode, "Cheque", vbTextCompare) = 0 And chqNo = "" Then
-        MsgBox "Please enter Cheque No. for Cheque payment.", vbExclamation, "Validation"
-        Me.txtChequeNo.SetFocus
-        Exit Sub
-    End If
-
-    Dim wsPay As Worksheet
-    Set wsPay = ThisWorkbook.Worksheets("11_Payment_Register")
-    Dim tbl As ListObject
-    Set tbl = wsPay.ListObjects("tblPayments")
-
-    If chqNo <> "" And Not tbl.DataBodyRange Is Nothing Then
-        Dim rDup As Long
-        For rDup = 1 To tbl.DataBodyRange.Rows.Count
-            Dim existChq As String
-            existChq = Trim(CStr(tbl.DataBodyRange.Cells(rDup, 6).Value & ""))
-            If existChq <> "" And StrComp(existChq, chqNo, vbTextCompare) = 0 Then
-                Dim dupRec As String
-                dupRec = Trim(CStr(tbl.DataBodyRange.Cells(rDup, 1).Value & ""))
-                MsgBox "Duplicate Cheque / Ref No. '" & chqNo & "' already exists on Receipt " & dupRec & "." & vbCrLf & _
-                       "Payment blocked to prevent double entry.", vbExclamation, "Duplicate Cheque / Ref No."
-                Me.txtChequeNo.SetFocus
-                Exit Sub
-            End If
-        Next rDup
-    End If
-
-    Dim curDue As Double
-    curDue = modAccounting.GetCustomerCurrentDue(custIdStr)
-    If (payAmt + itDed) > (curDue + 0.01) Then
-        If MsgBox("Total collection (" & Format(payAmt + itDed, "#,##0.00") & ") exceeds " & cNameCheck & _
-                  "'s current due (" & Format(curDue, "#,##0.00") & ") by " & Format((payAmt + itDed) - curDue, "#,##0.00") & "." & vbCrLf & _
-                  "Record as advance / overpayment anyway?", vbYesNo + vbExclamation + vbDefaultButton2, "Confirm Over-Collection") <> vbYes Then
-            Exit Sub
-        End If
-    End If
-
-    Dim wasProt As Boolean
-    wasProt = wsPay.ProtectContents
-    If wasProt Then wsPay.Unprotect "BuildX@2026"
-
-    Dim recNo As String
-    recNo = modAccounting.GetNextReceiptNo(payDt)
-
-    Dim lr As ListRow
-    If Not tbl.DataBodyRange Is Nothing Then
-        If tbl.ListRows.Count = 1 And Trim(CStr(tbl.DataBodyRange.Cells(1, 1).Value & "")) = "" Then
-            Set lr = tbl.ListRows(1)
-        Else
-            Set lr = tbl.ListRows.Add
-        End If
-    Else
-        Set lr = tbl.ListRows.Add
-    End If
-    Dim rowNum As Long
-    rowNum = lr.Range.Row
-
-    lr.Range.Cells(1, 1).Value = recNo
-    lr.Range.Cells(1, 2).NumberFormat = "dd-mmm-yyyy"
-    lr.Range.Cells(1, 2).Value = payDt
-    lr.Range.Cells(1, 3).NumberFormat = "0"
-    lr.Range.Cells(1, 3).Value = CLng(Val(custIdStr))
-    lr.Range.Cells(1, 4).Formula = "=IF(C" & rowNum & "="""","""",IFERROR(INDEX('08_Customer_Master'!$C$11:$C$502,MATCH(C" & rowNum & ",'08_Customer_Master'!$A$11:$A$502,0)),""Unknown""))"
-    lr.Range.Cells(1, 5).Value = payMode
-    lr.Range.Cells(1, 6).NumberFormat = "@"
-    lr.Range.Cells(1, 6).Value = chqNo
-    lr.Range.Cells(1, 7).Value = bnkName
-    lr.Range.Cells(1, 8).Value = remTxt
-    lr.Range.Cells(1, 9).NumberFormat = "#,##0.00"
-    lr.Range.Cells(1, 9).HorizontalAlignment = xlRight
-    lr.Range.Cells(1, 9).Value = payAmt
-    lr.Range.Cells(1, 10).Value = modAccounting.GetActiveOperator()
-    lr.Range.Cells(1, 11).NumberFormat = "#,##0.00"
-    lr.Range.Cells(1, 11).HorizontalAlignment = xlRight
-    lr.Range.Cells(1, 11).Value = itDed
-    lr.Range.Locked = True
-    lr.Range.FormulaHidden = True
-
-    If wasProt Then
-        wsPay.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                      UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
-    End If
-
-    modSecurity.LogAudit "Payments", "PAYMENT_RECEIVED", recNo & " | Cust:" & custIdStr & " | Mode:" & payMode & " | Amt:" & Format(payAmt, "#,##0.00") & " | IT:" & Format(itDed, "#,##0.00")
-    modBackupVersion.SafeAutoSaveWorkbook
-
-    If ActiveSheet.Name = "12_Customer_Ledger" Then
-        modAccounting.GenerateCustomerLedger CLng(Val(custIdStr))
-    ElseIf ActiveSheet.Name = "13_Due_Report" Then
-        modAccounting.RefreshDueReport
-    End If
-
-    Application.Calculate
-    UpdateCustomerDuePreview
-    Me.lblPayStatus.ForeColor = RGB(5, 150, 105)
-    Me.lblPayStatus.Caption = "Saved: " & recNo & " (Rec: " & Format(payAmt, "#,##0.00") & ", IT: " & Format(itDed, "#,##0.00") & ")"
-    Me.txtAmount.Text = ""
-    Me.txtITDed.Text = "0"
-    Me.txtChequeNo.Text = ""
-    Me.txtBankName.Text = ""
-    Me.txtDesc.Text = ""
-
-    MsgBox "Payment Receipt Saved!" & vbCrLf & _
-           "Receipt No: " & recNo & vbCrLf & _
-           "Amount Received: " & Format(payAmt, "#,##0.00") & vbCrLf & _
-           "IT Deduction: " & Format(itDed, "#,##0.00"), vbInformation, "Payment Saved"
-    Exit Sub
-
-ErrHandler:
-    On Error Resume Next
-    If Not wsPay Is Nothing And wasProt And Not wsPay.ProtectContents Then
-        wsPay.Protect Password:="BuildX@2026", DrawingObjects:=True, Contents:=True, Scenarios:=True, _
-                      UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
-    End If
-    MsgBox "Error saving payment (" & Err.Number & "): " & Err.Description, vbCritical, "Save Payment Error"
-End Sub
-
-Private Sub btnClosePay_Click()
-    Unload Me
-End Sub
-'''
-
-FRM_UPDATE_CENTER_VBA = r'''Option Explicit
-
-Private Sub UserForm_Initialize()
-    On Error Resume Next
-    Me.lblUpdVersions.Caption = "Current: " & modBackupVersion.APP_VERSION & "   ->   New Release: " & modBackupVersion.gUpdLatestVer & _
-                                IIf(modBackupVersion.gUpdReleaseDate <> "", "  (" & modBackupVersion.gUpdReleaseDate & ")", "")
-    Me.lblUpdSource.Caption = "Manifest: " & modBackupVersion.gUpdManifestSource
-    If Trim(modBackupVersion.gUpdChangelog) <> "" Then
-        Me.txtChangelog.Text = modBackupVersion.gUpdChangelog
-    Else
-        Me.txtChangelog.Text = "- General stability, performance and security enhancements."
-    End If
-    Me.lblSupportNote.Caption = "Offline / Manual Help? BuildX Support WhatsApp: " & modBackupVersion.SUPPORT_WHATSAPP
-    Me.lblUpdStatus.Caption = "Click 'Backup & Download Update' to save release to Updates\ (open workbook is never overwritten)."
-    Me.lblUpdStatus.ForeColor = RGB(71, 85, 105)
-    Me.btnDownloadUpdate.Enabled = (Trim(modBackupVersion.gUpdDownloadUrl) <> "")
-    Me.btnLaunchRunner.Enabled = False
-End Sub
-
-Private Sub btnDownloadUpdate_Click()
-    On Error GoTo ErrHandler
-    Me.lblUpdStatus.Caption = "Creating safety backup in Backups\ and downloading update to Updates\..."
-    Me.lblUpdStatus.ForeColor = RGB(180, 83, 9)
-    Me.Repaint
-
-    Dim savedPath As String
-    savedPath = modBackupVersion.DownloadUpdateToFolder(modBackupVersion.gUpdDownloadUrl, modBackupVersion.gUpdLatestVer, False)
-    If savedPath = "" Then
-        Me.lblUpdStatus.Caption = "Download incomplete. " & modBackupVersion.gUpdLastError & " (WhatsApp: " & modBackupVersion.SUPPORT_WHATSAPP & ")"
-        Me.lblUpdStatus.ForeColor = RGB(185, 28, 28)
-        Exit Sub
-    End If
-
-    Me.lblUpdStatus.ForeColor = RGB(5, 150, 105)
-    Me.lblUpdStatus.Caption = "Saved to: " & savedPath & IIf(modBackupVersion.gUpdRunnerPath <> "", vbCrLf & "Ready: Updates\Update_Runner.vbs (pre-update backup safe in Backups\).", "")
-    Me.btnDownloadUpdate.Enabled = False
-    Me.btnLaunchRunner.Enabled = (Trim(modBackupVersion.gUpdRunnerPath) <> "")
-    MsgBox "Release package downloaded safely!" & vbCrLf & vbCrLf & _
-           "Saved Package: " & savedPath & vbCrLf & _
-           "Pre-Update Backup: Backups\BuildX_Pump_Manager_LATEST_BACKUP.xlsm" & vbCrLf & vbCrLf & _
-           "Next: Click 'Launch Update_Runner.vbs' (or open the new workbook from Updates\ and run Settings -> Import Old Data / ImportDataFromPreviousVersion).", _
-           vbInformation, "BuildX Release Downloader"
-    Exit Sub
-ErrHandler:
-    Me.lblUpdStatus.Caption = "Error: " & Err.Description & " (WhatsApp: " & modBackupVersion.SUPPORT_WHATSAPP & ")"
-    Me.lblUpdStatus.ForeColor = RGB(185, 28, 28)
-End Sub
-
-Private Sub btnLaunchRunner_Click()
-    On Error Resume Next
-    If MsgBox("Launch Update_Runner.vbs to open the new version and guide safe data migration (ImportDataFromPreviousVersion)?", vbYesNo + vbQuestion, "Launch Update Runner") = vbYes Then
-        modBackupVersion.LaunchUpdateRunnerScript False
-        Unload Me
-    End If
-End Sub
-
-Private Sub btnCloseUpd_Click()
-    Unload Me
-End Sub
-'''
-
-
-# ---------------------------------------------------------------------------
-# Shape & VBA Injection Helpers
-# ---------------------------------------------------------------------------
-def remove_shapes_by_prefix(ws, prefixes: tuple[str, ...]) -> None:
-    """Idempotently remove existing shapes matching any given name prefix."""
-    for idx in range(ws.Shapes.Count, 0, -1):
-        shp = ws.Shapes.Item(idx)
-        if any(shp.Name.startswith(p) for p in prefixes):
-            shp.Delete()
-
-
-def create_styled_button(
-    ws,
-    shape_name: str,
-    caption: str,
-    macro_name: str,
-    left: float,
-    top: float,
-    width: float,
-    height: float,
-    fill_hex: str,
-    text_hex: str,
-    border_hex: str | None = None,
-    border_pt: float = 1.0,
-    font_size: float = 10.0,
-    bold: bool = True,
-    align: int = 2,
-    margin_left: float = 6.0,
-    margin_right: float = 6.0,
-    corner_radius: float = 0.20,
-    placement: int = 2,
-    print_object: bool = False,
-) -> None:
-    """Create a crisp modern rounded-rectangle macro button using exact BGR colors."""
-    remove_shapes_by_prefix(ws, (shape_name,))
-    shp = ws.Shapes.AddShape(5, left, top, width, height)  # msoShapeRoundedRectangle=5
-    shp.Name = shape_name
-    if macro_name:
-        shp.OnAction = macro_name
-    shp.Placement = placement
-    try:
-        shp.DrawingObject.PrintObject = print_object
-    except Exception:
-        pass
-
-    if shp.Adjustments.Count >= 1:
-        shp.Adjustments.SetItem(1, corner_radius) if hasattr(shp.Adjustments, "SetItem") else shp.Adjustments.__setitem__(1, corner_radius)
-
-    shp.Fill.Visible = -1
-    shp.Fill.Solid()
-    shp.Fill.ForeColor.RGB = bgr(fill_hex)
-
-    if border_hex:
-        shp.Line.Visible = -1
-        shp.Line.ForeColor.RGB = bgr(border_hex)
-        shp.Line.Weight = border_pt
-    else:
-        shp.Line.Visible = 0
-
-    # Soft Neumorphic 3D Tactile Bevel & Drop Shadow
-    try:
-        shp.ThreeD.BevelTopType = 1  # msoBevelCircle
-        shp.ThreeD.BevelTopInset = 3.0
-        shp.ThreeD.BevelTopDepth = 2.5
-    except Exception:
-        pass
-    try:
-        shp.Shadow.Visible = -1
-        shp.Shadow.Type = 21
-        shp.Shadow.OffsetX = 1.5
-        shp.Shadow.OffsetY = 2.5
-        shp.Shadow.Blur = 5.0
-        shp.Shadow.Transparency = 0.78
-    except Exception:
-        pass
-
-    tf = shp.TextFrame2
-    tf.VerticalAnchor = 3  # msoAnchorMiddle
-    tf.WordWrap = 0
-    tf.MarginLeft = margin_left
-    tf.MarginRight = margin_right
-    tf.MarginTop = 1
-    tf.MarginBottom = 1
-
-    tr = tf.TextRange
-    tr.Text = caption
-    tr.ParagraphFormat.Alignment = align
-    tr.Font.Name = "Calibri"
-    tr.Font.Size = font_size
-    tr.Font.Bold = -1 if bold else 0
-    tr.Font.Fill.ForeColor.RGB = bgr(text_hex)
-
-
-def add_button_over_range(
-    ws,
-    cell_range_str: str,
-    shape_name: str,
-    caption: str,
-    macro_name: str,
-    fill_hex: str,
-    text_hex: str = PURE_WHITE,
-    border_hex: str | None = None,
-    border_pt: float = 1.25,
-    font_size: float = 10.0,
-    print_object: bool = False,
-) -> None:
-    """Clear placeholder cell styling and draw a rounded-rectangle button over cell_range_str."""
-    rng = ws.Range(cell_range_str)
-    rng.ClearContents()
-    rng.Interior.Pattern = -4142
-    rng.Borders.LineStyle = -4142
-
-    pad_x, pad_y = 1.5, 1.0
-    create_styled_button(
-        ws=ws,
-        shape_name=shape_name,
-        caption=caption,
-        macro_name=macro_name,
-        left=float(rng.Left) + pad_x,
-        top=float(rng.Top) + pad_y,
-        width=max(10.0, float(rng.Width) - 2 * pad_x),
-        height=max(10.0, float(rng.Height) - 2 * pad_y),
-        fill_hex=fill_hex,
-        text_hex=text_hex,
-        border_hex=border_hex,
-        border_pt=border_pt,
-        font_size=font_size,
-        bold=True,
-        align=2,
-        corner_radius=0.22,
-        placement=2,
-        print_object=print_object,
-    )
-
-
-def add_sidebar_label(ws, shape_name: str, text: str, left: float, top: float, width: float) -> None:
-    """Add a crisp transparent section label in the navigation sidebar."""
-    remove_shapes_by_prefix(ws, (shape_name,))
-    shp = ws.Shapes.AddShape(1, left, top, width, 14.0)
-    shp.Name = shape_name
-    shp.Placement = 2
-    shp.Fill.Visible = 0
-    shp.Line.Visible = 0
-    tf = shp.TextFrame2
-    tf.VerticalAnchor = 4
-    tf.WordWrap = 0
-    tf.MarginLeft = 4
-    tf.MarginRight = 2
-    tf.MarginTop = 0
-    tf.MarginBottom = 1
-    tr = tf.TextRange
-    tr.Text = text
-    tr.ParagraphFormat.Alignment = 1
-    tr.Font.Name = "Calibri"
-    tr.Font.Size = 8.0
-    tr.Font.Bold = -1
-    tr.Font.Fill.ForeColor.RGB = bgr(MUTED_SLATE)
-
-
-def inject_or_replace_module(vb_proj, module_name: str, code: str) -> None:
-    """Create or replace a standard VBA module in VBProject."""
-    comp = None
-    for c in vb_proj.VBComponents:
-        if c.Name == module_name:
-            comp = c
-            break
-    if comp is None:
-        comp = vb_proj.VBComponents.Add(1)
-        comp.Name = module_name
-    else:
-        cm = comp.CodeModule
-        if cm.CountOfLines > 0:
-            cm.DeleteLines(1, cm.CountOfLines)
-    comp.CodeModule.AddFromString(code)
-
-
-def inject_code_into_component(vb_proj, component_name: str, code: str) -> None:
-    """Replace VBA code in an existing worksheet or ThisWorkbook component."""
-    comp = vb_proj.VBComponents(component_name)
-    cm = comp.CodeModule
-    if cm.CountOfLines > 0:
-        cm.DeleteLines(1, cm.CountOfLines)
-    cm.AddFromString(code)
-
-
-def build_item_entry_form(vb_proj) -> None:
-    """Programmatically create frmItemEntry MSForms UserForm and inject its VBA code."""
-    for idx in range(vb_proj.VBComponents.Count, 0, -1):
-        comp = vb_proj.VBComponents.Item(idx)
-        if comp.Name == "frmItemEntry":
-            vb_proj.VBComponents.Remove(comp)
-            break
-
-    uf = vb_proj.VBComponents.Add(3)  # vbext_ct_MSForm
-    uf.Name = "frmItemEntry"
-    uf.Properties("Caption").Value = "Product Item Entry — M/S Sarker Brothers"
-    uf.Properties("Width").Value = 340
-    uf.Properties("Height").Value = 275
-    uf.Properties("BackColor").Value = bgr(CANVAS_BG)
-
-    des = uf.Designer
-
-    def add_lbl(name: str, caption: str, left: float, top: float, width: float, height: float,
-                size: float = 9.0, bold: bool = True, color_hex: str = SLATE_700):
-        c = des.Controls.Add("Forms.Label.1", name)
-        c.Caption = caption
-        c.Left = left
-        c.Top = top
-        c.Width = width
-        c.Height = height
-        c.BackStyle = 0  # fmBackStyleTransparent
-        c.ForeColor = bgr(color_hex)
-        c.Font.Name = "Calibri"
-        c.Font.Size = size
-        c.Font.Bold = bold
-        return c
-
-    def add_txt(name: str, left: float, top: float, width: float, height: float, tab_idx: int):
-        c = des.Controls.Add("Forms.TextBox.1", name)
-        c.Left = left
-        c.Top = top
-        c.Width = width
-        c.Height = height
-        c.BackColor = bgr(PURE_WHITE)
-        c.ForeColor = bgr(DEEP_SLATE)
-        c.Font.Name = "Calibri"
-        c.Font.Size = 10
-        c.TabIndex = tab_idx
-        return c
-
-    add_lbl("lblHeader", "ADD / UPDATE BILL ITEM", 16, 12, 300, 18, size=11.0, bold=True, color_hex=DEEP_SLATE)
-    add_lbl("lblCode", "Product Code", 16, 40, 85, 14)
-    add_txt("txtCode", 16, 56, 85, 22, tab_idx=1)
-
-    add_lbl("lblProduct", "Product Name (Searchable)", 112, 40, 204, 14)
-    cbo = des.Controls.Add("Forms.ComboBox.1", "cboProduct")
-    cbo.Left = 112
-    cbo.Top = 56
-    cbo.Width = 204
-    cbo.Height = 22
-    cbo.BackColor = bgr(PURE_WHITE)
-    cbo.ForeColor = bgr(DEEP_SLATE)
-    cbo.Font.Name = "Calibri"
-    cbo.Font.Size = 10
-    cbo.MatchEntry = 1  # fmMatchEntryComplete
-    cbo.Style = 0       # fmStyleDropDownCombo
-    cbo.TabIndex = 2
-
-    add_lbl("lblDesc", "Description / Slip Ref (Optional)", 16, 88, 300, 14)
-    add_txt("txtDesc", 16, 104, 300, 22, tab_idx=3)
-
-    add_lbl("lblQty", "Quantity", 16, 136, 142, 14)
-    add_txt("txtQty", 16, 152, 142, 22, tab_idx=4)
-
-    add_lbl("lblPrice", "Unit Price", 174, 136, 142, 14)
-    add_txt("txtPrice", 174, 152, 142, 22, tab_idx=5)
-
-    add_lbl("lblStatus", "", 16, 182, 300, 16, size=8.5, bold=False, color_hex=EMERALD_TEXT)
-
-    btn_add = des.Controls.Add("Forms.CommandButton.1", "btnAdd")
-    btn_add.Caption = "+ Add / Update Item"
-    btn_add.Left = 16
-    btn_add.Top = 206
-    btn_add.Width = 184
-    btn_add.Height = 28
-    btn_add.BackColor = bgr(BUILDX_ORANGE)
-    btn_add.ForeColor = bgr(PURE_WHITE)
-    btn_add.Font.Name = "Calibri"
-    btn_add.Font.Size = 10
-    btn_add.Font.Bold = True
-    btn_add.Default = True
-    btn_add.TabIndex = 6
-
-    btn_close = des.Controls.Add("Forms.CommandButton.1", "btnClose")
-    btn_close.Caption = "Close Entry"
-    btn_close.Left = 210
-    btn_close.Top = 206
-    btn_close.Width = 106
-    btn_close.Height = 28
-    btn_close.BackColor = bgr(PURE_WHITE)
-    btn_close.ForeColor = bgr(SLATE_700)
-    btn_close.Font.Name = "Calibri"
-    btn_close.Font.Size = 9.5
-    btn_close.Font.Bold = True
-    btn_close.Cancel = True
-    btn_close.TabIndex = 7
-
-    cm = uf.CodeModule
-    if cm.CountOfLines > 0:
-        cm.DeleteLines(1, cm.CountOfLines)
-    cm.AddFromString(FRM_ITEM_ENTRY_VBA)
-
-
-def build_payment_entry_form(vb_proj) -> None:
-    """Programmatically create frmPaymentEntry MSForms UserForm for Cash/Cheque/Bank receipts."""
-    for idx in range(vb_proj.VBComponents.Count, 0, -1):
-        comp = vb_proj.VBComponents.Item(idx)
-        if comp.Name == "frmPaymentEntry":
-            vb_proj.VBComponents.Remove(comp)
-            break
-
-    uf = vb_proj.VBComponents.Add(3)  # vbext_ct_MSForm
-    uf.Name = "frmPaymentEntry"
-    uf.Properties("Caption").Value = "Receive Customer Payment — Cash / Cheque"
-    uf.Properties("Width").Value = 360
-    uf.Properties("Height").Value = 358
-    uf.Properties("BackColor").Value = bgr(CANVAS_BG)
-
-    des = uf.Designer
-
-    def add_lbl(name: str, caption: str, left: float, top: float, width: float, height: float,
-                size: float = 9.0, bold: bool = True, color_hex: str = SLATE_700):
-        c = des.Controls.Add("Forms.Label.1", name)
-        c.Caption = caption
-        c.Left = left
-        c.Top = top
-        c.Width = width
-        c.Height = height
-        c.BackStyle = 0
-        c.ForeColor = bgr(color_hex)
-        c.Font.Name = "Calibri"
-        c.Font.Size = size
-        c.Font.Bold = bold
-        return c
-
-    def add_txt(name: str, left: float, top: float, width: float, height: float, tab_idx: int):
-        c = des.Controls.Add("Forms.TextBox.1", name)
-        c.Left = left
-        c.Top = top
-        c.Width = width
-        c.Height = height
-        c.BackColor = bgr(INPUT_YELLOW)
-        c.ForeColor = bgr(DEEP_SLATE)
-        c.Font.Name = "Calibri"
-        c.Font.Size = 10
-        c.TabIndex = tab_idx
-        return c
-
-    add_lbl("lblPayHeader", "RECEIVE CUSTOMER PAYMENT", 16, 10, 320, 18, size=11.0, bold=True, color_hex=DEEP_SLATE)
-
-    add_lbl("lblPayDate", "Payment Date", 16, 36, 112, 14)
-    add_txt("txtPayDate", 16, 52, 78, 22, tab_idx=1)
-
-    btn_pd = des.Controls.Add("Forms.CommandButton.1", "btnPayDatePick")
-    btn_pd.Caption = "Pick"
-    btn_pd.Left = 96
-    btn_pd.Top = 52
-    btn_pd.Width = 32
-    btn_pd.Height = 22
-    btn_pd.BackColor = bgr(BUILDX_ORANGE_SOFT)
-    btn_pd.ForeColor = bgr(BUILDX_ORANGE)
-    btn_pd.Font.Name = "Calibri"
-    btn_pd.Font.Size = 8.5
-    btn_pd.Font.Bold = True
-    btn_pd.TabStop = False
-
-    add_lbl("lblPayMode", "Payment Mode", 138, 36, 198, 14)
-    cbo_m = des.Controls.Add("Forms.ComboBox.1", "cboMode")
-    cbo_m.Left = 138
-    cbo_m.Top = 52
-    cbo_m.Width = 198
-    cbo_m.Height = 22
-    cbo_m.BackColor = bgr(INPUT_YELLOW)
-    cbo_m.ForeColor = bgr(DEEP_SLATE)
-    cbo_m.Font.Name = "Calibri"
-    cbo_m.Font.Size = 10
-    cbo_m.Style = 2  # fmStyleDropDownList
-    cbo_m.TabIndex = 2
-
-    add_lbl("lblPayCust", "Customer (ID - Name)", 16, 82, 320, 14)
-    cbo_c = des.Controls.Add("Forms.ComboBox.1", "cboCustomer")
-    cbo_c.Left = 16
-    cbo_c.Top = 98
-    cbo_c.Width = 320
-    cbo_c.Height = 22
-    cbo_c.BackColor = bgr(INPUT_YELLOW)
-    cbo_c.ForeColor = bgr(DEEP_SLATE)
-    cbo_c.Font.Name = "Calibri"
-    cbo_c.Font.Size = 10
-    cbo_c.MatchEntry = 1
-    cbo_c.Style = 0
-    cbo_c.TabIndex = 3
-
-    add_lbl("lblCustDue", "Current Customer Due: (select customer)", 16, 124, 320, 16, size=8.5, bold=True, color_hex=SLATE_700)
-
-    add_lbl("lblChequeNo", "Cheque / Ref No.", 16, 148, 152, 14)
-    add_txt("txtChequeNo", 16, 164, 152, 22, tab_idx=4)
-
-    add_lbl("lblBankName", "Bank Name", 180, 148, 156, 14)
-    add_txt("txtBankName", 180, 164, 156, 22, tab_idx=5)
-
-    add_lbl("lblAmount", "Amount Received", 16, 194, 105, 14)
-    add_txt("txtAmount", 16, 210, 105, 22, tab_idx=6)
-
-    add_lbl("lblITDed", "IT Deduction", 128, 194, 88, 14)
-    add_txt("txtITDed", 128, 210, 88, 22, tab_idx=7)
-
-    add_lbl("lblDesc", "Description / Remarks", 224, 194, 112, 14)
-    add_txt("txtDesc", 224, 210, 112, 22, tab_idx=8)
-
-    add_lbl("lblPayStatus", "", 16, 242, 320, 16, size=8.5, bold=False, color_hex=EMERALD_TEXT)
-
-    btn_save = des.Controls.Add("Forms.CommandButton.1", "btnSavePay")
-    btn_save.Caption = "Save Receipt"
-    btn_save.Left = 16
-    btn_save.Top = 268
-    btn_save.Width = 196
-    btn_save.Height = 28
-    btn_save.BackColor = bgr(BUILDX_ORANGE)
-    btn_save.ForeColor = bgr(PURE_WHITE)
-    btn_save.Font.Name = "Calibri"
-    btn_save.Font.Size = 10
-    btn_save.Font.Bold = True
-    btn_save.Default = True
-    btn_save.TabIndex = 9
-
-    btn_close = des.Controls.Add("Forms.CommandButton.1", "btnClosePay")
-    btn_close.Caption = "Close"
-    btn_close.Left = 222
-    btn_close.Top = 268
-    btn_close.Width = 114
-    btn_close.Height = 28
-    btn_close.BackColor = bgr(PURE_WHITE)
-    btn_close.ForeColor = bgr(SLATE_700)
-    btn_close.Font.Name = "Calibri"
-    btn_close.Font.Size = 9.5
-    btn_close.Font.Bold = True
-    btn_close.Cancel = True
-    btn_close.TabIndex = 10
-
-    cm = uf.CodeModule
-    if cm.CountOfLines > 0:
-        cm.DeleteLines(1, cm.CountOfLines)
-    cm.AddFromString(FRM_PAYMENT_ENTRY_VBA)
-
-
-def build_login_form(vb_proj, base_dir: Optional[Path] = None, excel=None) -> Optional[Path]:
-    """Programmatically create frmLogin MSForms UserForm with prominent BuildX Pump Manager logo, taglines, and Remember User ID."""
-    for idx in range(vb_proj.VBComponents.Count, 0, -1):
-        comp = vb_proj.VBComponents.Item(idx)
-        if comp.Name == "frmLogin":
-            vb_proj.VBComponents.Remove(comp)
-            break
-
-    uf = vb_proj.VBComponents.Add(3)
-    uf.Name = "frmLogin"
-    uf.Properties("Caption").Value = f"{SOFTWARE_NAME} — Secure Login"
-    uf.Properties("Width").Value = 412
-    uf.Properties("Height").Value = 442
-    uf.Properties("BackColor").Value = bgr(CANVAS_BG)
-
-    des = uf.Designer
-
-    hdr_bg = des.Controls.Add("Forms.Label.1", "lblBannerBg")
-    hdr_bg.Caption = ""
-    hdr_bg.Left = 0
-    hdr_bg.Top = 0
-    hdr_bg.Width = 412
-    hdr_bg.Height = 194
-    hdr_bg.BackStyle = 1
-    hdr_bg.BackColor = bgr(PURE_WHITE)
-
-    logo_ctl = des.Controls.Add("Forms.Image.1", "imgBrandLogo")
-    logo_ctl.Left = 68
-    logo_ctl.Top = 6
-    logo_ctl.Width = 260
-    logo_ctl.Height = 130
-    logo_ctl.PictureSizeMode = 3  # fmPictureSizeModeZoom (preserve aspect ratio)
-    logo_ctl.PictureAlignment = 2  # fmPictureAlignmentCenter
-    logo_ctl.BackStyle = 0
-    logo_ctl.BorderStyle = 0
-
-    resolved_root = base_dir if base_dir is not None else Path(__file__).resolve().parent
-    logo_path = find_buildx_logo_image(resolved_root)
-    if logo_path is not None and logo_path.exists():
-        raw_bytes = logo_path.read_bytes()
-        with Image.open(BytesIO(raw_bytes)) as raw_im:
-            if raw_im.mode in ("RGBA", "LA") or (raw_im.mode == "P" and "transparency" in raw_im.info):
-                rgba_im = raw_im.convert("RGBA")
-                white_bg = Image.new("RGB", rgba_im.size, (255, 255, 255))
-                white_bg.paste(rgba_im, mask=rgba_im.split()[3])
-                clean_im = white_bg
-            else:
-                clean_im = raw_im.convert("RGB")
-            clean_im.thumbnail((780, 390), Image.Resampling.LANCZOS)
-            with tempfile.NamedTemporaryFile(delete=False, suffix=".bmp") as tf:
-                clean_im.save(tf.name, format="BMP")
-                bmp_path = tf.name
-
-        loader_mod = None
-        try:
-            excel_app = excel if excel is not None else getattr(vb_proj, "Application", None)
-            loader_mod = vb_proj.VBComponents.Add(1)
-            loader_mod.Name = "zzTmpLoginLogoLoader"
-            loader_mod.CodeModule.AddFromString(
-                "Public Sub LoadLoginLogoTmp()\n"
-                "    Dim c As Object\n"
-                '    Set c = ThisWorkbook.VBProject.VBComponents("frmLogin").Designer.Controls("imgBrandLogo")\n'
-                f'    Set c.Picture = stdole.LoadPicture("{bmp_path}")\n'
-                "End Sub\n"
-            )
-            if excel_app is not None:
-                excel_app.Run("zzTmpLoginLogoLoader.LoadLoginLogoTmp")
-            print(f"  [LoginLogo] Embedded Buildx Logo from: {logo_path} ({len(raw_bytes)} bytes)", flush=True)
-        finally:
-            if loader_mod is not None:
-                try:
-                    vb_proj.VBComponents.Remove(loader_mod)
-                except Exception:
-                    pass
-            try:
-                os.remove(bmp_path)
-            except Exception:
-                pass
-
-    accent = des.Controls.Add("Forms.Label.1", "lblBannerAccent")
-    accent.Caption = ""
-    accent.Left = 0
-    accent.Top = 194
-    accent.Width = 412
-    accent.Height = 3
-    accent.BackStyle = 1
-    accent.BackColor = bgr(BUILDX_ORANGE)
-
-    def add_lbl(name: str, caption: str, left: float, top: float, width: float, height: float,
-                size: float = 9.0, bold: bool = True, color_hex: str = SLATE_700, align: int = 1):
-        c = des.Controls.Add("Forms.Label.1", name)
-        c.Caption = caption
-        c.Left = left
-        c.Top = top
-        c.Width = width
-        c.Height = height
-        c.BackStyle = 0
-        c.ForeColor = bgr(color_hex)
-        c.Font.Name = "Calibri"
-        c.Font.Size = size
-        c.Font.Bold = bold
-        c.TextAlign = align
-        return c
-
-    add_lbl("lblTitle", SOFTWARE_NAME, 14, 138, 368, 16, size=10.5, bold=True, color_hex=DEEP_SLATE, align=2)
-    add_lbl("lblWelcome", SOFTWARE_TAGLINE, 14, 155, 368, 14, size=8.5, bold=True, color_hex=BUILDX_ORANGE, align=2)
-    add_lbl("lblSub", f"{SOFTWARE_SUBTITLE}  •  M/S. Sarker Brothers  •  {APP_VERSION}", 14, 171, 368, 14, size=7.8, bold=False, color_hex=MUTED_SLATE, align=2)
-
-    add_lbl("lblUser", "User ID", 28, 208, 340, 14)
-    tu = des.Controls.Add("Forms.TextBox.1", "txtUser")
-    tu.Left = 28
-    tu.Top = 224
-    tu.Width = 340
-    tu.Height = 23
-    tu.BackColor = bgr(INPUT_YELLOW)
-    tu.ForeColor = bgr(DEEP_SLATE)
-    tu.Font.Name = "Calibri"
-    tu.Font.Size = 10
-    tu.TabIndex = 1
-
-    add_lbl("lblPass", "Password", 28, 255, 340, 14)
-    tp = des.Controls.Add("Forms.TextBox.1", "txtPass")
-    tp.Left = 28
-    tp.Top = 271
-    tp.Width = 340
-    tp.Height = 23
-    tp.BackColor = bgr(INPUT_YELLOW)
-    tp.ForeColor = bgr(DEEP_SLATE)
-    tp.Font.Name = "Calibri"
-    tp.Font.Size = 10
-    tp.PasswordChar = "*"
-    tp.TabIndex = 2
-
-    chk = des.Controls.Add("Forms.CheckBox.1", "chkRememberUser")
-    chk.Caption = "Remember User ID"
-    chk.Left = 28
-    chk.Top = 301
-    chk.Width = 180
-    chk.Height = 18
-    chk.BackStyle = 0
-    chk.ForeColor = bgr(SLATE_700)
-    chk.Font.Name = "Calibri"
-    chk.Font.Size = 9
-    chk.TabIndex = 3
-
-    add_lbl("lblErr", "", 28, 323, 340, 16, size=8.5, bold=True, color_hex=CRIMSON_TEXT)
-
-    b_in = des.Controls.Add("Forms.CommandButton.1", "btnLogin")
-    b_in.Caption = "Login"
-    b_in.Left = 28
-    b_in.Top = 345
-    b_in.Width = 226
-    b_in.Height = 28
-    b_in.BackColor = bgr(BUILDX_ORANGE)
-    b_in.ForeColor = bgr(PURE_WHITE)
-    b_in.Font.Name = "Calibri"
-    b_in.Font.Size = 10
-    b_in.Font.Bold = True
-    b_in.Default = True
-    b_in.TabIndex = 4
-
-    b_ex = des.Controls.Add("Forms.CommandButton.1", "btnExit")
-    b_ex.Caption = "Exit"
-    b_ex.Left = 264
-    b_ex.Top = 345
-    b_ex.Width = 104
-    b_ex.Height = 28
-    b_ex.BackColor = bgr(PURE_WHITE)
-    b_ex.ForeColor = bgr(SLATE_700)
-    b_ex.Font.Name = "Calibri"
-    b_ex.Font.Size = 9.5
-    b_ex.Font.Bold = True
-    b_ex.Cancel = True
-    b_ex.TabIndex = 5
-
-    sf = add_lbl("lblSupportFooter", "BuildX Engineering Ltd.  •  WhatsApp: 01711-370852", 14, 384, 368, 14, size=7.8, bold=False, color_hex=MUTED_SLATE, align=2)
-    sf.Font.Italic = True
-
-    cm = uf.CodeModule
-    if cm.CountOfLines > 0:
-        cm.DeleteLines(1, cm.CountOfLines)
-    cm.AddFromString(FRM_LOGIN_VBA)
-    return logo_path
-
-
-def build_change_password_form(vb_proj) -> None:
-    """Programmatically create frmChangePassword MSForms UserForm."""
-    for idx in range(vb_proj.VBComponents.Count, 0, -1):
-        comp = vb_proj.VBComponents.Item(idx)
-        if comp.Name == "frmChangePassword":
-            vb_proj.VBComponents.Remove(comp)
-            break
-
-    uf = vb_proj.VBComponents.Add(3)
-    uf.Name = "frmChangePassword"
-    uf.Properties("Caption").Value = "Change Account Password"
-    uf.Properties("Width").Value = 320
-    uf.Properties("Height").Value = 275
-    uf.Properties("BackColor").Value = bgr(CANVAS_BG)
-
-    des = uf.Designer
-
-    def add_lbl(name: str, caption: str, left: float, top: float, width: float, height: float,
-                size: float = 9.0, bold: bool = True, color_hex: str = SLATE_700):
-        c = des.Controls.Add("Forms.Label.1", name)
-        c.Caption = caption
-        c.Left = left
-        c.Top = top
-        c.Width = width
-        c.Height = height
-        c.BackStyle = 0
-        c.ForeColor = bgr(color_hex)
-        c.Font.Name = "Calibri"
-        c.Font.Size = size
-        c.Font.Bold = bold
-        return c
-
-    def add_pw(name: str, top: float, tab_idx: int):
-        c = des.Controls.Add("Forms.TextBox.1", name)
-        c.Left = 16
-        c.Top = top
-        c.Width = 280
-        c.Height = 22
-        c.BackColor = bgr(INPUT_YELLOW)
-        c.ForeColor = bgr(DEEP_SLATE)
-        c.Font.Name = "Calibri"
-        c.Font.Size = 10
-        c.PasswordChar = "*"
-        c.TabIndex = tab_idx
-        return c
-
-    add_lbl("lblChgHdr", "CHANGE MY PASSWORD", 16, 10, 280, 16, size=11.0, bold=True, color_hex=DEEP_SLATE)
-    add_lbl("lblChgUser", "Active User:", 16, 28, 280, 14, size=8.5, bold=False, color_hex=MUTED_SLATE)
-
-    add_lbl("lblOld", "Current Password", 16, 48, 280, 14)
-    add_pw("txtOldPass", 64, 1)
-
-    add_lbl("lblNew", "New Password (min 4 chars)", 16, 92, 280, 14)
-    add_pw("txtNewPass", 108, 2)
-
-    add_lbl("lblConf", "Confirm New Password", 16, 136, 280, 14)
-    add_pw("txtConfPass", 152, 3)
-
-    add_lbl("lblChgErr", "", 16, 180, 280, 16, size=8.5, bold=True, color_hex=CRIMSON_TEXT)
-
-    b_save = des.Controls.Add("Forms.CommandButton.1", "btnChgSave")
-    b_save.Caption = "Update Password"
-    b_save.Left = 16
-    b_save.Top = 204
-    b_save.Width = 176
-    b_save.Height = 26
-    b_save.BackColor = bgr(BUILDX_ORANGE)
-    b_save.ForeColor = bgr(PURE_WHITE)
-    b_save.Font.Name = "Calibri"
-    b_save.Font.Size = 9.5
-    b_save.Font.Bold = True
-    b_save.Default = True
-    b_save.TabIndex = 4
-
-    b_can = des.Controls.Add("Forms.CommandButton.1", "btnChgCancel")
-    b_can.Caption = "Cancel"
-    b_can.Left = 200
-    b_can.Top = 204
-    b_can.Width = 96
-    b_can.Height = 26
-    b_can.BackColor = bgr(PURE_WHITE)
-    b_can.ForeColor = bgr(SLATE_700)
-    b_can.Font.Name = "Calibri"
-    b_can.Font.Size = 9.5
-    b_can.Font.Bold = True
-    b_can.Cancel = True
-    b_can.TabIndex = 5
-
-    cm = uf.CodeModule
-    if cm.CountOfLines > 0:
-        cm.DeleteLines(1, cm.CountOfLines)
-    cm.AddFromString(FRM_CHANGE_PASS_VBA)
-
-
-def build_add_user_form(vb_proj) -> None:
-    """Programmatically create frmAddUser MSForms UserForm for User Admin."""
-    for idx in range(vb_proj.VBComponents.Count, 0, -1):
-        comp = vb_proj.VBComponents.Item(idx)
-        if comp.Name == "frmAddUser":
-            vb_proj.VBComponents.Remove(comp)
-            break
-
-    uf = vb_proj.VBComponents.Add(3)
-    uf.Name = "frmAddUser"
-    uf.Properties("Caption").Value = "Add New System User — BuildX Security"
-    uf.Properties("Width").Value = 330
-    uf.Properties("Height").Value = 285
-    uf.Properties("BackColor").Value = bgr(CANVAS_BG)
-
-    des = uf.Designer
-
-    def add_lbl(name: str, caption: str, left: float, top: float, width: float, height: float,
-                size: float = 9.0, bold: bool = True, color_hex: str = SLATE_700):
-        c = des.Controls.Add("Forms.Label.1", name)
-        c.Caption = caption
-        c.Left = left
-        c.Top = top
-        c.Width = width
-        c.Height = height
-        c.BackStyle = 0
-        c.ForeColor = bgr(color_hex)
-        c.Font.Name = "Calibri"
-        c.Font.Size = size
-        c.Font.Bold = bold
-        return c
-
-    def add_txt(name: str, left: float, top: float, width: float, tab_idx: int, is_pw: bool = False):
-        c = des.Controls.Add("Forms.TextBox.1", name)
-        c.Left = left
-        c.Top = top
-        c.Width = width
-        c.Height = 22
-        c.BackColor = bgr(INPUT_YELLOW)
-        c.ForeColor = bgr(DEEP_SLATE)
-        c.Font.Name = "Calibri"
-        c.Font.Size = 10
-        if is_pw:
-            c.PasswordChar = "*"
-        c.TabIndex = tab_idx
-        return c
-
-    add_lbl("lblAddHdr", "ADD NEW USER & ACCESS PROFILE", 16, 10, 296, 16, size=11.0, bold=True, color_hex=DEEP_SLATE)
-
-    add_lbl("lblAddUid", "User ID (no spaces)", 16, 36, 138, 14)
-    add_txt("txtNewUserID", 16, 52, 138, 1)
-
-    add_lbl("lblAddRole", "Role", 166, 36, 140, 14)
-    cbo = des.Controls.Add("Forms.ComboBox.1", "cboRole")
-    cbo.Left = 166
-    cbo.Top = 52
-    cbo.Width = 140
-    cbo.Height = 22
-    cbo.BackColor = bgr(INPUT_YELLOW)
-    cbo.ForeColor = bgr(DEEP_SLATE)
-    cbo.Font.Name = "Calibri"
-    cbo.Font.Size = 10
-    cbo.Style = 2
-    cbo.TabIndex = 2
-
-    add_lbl("lblAddFull", "Full Name", 16, 82, 290, 14)
-    add_txt("txtFullName", 16, 98, 290, 3)
-
-    add_lbl("lblAddPw", "Initial Password (min 4 chars)", 16, 128, 290, 14)
-    add_txt("txtInitPass", 16, 144, 290, 4, is_pw=True)
-
-    add_lbl("lblAddErr", "", 16, 174, 290, 16, size=8.5, bold=True, color_hex=CRIMSON_TEXT)
-
-    b_save = des.Controls.Add("Forms.CommandButton.1", "btnAddSave")
-    b_save.Caption = "Create User"
-    b_save.Left = 16
-    b_save.Top = 202
-    b_save.Width = 184
-    b_save.Height = 28
-    b_save.BackColor = bgr(BUILDX_ORANGE)
-    b_save.ForeColor = bgr(PURE_WHITE)
-    b_save.Font.Name = "Calibri"
-    b_save.Font.Size = 10
-    b_save.Font.Bold = True
-    b_save.Default = True
-    b_save.TabIndex = 5
-
-    b_can = des.Controls.Add("Forms.CommandButton.1", "btnAddCancel")
-    b_can.Caption = "Cancel"
-    b_can.Left = 208
-    b_can.Top = 202
-    b_can.Width = 98
-    b_can.Height = 28
-    b_can.BackColor = bgr(PURE_WHITE)
-    b_can.ForeColor = bgr(SLATE_700)
-    b_can.Font.Name = "Calibri"
-    b_can.Font.Size = 9.5
-    b_can.Font.Bold = True
-    b_can.Cancel = True
-    b_can.TabIndex = 6
-
-    cm = uf.CodeModule
-    if cm.CountOfLines > 0:
-        cm.DeleteLines(1, cm.CountOfLines)
-    cm.AddFromString(FRM_ADD_USER_VBA)
-
-
-def build_monthly_gen_form(vb_proj) -> None:
-    """Programmatically create frmMonthlyBillGen MSForms UserForm for Month-End Auto Monthly Bill generation."""
-    for idx in range(vb_proj.VBComponents.Count, 0, -1):
-        comp = vb_proj.VBComponents.Item(idx)
-        if comp.Name == "frmMonthlyBillGen":
-            vb_proj.VBComponents.Remove(comp)
-            break
-
-    uf = vb_proj.VBComponents.Add(3)
-    uf.Name = "frmMonthlyBillGen"
-    uf.Properties("Caption").Value = "Month-End Auto Monthly Bill Generator"
-    uf.Properties("Width").Value = 340
-    uf.Properties("Height").Value = 235
-    uf.Properties("BackColor").Value = bgr(CANVAS_BG)
-
-    des = uf.Designer
-
-    def add_lbl(name: str, caption: str, left: float, top: float, width: float, height: float,
-                size: float = 9.0, bold: bool = True, color_hex: str = SLATE_700):
-        c = des.Controls.Add("Forms.Label.1", name)
-        c.Caption = caption
-        c.Left = left
-        c.Top = top
-        c.Width = width
-        c.Height = height
-        c.BackStyle = 0
-        c.ForeColor = bgr(color_hex)
-        c.Font.Name = "Calibri"
-        c.Font.Size = size
-        c.Font.Bold = bold
-        return c
-
-    add_lbl("lblGenHdr", "GENERATE MONTHLY BILL FROM DAILY LOG", 16, 10, 308, 16, size=10.5, bold=True, color_hex=DEEP_SLATE)
-    add_lbl("lblGenSub", "Merges daily entries by Product into 03_Credit_Memo.", 16, 28, 308, 14, size=8.5, bold=False, color_hex=MUTED_SLATE)
-
-    add_lbl("lblGenCust", "Select Customer", 16, 48, 300, 14)
-    cbo_c = des.Controls.Add("Forms.ComboBox.1", "cboCust")
-    cbo_c.Left = 16
-    cbo_c.Top = 64
-    cbo_c.Width = 300
-    cbo_c.Height = 22
-    cbo_c.BackColor = bgr(INPUT_YELLOW)
-    cbo_c.ForeColor = bgr(DEEP_SLATE)
-    cbo_c.Font.Name = "Calibri"
-    cbo_c.Font.Size = 10
-    cbo_c.MatchEntry = 1
-    cbo_c.Style = 0
-    cbo_c.TabIndex = 1
-
-    add_lbl("lblGenYear", "Year", 16, 94, 142, 14)
-    cbo_y = des.Controls.Add("Forms.ComboBox.1", "cboYear")
-    cbo_y.Left = 16
-    cbo_y.Top = 110
-    cbo_y.Width = 142
-    cbo_y.Height = 22
-    cbo_y.BackColor = bgr(INPUT_YELLOW)
-    cbo_y.ForeColor = bgr(DEEP_SLATE)
-    cbo_y.Font.Name = "Calibri"
-    cbo_y.Font.Size = 10
-    cbo_y.Style = 2
-    cbo_y.TabIndex = 2
-
-    add_lbl("lblGenMonth", "Month", 170, 94, 146, 14)
-    cbo_m = des.Controls.Add("Forms.ComboBox.1", "cboMonth")
-    cbo_m.Left = 170
-    cbo_m.Top = 110
-    cbo_m.Width = 146
-    cbo_m.Height = 22
-    cbo_m.BackColor = bgr(INPUT_YELLOW)
-    cbo_m.ForeColor = bgr(DEEP_SLATE)
-    cbo_m.Font.Name = "Calibri"
-    cbo_m.Font.Size = 10
-    cbo_m.Style = 2
-    cbo_m.TabIndex = 3
-
-    chk = des.Controls.Add("Forms.CheckBox.1", "chkPendingOnly")
-    chk.Caption = "Include only 'Pending Monthly' entries (uncheck to re-pull Billed)"
-    chk.Left = 16
-    chk.Top = 140
-    chk.Width = 304
-    chk.Height = 18
-    chk.BackStyle = 0
-    chk.ForeColor = bgr(SLATE_700)
-    chk.Font.Name = "Calibri"
-    chk.Font.Size = 8.5
-    chk.Value = True
-    chk.TabIndex = 4
-
-    b_run = des.Controls.Add("Forms.CommandButton.1", "btnGenRun")
-    b_run.Caption = "Generate Monthly Bill"
-    b_run.Left = 16
-    b_run.Top = 166
-    b_run.Width = 196
-    b_run.Height = 28
-    b_run.BackColor = bgr(BUILDX_ORANGE)
-    b_run.ForeColor = bgr(PURE_WHITE)
-    b_run.Font.Name = "Calibri"
-    b_run.Font.Size = 10
-    b_run.Font.Bold = True
-    b_run.Default = True
-    b_run.TabIndex = 5
-
-    b_can = des.Controls.Add("Forms.CommandButton.1", "btnGenCancel")
-    b_can.Caption = "Cancel"
-    b_can.Left = 220
-    b_can.Top = 166
-    b_can.Width = 96
-    b_can.Height = 28
-    b_can.BackColor = bgr(PURE_WHITE)
-    b_can.ForeColor = bgr(SLATE_700)
-    b_can.Font.Name = "Calibri"
-    b_can.Font.Size = 9.5
-    b_can.Font.Bold = True
-    b_can.Cancel = True
-    b_can.TabIndex = 6
-
-    cm = uf.CodeModule
-    if cm.CountOfLines > 0:
-        cm.DeleteLines(1, cm.CountOfLines)
-    cm.AddFromString(FRM_MONTHLY_GEN_VBA)
-
-
-def build_select_owner_account_form(vb_proj) -> None:
-    """Programmatically create frmSelectOwnerAccount MSForms UserForm for Business Owner Multi-Account Selection."""
-    for idx in range(vb_proj.VBComponents.Count, 0, -1):
-        comp = vb_proj.VBComponents.Item(idx)
-        if comp.Name in ("frmSelectOwnerAccount", "frmSelectAccount"):
-            vb_proj.VBComponents.Remove(comp)
-
-    uf = vb_proj.VBComponents.Add(3)
-    uf.Name = "frmSelectOwnerAccount"
-    uf.Properties("Caption").Value = "Select Business Owner Account for Bill — BuildX"
-    uf.Properties("Width").Value = 540
-    uf.Properties("Height").Value = 340
-    uf.Properties("BackColor").Value = bgr(CANVAS_BG)
-
-    des = uf.Designer
-
-    def add_lbl(name: str, caption: str, left: float, top: float, width: float, height: float,
-                size: float = 9.0, bold: bool = True, color_hex: str = SLATE_700):
-        c = des.Controls.Add("Forms.Label.1", name)
-        c.Caption = caption
-        c.Left = left
-        c.Top = top
-        c.Width = width
-        c.Height = height
-        c.BackStyle = 0
-        c.ForeColor = bgr(color_hex)
-        c.Font.Name = "Calibri"
-        c.Font.Size = size
-        c.Font.Bold = bold
-        return c
-
-    add_lbl("lblOwnerHdr", "SELECT BUSINESS OWNER ACCOUNT FOR BILL", 14, 10, 360, 16, size=10.5, bold=True, color_hex=DEEP_SLATE)
-    add_lbl("lblOwnerCount", "", 380, 12, 140, 14, size=8.5, bold=True, color_hex=BUILDX_ORANGE)
-    add_lbl("lblOwnerSub", "Choose which Business Owner account / bank profile appears on 03_Credit_Memo:", 14, 28, 506, 14, size=8.5, bold=False, color_hex=MUTED_SLATE)
-
-    add_lbl("lblOwnerColsHdr", "Account ID  |  Business / Account Display Name           |  Bank A/C No.   |  Bank & Branch                     |  Address", 14, 48, 510, 14, size=8.0, bold=True, color_hex=MUTED_SLATE)
-
-    lb = des.Controls.Add("Forms.ListBox.1", "lstOwnerAccounts")
-    lb.Left = 14
-    lb.Top = 64
-    lb.Width = 508
-    lb.Height = 132
-    lb.ColumnCount = 5
-    lb.ColumnWidths = "54;156;82;118;96"
-    lb.BackColor = bgr(PURE_WHITE)
-    lb.ForeColor = bgr(DEEP_SLATE)
-    lb.Font.Name = "Calibri"
-    lb.Font.Size = 8.5
-    lb.TabIndex = 1
-
-    pv = des.Controls.Add("Forms.Label.1", "lblOwnerPreview")
-    pv.Caption = "Select a Business Owner Account above to inspect its full print details."
-    pv.Left = 14
-    pv.Top = 202
-    pv.Width = 508
-    pv.Height = 72
-    pv.BackStyle = 1
-    pv.BackColor = bgr(PURE_WHITE)
-    pv.ForeColor = bgr(DEEP_SLATE)
-    pv.Font.Name = "Calibri"
-    pv.Font.Size = 8.5
-    pv.BorderStyle = 1
-    pv.BorderColor = bgr(BORDER_SLATE)
-
-    bu = des.Controls.Add("Forms.CommandButton.1", "btnUseOwnerAccount")
-    bu.Caption = "Use This Account on Bill"
-    bu.Left = 14
-    bu.Top = 282
-    bu.Width = 220
-    bu.Height = 28
-    bu.BackColor = bgr(BUILDX_ORANGE)
-    bu.ForeColor = bgr(PURE_WHITE)
-    bu.Font.Name = "Calibri"
-    bu.Font.Size = 10
-    bu.Font.Bold = True
-    bu.Default = True
-    bu.TabIndex = 2
-
-    bc = des.Controls.Add("Forms.CommandButton.1", "btnCloseOwnerAcc")
-    bc.Caption = "Close"
-    bc.Left = 422
-    bc.Top = 282
-    bc.Width = 100
-    bc.Height = 28
-    bc.BackColor = bgr(PURE_WHITE)
-    bc.ForeColor = bgr(SLATE_700)
-    bc.Font.Name = "Calibri"
-    bc.Font.Size = 9.5
-    bc.Font.Bold = True
-    bc.Cancel = True
-    bc.TabIndex = 3
-
-    cm = uf.CodeModule
-    if cm.CountOfLines > 0:
-        cm.DeleteLines(1, cm.CountOfLines)
-    cm.AddFromString(FRM_SELECT_OWNER_ACCOUNT_VBA)
-
-
-def build_daily_sale_entry_form(vb_proj) -> None:
-    """Programmatically create frmDailySaleEntry MSForms UserForm with live 2-char Customer Name search."""
-    for idx in range(vb_proj.VBComponents.Count, 0, -1):
-        comp = vb_proj.VBComponents.Item(idx)
-        if comp.Name == "frmDailySaleEntry":
-            vb_proj.VBComponents.Remove(comp)
-            break
-
-    uf = vb_proj.VBComponents.Add(3)
-    uf.Name = "frmDailySaleEntry"
-    uf.Properties("Caption").Value = "Day-Wise Sales Entry — BuildX"
-    uf.Properties("Width").Value = 474
-    uf.Properties("Height").Value = 442
-    uf.Properties("BackColor").Value = bgr(CANVAS_BG)
-
-    des = uf.Designer
-
-    hdr_bg = des.Controls.Add("Forms.Label.1", "lblDailyBanner")
-    hdr_bg.Caption = ""
-    hdr_bg.Left = 0
-    hdr_bg.Top = 0
-    hdr_bg.Width = 474
-    hdr_bg.Height = 42
-    hdr_bg.BackStyle = 1
-    hdr_bg.BackColor = bgr(PEARL_SLATE)
-
-    accent = des.Controls.Add("Forms.Label.1", "lblDailyAccent")
-    accent.Caption = ""
-    accent.Left = 0
-    accent.Top = 42
-    accent.Width = 474
-    accent.Height = 3
-    accent.BackStyle = 1
-    accent.BackColor = bgr(BUILDX_ORANGE)
-
-    def add_lbl(name: str, caption: str, left: float, top: float, width: float, height: float,
-                size: float = 9.0, bold: bool = True, color_hex: str = SLATE_700, align: int = 1):
-        c = des.Controls.Add("Forms.Label.1", name)
-        c.Caption = caption
-        c.Left = left
-        c.Top = top
-        c.Width = width
-        c.Height = height
-        c.BackStyle = 0
-        c.ForeColor = bgr(color_hex)
-        c.Font.Name = "Calibri"
-        c.Font.Size = size
-        c.Font.Bold = bold
-        c.TextAlign = align
-        return c
-
-    add_lbl("lblDailyHdr", "DAY-WISE SALES ENTRY (POPUP)", 14, 10, 290, 18, size=11.0, bold=True, color_hex=DEEP_SLATE)
-    add_lbl("lblDailyMode", "MODE: NEW ENTRY", 310, 12, 146, 16, size=9.0, bold=True, color_hex=BUILDX_ORANGE, align=3)
-
-    add_lbl("lblSearchName", "Search Customer Name (Type 2+ letters):", 14, 52, 260, 14)
-    add_lbl("lblMatchCount", "", 330, 52, 126, 14, size=8.5, bold=True, color_hex=EMERALD_TEXT, align=3)
-
-    ts = des.Controls.Add("Forms.TextBox.1", "txtSearchName")
-    ts.Left = 14
-    ts.Top = 68
-    ts.Width = 442
-    ts.Height = 22
-    ts.BackColor = bgr(INPUT_YELLOW)
-    ts.ForeColor = bgr(DEEP_SLATE)
-    ts.Font.Name = "Calibri"
-    ts.Font.Size = 10
-    ts.TabIndex = 1
-
-    add_lbl("lblMatchHdr", "ID      |  Customer / Organization Name                                |  Phone", 14, 94, 442, 13, size=8.0, bold=True, color_hex=MUTED_SLATE)
-
-    lb = des.Controls.Add("Forms.ListBox.1", "lstCustomerMatches")
-    lb.Left = 14
-    lb.Top = 108
-    lb.Width = 442
-    lb.Height = 98
-    lb.ColumnCount = 3
-    lb.ColumnWidths = "46;264;122"
-    lb.BackColor = bgr(PURE_WHITE)
-    lb.ForeColor = bgr(DEEP_SLATE)
-    lb.Font.Name = "Calibri"
-    lb.Font.Size = 9.0
-    lb.TabIndex = 2
-
-    # Row: Customer ID + Entry Date + Vehicle No
-    add_lbl("lblCustID", "Customer ID *", 14, 214, 96, 14)
-    tc = des.Controls.Add("Forms.TextBox.1", "txtCustomerID")
-    tc.Left = 14
-    tc.Top = 230
-    tc.Width = 96
-    tc.Height = 22
-    tc.BackColor = bgr(INPUT_YELLOW)
-    tc.ForeColor = bgr(DEEP_SLATE)
-    tc.Font.Name = "Calibri"
-    tc.Font.Size = 10
-    tc.TabIndex = 3
-
-    add_lbl("lblEntryDate", "Entry Date *", 120, 214, 120, 14)
-    td = des.Controls.Add("Forms.TextBox.1", "txtEntryDate")
-    td.Left = 120
-    td.Top = 230
-    td.Width = 86
-    td.Height = 22
-    td.BackColor = bgr(INPUT_YELLOW)
-    td.ForeColor = bgr(DEEP_SLATE)
-    td.Font.Name = "Calibri"
-    td.Font.Size = 10
-    td.TabIndex = 4
-
-    bdp = des.Controls.Add("Forms.CommandButton.1", "btnDailyDatePick")
-    bdp.Caption = "Pick"
-    bdp.Left = 208
-    bdp.Top = 230
-    bdp.Width = 32
-    bdp.Height = 22
-    bdp.BackColor = bgr(BUILDX_ORANGE_SOFT)
-    bdp.ForeColor = bgr(BUILDX_ORANGE)
-    bdp.Font.Name = "Calibri"
-    bdp.Font.Size = 8.5
-    bdp.Font.Bold = True
-    bdp.TabStop = False
-
-    add_lbl("lblVehNo", "Vehicle / Gari No.", 250, 214, 206, 14)
-    cv = des.Controls.Add("Forms.ComboBox.1", "cboVehicleNo")
-    cv.Left = 250
-    cv.Top = 230
-    cv.Width = 206
-    cv.Height = 22
-    cv.BackColor = bgr(INPUT_YELLOW)
-    cv.ForeColor = bgr(DEEP_SLATE)
-    cv.Font.Name = "Calibri"
-    cv.Font.Size = 10
-    cv.MatchEntry = 1
-    cv.TabIndex = 5
-
-    # Row: Product + Slip No
-    add_lbl("lblProd", "Product *", 14, 258, 226, 14)
-    cp = des.Controls.Add("Forms.ComboBox.1", "cboProduct")
-    cp.Left = 14
-    cp.Top = 274
-    cp.Width = 226
-    cp.Height = 22
-    cp.BackColor = bgr(INPUT_YELLOW)
-    cp.ForeColor = bgr(DEEP_SLATE)
-    cp.Font.Name = "Calibri"
-    cp.Font.Size = 10
-    cp.MatchEntry = 1
-    cp.TabIndex = 6
-
-    add_lbl("lblSlip", "Slip / Challan No.", 250, 258, 206, 14)
-    tsl = des.Controls.Add("Forms.TextBox.1", "txtSlipNo")
-    tsl.Left = 250
-    tsl.Top = 274
-    tsl.Width = 206
-    tsl.Height = 22
-    tsl.BackColor = bgr(INPUT_YELLOW)
-    tsl.ForeColor = bgr(DEEP_SLATE)
-    tsl.Font.Name = "Calibri"
-    tsl.Font.Size = 10
-    tsl.TabIndex = 7
-
-    # Row: Qty + Rate + Live Amount Preview
-    add_lbl("lblQty", "Quantity *", 14, 302, 110, 14)
-    tq = des.Controls.Add("Forms.TextBox.1", "txtQty")
-    tq.Left = 14
-    tq.Top = 318
-    tq.Width = 110
-    tq.Height = 22
-    tq.BackColor = bgr(INPUT_YELLOW)
-    tq.ForeColor = bgr(DEEP_SLATE)
-    tq.Font.Name = "Calibri"
-    tq.Font.Size = 10
-    tq.TabIndex = 8
-
-    add_lbl("lblRate", "Unit Rate *", 134, 302, 110, 14)
-    tr = des.Controls.Add("Forms.TextBox.1", "txtRate")
-    tr.Left = 134
-    tr.Top = 318
-    tr.Width = 110
-    tr.Height = 22
-    tr.BackColor = bgr(INPUT_YELLOW)
-    tr.ForeColor = bgr(DEEP_SLATE)
-    tr.Font.Name = "Calibri"
-    tr.Font.Size = 10
-    tr.TabIndex = 9
-
-    la = des.Controls.Add("Forms.Label.1", "lblAmount")
-    la.Caption = "Amount Preview: 0.00"
-    la.Left = 254
-    la.Top = 318
-    la.Width = 202
-    la.Height = 22
-    la.BackStyle = 1
-    la.BackColor = bgr(BUILDX_ORANGE_SOFT)
-    la.ForeColor = bgr(BUILDX_ORANGE)
-    la.BorderStyle = 1
-    la.BorderColor = bgr(BUILDX_ORANGE_BORDER)
-    la.Font.Name = "Calibri"
-    la.Font.Size = 10
-    la.Font.Bold = True
-    la.TextAlign = 2
-
-    add_lbl("lblDailyErr", "", 14, 348, 442, 16, size=8.5, bold=True, color_hex=CRIMSON_TEXT)
-
-    bs = des.Controls.Add("Forms.CommandButton.1", "cmdSaveEntry")
-    bs.Caption = "+ Save Daily Entry"
-    bs.Left = 14
-    bs.Top = 370
-    bs.Width = 210
-    bs.Height = 28
-    bs.BackColor = bgr(BUILDX_ORANGE)
-    bs.ForeColor = bgr(PURE_WHITE)
-    bs.Font.Name = "Calibri"
-    bs.Font.Size = 10
-    bs.Font.Bold = True
-    bs.Default = True
-    bs.TabIndex = 10
-
-    bc = des.Controls.Add("Forms.CommandButton.1", "cmdCancel")
-    bc.Caption = "Close"
-    bc.Left = 356
-    bc.Top = 370
-    bc.Width = 100
-    bc.Height = 28
-    bc.BackColor = bgr(PURE_WHITE)
-    bc.ForeColor = bgr(SLATE_700)
-    bc.Font.Name = "Calibri"
-    bc.Font.Size = 9.5
-    bc.Font.Bold = True
-    bc.Cancel = True
-    bc.TabIndex = 11
-
-    cm = uf.CodeModule
-    if cm.CountOfLines > 0:
-        cm.DeleteLines(1, cm.CountOfLines)
-    cm.AddFromString(FRM_DAILY_SALE_ENTRY_VBA)
-
-
-def build_date_picker_form(vb_proj) -> None:
-    """Programmatically create frmDatePicker zero-ActiveX 7x6 interactive calendar picker."""
-    for idx in range(vb_proj.VBComponents.Count, 0, -1):
-        comp = vb_proj.VBComponents.Item(idx)
-        if comp.Name == "frmDatePicker":
-            vb_proj.VBComponents.Remove(comp)
-            break
-
-    uf = vb_proj.VBComponents.Add(3)
-    uf.Name = "frmDatePicker"
-    uf.Properties("Caption").Value = "Select Date — BuildX Date Picker"
-    uf.Properties("Width").Value = 250
-    uf.Properties("Height").Value = 278
-    uf.Properties("BackColor").Value = bgr(CANVAS_BG)
-    des = uf.Designer
-
-    def add_lbl(name: str, caption: str, left: float, top: float, width: float, height: float,
-                size: float = 9.0, bold: bool = True, color_hex: str = SLATE_700, align: int = 1):
-        c = des.Controls.Add("Forms.Label.1", name)
-        c.Caption = caption
-        c.Left = left
-        c.Top = top
-        c.Width = width
-        c.Height = height
-        c.BackStyle = 0
-        c.ForeColor = bgr(color_hex)
-        c.Font.Name = "Calibri"
-        c.Font.Size = size
-        c.Font.Bold = bold
-        c.TextAlign = align
-        return c
-
-    add_lbl("lblDateHdr", "SELECT DATE", 12, 8, 92, 16, size=10.5, bold=True, color_hex=DEEP_SLATE)
-    add_lbl("lblDatePreview", "dd-mmm-yyyy", 104, 9, 132, 16, size=9.5, bold=True, color_hex=BUILDX_ORANGE, align=3)
-
-    b_prev = des.Controls.Add("Forms.CommandButton.1", "cmdPrevMo")
-    b_prev.Caption = "<"
-    b_prev.Left = 12
-    b_prev.Top = 30
-    b_prev.Width = 24
-    b_prev.Height = 22
-    b_prev.BackColor = bgr(PURE_WHITE)
-    b_prev.ForeColor = bgr(DEEP_SLATE)
-    b_prev.Font.Name = "Calibri"
-    b_prev.Font.Bold = True
-
-    cbo_m = des.Controls.Add("Forms.ComboBox.1", "cboMonth")
-    cbo_m.Left = 38
-    cbo_m.Top = 30
-    cbo_m.Width = 104
-    cbo_m.Height = 22
-    cbo_m.Style = 2
-    cbo_m.BackColor = bgr(PURE_WHITE)
-    cbo_m.ForeColor = bgr(DEEP_SLATE)
-    cbo_m.Font.Name = "Calibri"
-    cbo_m.Font.Size = 9.5
-
-    cbo_y = des.Controls.Add("Forms.ComboBox.1", "cboYear")
-    cbo_y.Left = 144
-    cbo_y.Top = 30
-    cbo_y.Width = 66
-    cbo_y.Height = 22
-    cbo_y.Style = 2
-    cbo_y.BackColor = bgr(PURE_WHITE)
-    cbo_y.ForeColor = bgr(DEEP_SLATE)
-    cbo_y.Font.Name = "Calibri"
-    cbo_y.Font.Size = 9.5
-
-    b_next = des.Controls.Add("Forms.CommandButton.1", "cmdNextMo")
-    b_next.Caption = ">"
-    b_next.Left = 212
-    b_next.Top = 30
-    b_next.Width = 24
-    b_next.Height = 22
-    b_next.BackColor = bgr(PURE_WHITE)
-    b_next.ForeColor = bgr(DEEP_SLATE)
-    b_next.Font.Name = "Calibri"
-    b_next.Font.Bold = True
-
-    for d_idx, d_lbl in enumerate(("Su", "Mo", "Tu", "We", "Th", "Fr", "Sa")):
-        add_lbl(f"lblWk{d_idx}", d_lbl, 12 + d_idx * 32, 58, 30, 14, size=8.5, bold=True,
-                color_hex=BUILDX_ORANGE if d_idx >= 5 else MUTED_SLATE, align=2)
-
-    for idx in range(1, 43):
-        row_i = (idx - 1) // 7
-        col_i = (idx - 1) % 7
-        b = des.Controls.Add("Forms.CommandButton.1", f"cmdDay{idx}")
-        b.Left = 12 + col_i * 32
-        b.Top = 74 + row_i * 22
-        b.Width = 30
-        b.Height = 20
-        b.BackColor = bgr(PURE_WHITE)
-        b.ForeColor = bgr(DEEP_SLATE)
-        b.Font.Name = "Calibri"
-        b.Font.Size = 9.0
-        b.Font.Bold = True
-        b.Caption = ""
-
-    bt = des.Controls.Add("Forms.CommandButton.1", "cmdToday")
-    bt.Caption = "Today"
-    bt.Left = 12
-    bt.Top = 214
-    bt.Width = 62
-    bt.Height = 26
-    bt.BackColor = bgr(BUILDX_ORANGE_SOFT)
-    bt.ForeColor = bgr(BUILDX_ORANGE)
-    bt.Font.Name = "Calibri"
-    bt.Font.Size = 9.5
-    bt.Font.Bold = True
-
-    bok = des.Controls.Add("Forms.CommandButton.1", "cmdDateOK")
-    bok.Caption = "OK"
-    bok.Left = 82
-    bok.Top = 214
-    bok.Width = 84
-    bok.Height = 26
-    bok.BackColor = bgr(BUILDX_ORANGE)
-    bok.ForeColor = bgr(PURE_WHITE)
-    bok.Font.Name = "Calibri"
-    bok.Font.Size = 9.5
-    bok.Font.Bold = True
-    bok.Default = True
-
-    bc = des.Controls.Add("Forms.CommandButton.1", "cmdDateCancel")
-    bc.Caption = "Cancel"
-    bc.Left = 174
-    bc.Top = 214
-    bc.Width = 62
-    bc.Height = 26
-    bc.BackColor = bgr(PURE_WHITE)
-    bc.ForeColor = bgr(SLATE_700)
-    bc.Font.Name = "Calibri"
-    bc.Font.Size = 9.5
-    bc.Font.Bold = True
-    bc.Cancel = True
-
-    cm = uf.CodeModule
-    if cm.CountOfLines > 0:
-        cm.DeleteLines(1, cm.CountOfLines)
-    cm.AddFromString(FRM_DATE_PICKER_VBA)
-
-
-def build_customer_search_form(vb_proj) -> None:
-    """Programmatically create frmCustomerSearch for live Credit Memo customer lookup."""
-    for idx in range(vb_proj.VBComponents.Count, 0, -1):
-        comp = vb_proj.VBComponents.Item(idx)
-        if comp.Name == "frmCustomerSearch":
-            vb_proj.VBComponents.Remove(comp)
-            break
-
-    uf = vb_proj.VBComponents.Add(3)
-    uf.Name = "frmCustomerSearch"
-    uf.Properties("Caption").Value = "Search & Select Customer — Credit Memo"
-    uf.Properties("Width").Value = 472
-    uf.Properties("Height").Value = 324
-    uf.Properties("BackColor").Value = bgr(CANVAS_BG)
-    des = uf.Designer
-
-    def add_lbl(name: str, caption: str, left: float, top: float, width: float, height: float,
-                size: float = 9.0, bold: bool = True, color_hex: str = SLATE_700, align: int = 1):
-        c = des.Controls.Add("Forms.Label.1", name)
-        c.Caption = caption
-        c.Left = left
-        c.Top = top
-        c.Width = width
-        c.Height = height
-        c.BackStyle = 0
-        c.ForeColor = bgr(color_hex)
-        c.Font.Name = "Calibri"
-        c.Font.Size = size
-        c.Font.Bold = bold
-        c.TextAlign = align
-        return c
-
-    add_lbl("lblCustTitle", "SEARCH CUSTOMER BY NAME, ID, OR PHONE", 14, 10, 320, 16, size=10.5, bold=True, color_hex=DEEP_SLATE)
-    add_lbl("lblCustCount", "0 match(es)", 344, 11, 112, 14, size=8.5, bold=True, color_hex=EMERALD_TEXT, align=3)
-
-    add_lbl("lblQuery", "Type Name / ID / Phone (live filter):", 14, 32, 300, 14, size=8.8)
-    tq = des.Controls.Add("Forms.TextBox.1", "txtQuery")
-    tq.Left = 14
-    tq.Top = 48
-    tq.Width = 442
-    tq.Height = 22
-    tq.BackColor = bgr(INPUT_YELLOW)
-    tq.ForeColor = bgr(DEEP_SLATE)
-    tq.Font.Name = "Calibri"
-    tq.Font.Size = 10.5
-    tq.TabIndex = 0
-
-    add_lbl("lblListHdr", "ID      | Customer Name                                        | Phone                  | Present Due", 14, 76, 442, 14, size=8.5, bold=True, color_hex=SLATE_700)
-    lb = des.Controls.Add("Forms.ListBox.1", "lstCustomers")
-    lb.Left = 14
-    lb.Top = 92
-    lb.Width = 442
-    lb.Height = 140
-    lb.ColumnCount = 4
-    lb.ColumnWidths = "48 pt;196 pt;88 pt;86 pt"
-    lb.BackColor = bgr(PURE_WHITE)
-    lb.ForeColor = bgr(DEEP_SLATE)
-    lb.Font.Name = "Calibri"
-    lb.Font.Size = 9.5
-    lb.TabIndex = 1
-
-    prev = add_lbl("lblCustDetails", "", 14, 238, 442, 15, size=8.5, bold=False, color_hex=SLATE_700)
-    prev.BackStyle = 1
-    prev.BackColor = bgr(PURE_WHITE)
-    add_lbl("lblCustErr", "", 14, 255, 442, 13, size=8.2, bold=True, color_hex=CRIMSON_TEXT)
-
-    ba = des.Controls.Add("Forms.CommandButton.1", "btnApplyCust")
-    ba.Caption = "Select Customer"
-    ba.Left = 14
-    ba.Top = 270
-    ba.Width = 220
-    ba.Height = 26
-    ba.BackColor = bgr(BUILDX_ORANGE)
-    ba.ForeColor = bgr(PURE_WHITE)
-    ba.Font.Name = "Calibri"
-    ba.Font.Size = 10
-    ba.Font.Bold = True
-    ba.Default = True
-    ba.TabIndex = 2
-
-    bc = des.Controls.Add("Forms.CommandButton.1", "btnCloseCust")
-    bc.Caption = "Close"
-    bc.Left = 346
-    bc.Top = 270
-    bc.Width = 110
-    bc.Height = 26
-    bc.BackColor = bgr(PURE_WHITE)
-    bc.ForeColor = bgr(SLATE_700)
-    bc.Font.Name = "Calibri"
-    bc.Font.Size = 9.5
-    bc.Font.Bold = True
-    bc.Cancel = True
-    bc.TabIndex = 3
-
-    cm = uf.CodeModule
-    if cm.CountOfLines > 0:
-        cm.DeleteLines(1, cm.CountOfLines)
-    cm.AddFromString(FRM_CUSTOMER_SEARCH_VBA)
-
-
-def build_same_month_choice_form(vb_proj) -> None:
-    """Programmatically create frmSameMonthBillChoice for Create New vs Add to Existing Bill prompt."""
-    for idx in range(vb_proj.VBComponents.Count, 0, -1):
-        comp = vb_proj.VBComponents.Item(idx)
-        if comp.Name == "frmSameMonthBillChoice":
-            vb_proj.VBComponents.Remove(comp)
-            break
-
-    uf = vb_proj.VBComponents.Add(3)
-    uf.Name = "frmSameMonthBillChoice"
-    uf.Properties("Caption").Value = "Existing Bill Found in Same Month"
-    uf.Properties("Width").Value = 450
-    uf.Properties("Height").Value = 274
-    uf.Properties("BackColor").Value = bgr(CANVAS_BG)
-    des = uf.Designer
-
-    def add_lbl(name: str, caption: str, left: float, top: float, width: float, height: float,
-                size: float = 9.0, bold: bool = True, color_hex: str = SLATE_700):
-        c = des.Controls.Add("Forms.Label.1", name)
-        c.Caption = caption
-        c.Left = left
-        c.Top = top
-        c.Width = width
-        c.Height = height
-        c.BackStyle = 0
-        c.ForeColor = bgr(color_hex)
-        c.Font.Name = "Calibri"
-        c.Font.Size = size
-        c.Font.Bold = bold
-        return c
-
-    add_lbl("lblSameHdr", "SAME-MONTH EXISTING BILL DETECTED", 14, 10, 420, 18, size=11.0, bold=True, color_hex=AMBER_TEXT)
-    add_lbl("lblSameSub", "Customer & Month", 14, 30, 420, 16, size=9.2, bold=True, color_hex=DEEP_SLATE)
-    add_lbl("lblSameHint", "This customer already has bill(s) saved in this month. Select an action below:", 14, 48, 420, 14, size=8.5, bold=False, color_hex=SLATE_700)
-
-    add_lbl("lblSameCols", "Memo No.         | Bill Date       | Vehicle No.            | Grand Total      | Status", 14, 68, 420, 14, size=8.5, bold=True, color_hex=SLATE_700)
-    lb = des.Controls.Add("Forms.ListBox.1", "lstExistingBills")
-    lb.Left = 14
-    lb.Top = 84
-    lb.Width = 420
-    lb.Height = 112
-    lb.ColumnCount = 5
-    lb.ColumnWidths = "84 pt;68 pt;110 pt;84 pt;56 pt"
-    lb.BackColor = bgr(PURE_WHITE)
-    lb.ForeColor = bgr(DEEP_SLATE)
-    lb.Font.Name = "Calibri"
-    lb.Font.Size = 9.5
-    lb.TabIndex = 0
-
-    bm = des.Controls.Add("Forms.CommandButton.1", "btnMergeExisting")
-    bm.Caption = "Add to Existing Bill"
-    bm.Left = 14
-    bm.Top = 208
-    bm.Width = 158
-    bm.Height = 28
-    bm.BackColor = bgr(EMERALD_TEXT)
-    bm.ForeColor = bgr(PURE_WHITE)
-    bm.Font.Name = "Calibri"
-    bm.Font.Size = 9.5
-    bm.Font.Bold = True
-    bm.TabIndex = 1
-
-    bn = des.Controls.Add("Forms.CommandButton.1", "btnCreateNew")
-    bn.Caption = "Create New Bill"
-    bn.Left = 182
-    bn.Top = 208
-    bn.Width = 148
-    bn.Height = 28
-    bn.BackColor = bgr(BUILDX_ORANGE)
-    bn.ForeColor = bgr(PURE_WHITE)
-    bn.Font.Name = "Calibri"
-    bn.Font.Size = 9.5
-    bn.Font.Bold = True
-    bn.Default = True
-    bn.TabIndex = 2
-
-    bc = des.Controls.Add("Forms.CommandButton.1", "btnChoiceCancel")
-    bc.Caption = "Cancel"
-    bc.Left = 340
-    bc.Top = 208
-    bc.Width = 94
-    bc.Height = 28
-    bc.BackColor = bgr(PURE_WHITE)
-    bc.ForeColor = bgr(SLATE_700)
-    bc.Font.Name = "Calibri"
-    bc.Font.Size = 9.5
-    bc.Font.Bold = True
-    bc.Cancel = True
-    bc.TabIndex = 3
-
-    cm = uf.CodeModule
-    if cm.CountOfLines > 0:
-        cm.DeleteLines(1, cm.CountOfLines)
-    cm.AddFromString(FRM_SAME_MONTH_CHOICE_VBA)
-
-
-def build_memo_item_edit_form(vb_proj) -> None:
-    """Programmatically create frmMemoItemEdit for non-destructive Credit Memo row editing."""
-    for idx in range(vb_proj.VBComponents.Count, 0, -1):
-        comp = vb_proj.VBComponents.Item(idx)
-        if comp.Name == "frmMemoItemEdit":
-            vb_proj.VBComponents.Remove(comp)
-            break
-
-    uf = vb_proj.VBComponents.Add(3)  # vbext_ct_MSForm
-    uf.Name = "frmMemoItemEdit"
-    uf.Properties("Caption").Value = "Credit Memo Item Line Editor — M/S. Sarker Brothers"
-    uf.Properties("Width").Value = 420
-    uf.Properties("Height").Value = 384
-    uf.Properties("BackColor").Value = bgr(CANVAS_BG)
-    des = uf.Designer
-
-    def add_lbl(name: str, caption: str, left: float, top: float, width: float, height: float,
-                size: float = 9.0, bold: bool = True, color_hex: str = SLATE_700, align: int = 1):
-        c = des.Controls.Add("Forms.Label.1", name)
-        c.Caption = caption
-        c.Left = left
-        c.Top = top
-        c.Width = width
-        c.Height = height
-        c.BackStyle = 0
-        c.ForeColor = bgr(color_hex)
-        c.Font.Name = "Calibri"
-        c.Font.Size = size
-        c.Font.Bold = bold
-        c.TextAlign = align
-        return c
-
-    def add_txt(name: str, left: float, top: float, width: float, height: float, tab_idx: int,
-                locked: bool = False, bg_hex: str = PURE_WHITE):
-        c = des.Controls.Add("Forms.TextBox.1", name)
-        c.Left = left
-        c.Top = top
-        c.Width = width
-        c.Height = height
-        c.BackColor = bgr(bg_hex)
-        c.ForeColor = bgr(DEEP_SLATE)
-        c.Font.Name = "Calibri"
-        c.Font.Size = 10
-        c.Locked = locked
-        c.TabIndex = tab_idx
-        return c
-
-    def add_btn(name: str, caption: str, left: float, top: float, width: float, height: float,
-                bg_hex: str, fg_hex: str, tab_idx: int, size: float = 9.5, is_def: bool = False, is_cancel: bool = False):
-        b = des.Controls.Add("Forms.CommandButton.1", name)
-        b.Caption = caption
-        b.Left = left
-        b.Top = top
-        b.Width = width
-        b.Height = height
-        b.BackColor = bgr(bg_hex)
-        b.ForeColor = bgr(fg_hex)
-        b.Font.Name = "Calibri"
-        b.Font.Size = size
-        b.Font.Bold = True
-        b.Default = is_def
-        b.Cancel = is_cancel
-        b.TabIndex = tab_idx
-        return b
-
-    add_lbl("lblEditHdr", "SMART CREDIT MEMO LINE EDITOR", 14, 10, 388, 17, size=11.0, bold=True, color_hex=DEEP_SLATE)
-    add_lbl("lblRowBadge", "Line #1 (Sheet Row 20)", 14, 28, 388, 15, size=8.8, bold=True, color_hex=BUILDX_ORANGE)
-
-    add_lbl("lblSearch", "Live Product Filter (Name or Code)", 14, 48, 282, 13, size=8.5)
-    add_txt("txtSearch", 14, 62, 282, 20, tab_idx=1)
-
-    add_lbl("lblCode", "Code", 306, 48, 96, 13, size=8.5)
-    add_txt("txtCode", 306, 62, 96, 20, tab_idx=2)
-
-    lb = des.Controls.Add("Forms.ListBox.1", "lstProducts")
-    lb.Left = 14
-    lb.Top = 86
-    lb.Width = 388
-    lb.Height = 86
-    lb.ColumnCount = 3
-    lb.ColumnWidths = "46 pt;246 pt;72 pt"
-    lb.BackColor = bgr(PURE_WHITE)
-    lb.ForeColor = bgr(DEEP_SLATE)
-    lb.Font.Name = "Calibri"
-    lb.Font.Size = 9.5
-    lb.TabIndex = 3
-
-    add_lbl("lblProdSel", "Selected Product", 14, 178, 240, 13, size=8.5)
-    add_txt("txtProdName", 14, 192, 240, 20, tab_idx=4, locked=True, bg_hex=PEARL_SLATE)
-
-    add_lbl("lblDesc", "Description / Slip Ref", 262, 178, 140, 13, size=8.5)
-    add_txt("txtDesc", 262, 192, 140, 20, tab_idx=5)
-
-    add_lbl("lblQty", "Quantity", 14, 220, 90, 13, size=8.5)
-    add_txt("txtQty", 14, 234, 90, 22, tab_idx=6)
-
-    add_lbl("lblRate", "Unit Rate (Editable)", 114, 220, 110, 13, size=8.5)
-    add_txt("txtRate", 114, 234, 110, 22, tab_idx=7)
-
-    add_lbl("lblAmtHdr", "Amount Preview (Qty * Rate)", 236, 220, 166, 13, size=8.5, align=3)
-    add_lbl("lblAmtPreview", "0.00", 236, 235, 166, 20, size=11.5, bold=True, color_hex=DEEP_SLATE, align=3)
-
-    add_lbl("lblEditStatus", "", 14, 264, 388, 15, size=8.5, bold=False, color_hex=SLATE_700)
-
-    add_btn("btnUpdateLine", "Update Line", 14, 286, 122, 25, BUILDX_ORANGE, PURE_WHITE, tab_idx=8, is_def=True)
-    add_btn("btnAddNewLine", "+ Add New", 142, 286, 104, 25, EMERALD_TEXT, PURE_WHITE, tab_idx=9)
-    add_btn("btnInsertAbove", "Insert Line Above", 252, 286, 150, 25, BUILDX_ORANGE_SOFT, BUILDX_ORANGE, tab_idx=10)
-
-    add_btn("btnMoveUp", "Move Up", 14, 318, 78, 24, PURE_WHITE, SLATE_700, tab_idx=11, size=9.0)
-    add_btn("btnMoveDown", "Move Down", 98, 318, 88, 24, PURE_WHITE, SLATE_700, tab_idx=12, size=9.0)
-    add_btn("btnDeleteLine", "Delete Line", 192, 318, 112, 24, CRIMSON_BG, CRIMSON_TEXT, tab_idx=13, size=9.0)
-    add_btn("btnCloseEdit", "Close", 310, 318, 92, 24, PURE_WHITE, SLATE_700, tab_idx=14, size=9.0, is_cancel=True)
-
-    cm = uf.CodeModule
-    if cm.CountOfLines > 0:
-        cm.DeleteLines(1, cm.CountOfLines)
-    cm.AddFromString(FRM_MEMO_ITEM_EDIT_VBA)
-
-
-def build_update_center_form(vb_proj) -> None:
-    """Programmatically create frmUpdateCenter UserForm for latest.json changelog & Updates\\ downloader."""
-    for idx in range(vb_proj.VBComponents.Count, 0, -1):
-        comp = vb_proj.VBComponents.Item(idx)
-        if comp.Name == "frmUpdateCenter":
-            vb_proj.VBComponents.Remove(comp)
-            break
-
-    uf = vb_proj.VBComponents.Add(3)
-    uf.Name = "frmUpdateCenter"
-    uf.Properties("Caption").Value = f"{SOFTWARE_NAME} — Update Center"
-    uf.Properties("Width").Value = 470
-    uf.Properties("Height").Value = 352
-    uf.Properties("BackColor").Value = bgr(CANVAS_BG)
-    des = uf.Designer
-
-    def add_lbl(name: str, caption: str, left: float, top: float, width: float, height: float,
-                size: float = 9.0, bold: bool = True, color_hex: str = SLATE_700):
-        c = des.Controls.Add("Forms.Label.1", name)
-        c.Caption = caption
-        c.Left = left
-        c.Top = top
-        c.Width = width
-        c.Height = height
-        c.BackStyle = 0
-        c.ForeColor = bgr(color_hex)
-        c.Font.Name = "Calibri"
-        c.Font.Size = size
-        c.Font.Bold = bold
-        return c
-
-    add_lbl("lblUpdTitle", f"{SOFTWARE_NAME.upper()} — UPDATE AVAILABLE", 14, 10, 440, 18, size=11.0, bold=True, color_hex=BUILDX_ORANGE)
-    add_lbl("lblUpdVersions", "Current -> Latest", 14, 29, 440, 16, size=9.5, bold=True, color_hex=DEEP_SLATE)
-    add_lbl("lblUpdSource", f"{SOFTWARE_TAGLINE}  •  Manifest:", 14, 46, 440, 14, size=8.0, bold=False, color_hex=MUTED_SLATE)
-    add_lbl("lblUpdClHdr", f"Release Changelog ({SOFTWARE_SUBTITLE}):", 14, 64, 440, 14, size=8.8, bold=True, color_hex=SLATE_700)
-
-    txt = des.Controls.Add("Forms.TextBox.1", "txtChangelog")
-    txt.Left = 14
-    txt.Top = 80
-    txt.Width = 438
-    txt.Height = 136
-    txt.MultiLine = True
-    txt.WordWrap = True
-    txt.ScrollBars = 2
-    txt.Locked = True
-    txt.BackColor = bgr(PURE_WHITE)
-    txt.ForeColor = bgr(DEEP_SLATE)
-    txt.Font.Name = "Calibri"
-    txt.Font.Size = 9.5
-    txt.TabIndex = 0
-
-    add_lbl("lblSupportNote", "Offline / Manual Help? BuildX Support WhatsApp: 01711-370852", 14, 224, 438, 14, size=8.5, bold=True, color_hex=SLATE_700)
-    add_lbl("lblUpdStatus", "", 14, 240, 438, 28, size=8.5, bold=False, color_hex=SLATE_700)
-
-    bdl = des.Controls.Add("Forms.CommandButton.1", "btnDownloadUpdate")
-    bdl.Caption = "Backup & Download Update"
-    bdl.Left = 14
-    bdl.Top = 278
-    bdl.Width = 172
-    bdl.Height = 28
-    bdl.BackColor = bgr(BUILDX_ORANGE)
-    bdl.ForeColor = bgr(PURE_WHITE)
-    bdl.Font.Name = "Calibri"
-    bdl.Font.Size = 9.5
-    bdl.Font.Bold = True
-    bdl.Default = True
-    bdl.TabIndex = 1
-
-    brun = des.Controls.Add("Forms.CommandButton.1", "btnLaunchRunner")
-    brun.Caption = "Launch Update_Runner.vbs"
-    brun.Left = 194
-    brun.Top = 278
-    brun.Width = 166
-    brun.Height = 28
-    brun.BackColor = bgr(EMERALD_TEXT)
-    brun.ForeColor = bgr(PURE_WHITE)
-    brun.Font.Name = "Calibri"
-    brun.Font.Size = 9.5
-    brun.Font.Bold = True
-    brun.Enabled = False
-    brun.TabIndex = 2
-
-    bcls = des.Controls.Add("Forms.CommandButton.1", "btnCloseUpd")
-    bcls.Caption = "Close"
-    bcls.Left = 368
-    bcls.Top = 278
-    bcls.Width = 84
-    bcls.Height = 28
-    bcls.BackColor = bgr(PURE_WHITE)
-    bcls.ForeColor = bgr(SLATE_700)
-    bcls.Font.Name = "Calibri"
-    bcls.Font.Size = 9.5
-    bcls.Font.Bold = True
-    bcls.Cancel = True
-    bcls.TabIndex = 3
-
-    cm = uf.CodeModule
-    if cm.CountOfLines > 0:
-        cm.DeleteLines(1, cm.CountOfLines)
-    cm.AddFromString(FRM_UPDATE_CENTER_VBA)
-
-
-# ---------------------------------------------------------------------------
-# Border & Formatting Helpers
-# ---------------------------------------------------------------------------
-def set_outer_border(rng, hex_color: str, weight: int = 2) -> None:
-    """Apply uniform outer border (edges 7..10) using BGR color."""
-    col = bgr(hex_color)
-    for edge in (7, 8, 9, 10):
-        b = rng.Borders(edge)
-        b.LineStyle = 1
-        b.Weight = weight
-        b.Color = col
-
-
-def set_neumorphic_card_borders(rng) -> None:
-    """Apply soft raised 3D card borders (light top/left, soft cool shadow bottom/right)."""
-    for edge, col_hex, wt in ((7, PURE_WHITE, 2), (8, CARD_BORDER, 2), (9, BORDER_SLATE, -4138), (10, BORDER_SLATE, 2)):
-        b = rng.Borders(edge)
-        b.LineStyle = 1
-        b.Weight = wt
-        b.Color = bgr(col_hex)
-
-
-def set_grid_borders(rng, hex_color: str = BORDER_HAIRLINE, weight: int = 2) -> None:
-    """Apply clean hairline outer and inner borders to a table range."""
-    col = bgr(hex_color)
-    for edge in (7, 8, 9, 10, 11, 12):
-        try:
-            b = rng.Borders(edge)
-            b.LineStyle = 1
-            b.Weight = weight
-            b.Color = col
-        except Exception:
-            pass
-
-
-# ---------------------------------------------------------------------------
-# Section 1: +2 Row Shift on all 8 Non-Dashboard Sheets
-# ---------------------------------------------------------------------------
-def insert_top_nav_rows_on_all_sheets(excel, wb) -> None:
-    """Insert 2 rows at top of all 8 non-dashboard sheets and clear prior Freeze Panes."""
-    for sname in NON_DASHBOARD_SHEETS:
-        ws = wb.Worksheets(sname)
-        ws.Activate()
-        excel.ActiveWindow.FreezePanes = False
-        ws.Rows("1:2").Insert(Shift=-4121)  # xlShiftDown
-
-    # Explicitly anchor company logo on 03_Credit_Memo inside A3:B6
-    ws_memo = wb.Worksheets("03_Credit_Memo")
-    for i in range(1, ws_memo.Shapes.Count + 1):
-        shp = ws_memo.Shapes.Item(i)
-        if shp.Name == "Image 1" or shp.Type == 13:
-            shp.Placement = 2  # xlMove
-            shp.Left = float(ws_memo.Range("A3").Left) + 4.0
-            shp.Top = float(ws_memo.Range("A3").Top) + 4.0
-            try:
-                shp.DrawingObject.PrintObject = True
-            except Exception:
-                pass
-
-
-# ---------------------------------------------------------------------------
-# Section 2: Frozen Top Navigation Bar (Row 1) on All 8 Non-Dashboard Sheets
-# ---------------------------------------------------------------------------
-TOP_NAV_ITEMS = (
-    ("btnTopNav_Dashboard", "Dashboard", 45.0, "Nav_Dashboard", "02_Dashboard"),
-    ("btnTopNav_CreditMemo", "Credit Memo", 50.0, "Nav_CreditMemo", "03_Credit_Memo"),
-    ("btnTopNav_DailySales", "Daily Sales", 45.0, "Nav_DailySales", "17_Daily_Sales_Log"),
-    ("btnTopNav_DailyRpt", "Daily Rpt", 42.0, "Nav_DailySummaryReport", "18_Daily_Summary_Report"),
-    ("btnTopNav_BillExplorer", "Monthly Bills", 52.0, "Nav_BillExplorer", "05_Bill_Explorer"),
-    ("btnTopNav_Topsheet", "Topsheet", 41.0, "Nav_Topsheet", "04_Topsheet"),
-    ("btnTopNav_DueReport", "Due Report", 47.0, "Nav_DueReport", "13_Due_Report"),
-    ("btnTopNav_Ledger", "Ledger", 35.0, "Nav_Ledger", "12_Customer_Ledger"),
-    ("btnTopNav_Payments", "Payments", 42.0, "Nav_Payments", "11_Payment_Register"),
-    ("btnTopNav_Customers", "Customers", 45.0, "Nav_Customers", "08_Customer_Master"),
-    ("btnTopNav_Vehicles", "Vehicles", 39.0, "Nav_Vehicles", "10_Vehicle_Master"),
-    ("btnTopNav_Products", "Products", 41.0, "Nav_Products", "09_Product_Master"),
-    ("btnTopNav_BillRegister", "Register", 39.0, "Nav_BillRegister", "06_Bill_Register"),
-    ("btnTopNav_BillItems", "Items DB", 41.0, "Nav_BillItems", "07_Bill_Items_DB"),
-    ("btnTopNav_Settings", "Settings", 39.0, "Nav_Settings", "Settings"),
-    ("btnTopNav_UserAdmin", "Users", 32.0, "Nav_UserAdmin", "14_User_Admin"),
-    ("btnTopNav_AuditLog", "Audit", 32.0, "Nav_AuditLog", "15_Audit_Log"),
-    ("btnTopNav_Developer", "Dev", 26.0, "Nav_Developer", "16_Developer_Info"),
-    ("btnTopNav_ReadMe", "Guide", 32.0, "Nav_ReadMe", "01_ReadMe_Setup"),
-)
-
-FREEZE_ANCHORS = {
-    "01_ReadMe_Setup": "A3",
-    "03_Credit_Memo": "A3",
-    "04_Topsheet": "A3",
-    "05_Bill_Explorer": "A11",
-    "06_Bill_Register": "A7",
-    "07_Bill_Items_DB": "A7",
-    "08_Customer_Master": "A11",
-    "09_Product_Master": "A8",
-    "10_Vehicle_Master": "A11",
-    "11_Payment_Register": "A7",
-    "12_Customer_Ledger": "A12",
-    "13_Due_Report": "A12",
-    "Settings": "A3",
-    "14_User_Admin": "A7",
-    "15_Audit_Log": "A7",
-    "16_Developer_Info": "A3",
-    "17_Daily_Sales_Log": "A11",
-    "18_Daily_Summary_Report": "A11",
-}
-
-
-def build_top_nav_bars_and_freeze_panes(excel, wb) -> None:
-    """Create Row 1 Frozen Top Navigation Bar across all non-dashboard sheets."""
-    printable_set = {"03_Credit_Memo", "04_Topsheet", "12_Customer_Ledger", "13_Due_Report", "18_Daily_Summary_Report"}
-
-    for sname in TOP_NAV_SHEETS:
-        print(f"    [6.3] TopNav -> {sname}", flush=True)
-        ws = wb.Worksheets(sname)
-        ws.Activate()
-        try:
-            ws.DisplayPageBreaks = False
-        except Exception:
-            pass
-
-        # Remove old standalone Back buttons & any prior TopNav shapes
-        remove_shapes_by_prefix(ws, ("btnBackToDashboard", "btnTopNav_", "lblTopNav_"))
-
-        # Row 1: 38pt Soft Pearl Slate #EEF2F6 with thin #CBD5E1 bottom border
-        ws.Rows(1).RowHeight = 38.0
-        r1 = ws.Range("A1:CZ1")
-        r1.UnMerge()
-        r1.ClearContents()
-        r1.Interior.Color = bgr(PEARL_SLATE)
-        for edge in (7, 8, 10, 11, 12):
-            try:
-                r1.Borders(edge).LineStyle = -4142
-            except Exception:
-                pass
-        r1_bot = r1.Borders(9)
-        r1_bot.LineStyle = 1
-        r1_bot.Weight = 2
-        r1_bot.Color = bgr(BORDER_SLATE)
-        r1_top = r1.Borders(8)
-        r1_top.LineStyle = 1
-        r1_top.Weight = 2
-        r1_top.Color = bgr(PURE_WHITE)
-
-        # Row 2: 6pt spacer
-        ws.Rows(2).RowHeight = 6.0
-        r2 = ws.Range("A2:CZ2")
-        r2.UnMerge()
-        r2.ClearContents()
-        r2.Interior.Color = bgr(PURE_WHITE if sname in printable_set else CANVAS_BG)
-        for edge in (7, 8, 9, 10, 11, 12):
-            try:
-                r2.Borders(edge).LineStyle = -4142
-            except Exception:
-                pass
-
-        # Left Brand Badge ("SBFS", left=4pt, width=28pt)
-        badge = ws.Shapes.AddShape(1, 4.0, 7.0, 28.0, 24.0)
-        badge.Name = "lblTopNav_Brand"
-        badge.Placement = 3  # xlFreeFloating
-        try:
-            badge.DrawingObject.PrintObject = False
-        except Exception:
-            pass
-        badge.Fill.Visible = 0
-        badge.Line.Visible = 0
-        btf = badge.TextFrame2
-        btf.VerticalAnchor = 3
-        btf.WordWrap = 0
-        btf.MarginLeft = 1
-        btf.MarginRight = 1
-        btr = btf.TextRange
-        btr.Text = "SBFS"
-        btr.ParagraphFormat.Alignment = 1
-        btr.Font.Name = "Calibri"
-        btr.Font.Size = 8.5
-        btr.Font.Bold = -1
-        btr.Font.Fill.ForeColor.RGB = bgr(DEEP_SLATE)
-
-        # 18 Linked Navigation Buttons starting at left=35pt
-        x = 35.0
-        for shp_name, caption, w_pt, macro_name, target_sheet in TOP_NAV_ITEMS:
-            is_active = (target_sheet == sname)
-            create_styled_button(
-                ws=ws,
-                shape_name=shp_name,
-                caption=caption,
-                macro_name=macro_name,
-                left=x,
-                top=7.0,
-                width=w_pt,
-                height=24.0,
-                fill_hex=BUILDX_ORANGE if is_active else BTN_INACTIVE_BG,
-                text_hex=PURE_WHITE if is_active else SLATE_800,
-                border_hex=BUILDX_ORANGE_DARK if is_active else BORDER_SLATE,
-                border_pt=1.0 if is_active else 0.75,
-                font_size=7.0,
-                bold=True,
-                align=2,
-                margin_left=1.0,
-                margin_right=1.0,
-                corner_radius=0.22,
-                placement=3,  # xlFreeFloating
-                print_object=False,
-            )
-            x += w_pt + 2.0
-
-        # + New Bill Quick CTA Button
-        x += 2.0
-        create_styled_button(
-            ws=ws,
-            shape_name="btnTopNav_NewBill",
-            caption="+ New Bill",
-            macro_name="Nav_NewCreditMemo",
-            left=x,
-            top=7.0,
-            width=46.0,
-            height=24.0,
-            fill_hex=BUILDX_ORANGE_SOFT,
-            text_hex=BUILDX_ORANGE,
-            border_hex=BUILDX_ORANGE,
-            border_pt=1.0,
-            font_size=7.0,
-            bold=True,
-            align=2,
-            margin_left=1.0,
-            margin_right=1.0,
-            corner_radius=0.22,
-            placement=3,
-            print_object=False,
-        )
-        x += 48.0
-
-        # Prominent 3D BACKUP Button on Row 1 TopNav Bar (Placement=3, PrintObject=False)
-        create_styled_button(
-            ws=ws,
-            shape_name="btnTopNav_Backup",
-            caption="BACKUP",
-            macro_name="CreateManualBackup",
-            left=x,
-            top=7.0,
-            width=50.0,
-            height=24.0,
-            fill_hex=EMERALD_TEXT,
-            text_hex=PURE_WHITE,
-            border_hex=EMERALD_DARK,
-            border_pt=1.25,
-            font_size=7.5,
-            bold=True,
-            align=2,
-            margin_left=1.5,
-            margin_right=1.5,
-            corner_radius=0.22,
-            placement=3,
-            print_object=False,
-        )
-
-        # Apply Freeze Panes & Software View cleanly
-        excel.ActiveWindow.FreezePanes = False
-        excel.ActiveWindow.DisplayHeadings = False
-        excel.ActiveWindow.DisplayGridlines = False
-        excel.ActiveWindow.ScrollRow = 1
-        excel.ActiveWindow.ScrollColumn = 1
-        ws.Range(FREEZE_ANCHORS[sname]).Select()
-        excel.ActiveWindow.FreezePanes = True
-
-
-# ---------------------------------------------------------------------------
-# Section 3: BuildX Executive Dashboard Redesign (02_Dashboard - NO row shift)
-# ---------------------------------------------------------------------------
-def redesign_dashboard(excel, wb) -> None:
-    """Rebuild 02_Dashboard with Light Pearl Slate sidebar + executive canvas referencing +2 shifted sheets."""
-    ws = wb.Worksheets("02_Dashboard")
-    ws.Activate()
-
-    for idx in range(ws.ChartObjects().Count, 0, -1):
-        ws.ChartObjects().Item(idx).Delete()
-    for idx in range(ws.Shapes.Count, 0, -1):
-        ws.Shapes.Item(idx).Delete()
-
-    ws.Cells.UnMerge()
-    ws.Cells.Clear()
-    ws.Cells.Font.Name = "Calibri"
-    ws.Cells.Font.Size = 10
-    ws.Cells.Font.Color = bgr(DEEP_SLATE)
-
-    excel.ActiveWindow.DisplayGridlines = False
-    excel.ActiveWindow.DisplayHeadings = False
-
-    col_widths = {
-        "A": 2.0, "B": 25.0, "C": 2.0,
-        "D": 2.5,
-        "E": 16.5, "F": 8.5, "G": 13.5, "H": 14.5, "I": 10.5, "J": 12.0,
-        "K": 2.5,
-        "L": 19.5, "M": 10.5, "N": 13.5, "O": 10.0, "P": 13.5,
-    }
-    for col, w in col_widths.items():
-        ws.Columns(col).ColumnWidth = w
-
-    row_heights = {
-        1: 10.0, 2: 24.0, 3: 18.0, 4: 10.0,
-        5: 18.0, 6: 28.0, 7: 16.0, 8: 8.0,
-        9: 10.0,
-        24: 10.0,
-        25: 22.0, 26: 21.0,
-        39: 21.0,
-    }
-    for r in range(1, 45):
-        if r in row_heights:
-            ws.Rows(r).RowHeight = row_heights[r]
-        elif 10 <= r <= 23:
-            ws.Rows(r).RowHeight = 18.0
-        elif 27 <= r <= 38:
-            ws.Rows(r).RowHeight = 18.5
-        else:
-            ws.Rows(r).RowHeight = 16.0
-
-    # 1. Left Navigation Sidebar (A1:C44) — Soft Porcelain #E8EEF5 w/ white highlight + soft divider
-    sidebar_rng = ws.Range("A1:C44")
-    sidebar_rng.Interior.Color = bgr(PEARL_SLATE)
-    left_hi = ws.Range("A1:A44").Borders(7)
-    left_hi.LineStyle = 1
-    left_hi.Weight = 2
-    left_hi.Color = bgr(PURE_WHITE)
-    right_div = ws.Range("C1:C44").Borders(10)
-    right_div.LineStyle = 1
-    right_div.Weight = -4138
-    right_div.Color = bgr(BORDER_SLATE)
-
-    ws.Range("B2").Value = "SARKER BROTHERS"
-    ws.Range("B2").Font.Name = "Calibri"
-    ws.Range("B2").Font.Size = 13
-    ws.Range("B2").Font.Bold = True
-    ws.Range("B2").Font.Color = bgr(DEEP_SLATE)
-    ws.Range("B2").VerticalAlignment = -4107
-
-    ws.Range("B3").Value = SOFTWARE_SUBTITLE
-    ws.Range("B3").Font.Name = "Calibri"
-    ws.Range("B3").Font.Size = 7.8
-    ws.Range("B3").Font.Color = bgr(MUTED_SLATE)
-    ws.Range("B3").VerticalAlignment = -4160
-
-    accent_line = ws.Range("B4").Borders(9)
-    accent_line.LineStyle = 1
-    accent_line.Weight = -4138
-    accent_line.Color = bgr(BUILDX_ORANGE)
-
-    sb_left = float(ws.Range("B1").Left)
-    sb_width = float(ws.Range("B1").Width)
-    y = float(ws.Range("B5").Top) + 4.0
-
-    create_styled_button(
-        ws=ws,
-        shape_name="btnNav_CTA_NewMemo",
-        caption="+ New Credit Memo",
-        macro_name="Nav_NewCreditMemo",
-        left=sb_left,
-        top=y,
-        width=sb_width,
-        height=27.0,
-        fill_hex=BUILDX_ORANGE,
-        text_hex=PURE_WHITE,
-        border_hex=BUILDX_ORANGE_DARK,
-        border_pt=1.25,
-        font_size=10.0,
-        bold=True,
-        align=2,
-        corner_radius=0.22,
-    )
-    y += 38.0
-
-    def place_menu_group(label_name: str, label_text: str, items: list[tuple[str, str, str, bool]]) -> None:
-        nonlocal y
-        add_sidebar_label(ws, label_name, label_text, sb_left, y, sb_width)
-        y += 13.0
-        for shp_name, caption, macro, is_active in items:
-            create_styled_button(
-                ws=ws,
-                shape_name=shp_name,
-                caption=caption,
-                macro_name=macro,
-                left=sb_left,
-                top=y,
-                width=sb_width,
-                height=19.5,
-                fill_hex=BUILDX_ORANGE if is_active else BTN_INACTIVE_BG,
-                text_hex=PURE_WHITE if is_active else SLATE_800,
-                border_hex=BUILDX_ORANGE_DARK if is_active else BORDER_SLATE,
-                border_pt=1.0 if is_active else 0.75,
-                font_size=8.8,
-                bold=is_active,
-                align=1,
-                margin_left=10.0,
-                corner_radius=0.18,
-            )
-            y += 21.5
-        y += 5.0
-
-    place_menu_group(
-        "lblNav_MainMenu",
-        "MAIN MENU",
-        [
-            ("btnNav_Dashboard", "Dashboard", "Nav_Dashboard", True),
-            ("btnNav_CreditMemo", "Credit Memo (Bill)", "Nav_CreditMemo", False),
-            ("btnNav_DailySales", "Daily Sales Log", "Nav_DailySales", False),
-            ("btnNav_DailyRpt", "Daily Entry Report", "Nav_DailySummaryReport", False),
-            ("btnNav_BillExplorer", "Monthly Bills (A-Z)", "Nav_BillExplorer", False),
-            ("btnNav_Topsheet", "Vehicle Topsheet", "Nav_Topsheet", False),
-        ],
-    )
-    place_menu_group(
-        "lblNav_Accounts",
-        "ACCOUNTS & LEDGERS",
-        [
-            ("btnNav_DueReport", "Due Report (Receivables)", "Nav_DueReport", False),
-            ("btnNav_Ledger", "Customer Ledger", "Nav_Ledger", False),
-            ("btnNav_Payments", "Payment Receipts", "Nav_Payments", False),
-        ],
-    )
-    place_menu_group(
-        "lblNav_MasterData",
-        "MASTER DATA & DB",
-        [
-            ("btnNav_Customers", "Customer Master (B/F)", "Nav_Customers", False),
-            ("btnNav_Vehicles", "Vehicles Registry", "Nav_Vehicles", False),
-            ("btnNav_Products", "Product & Price List", "Nav_Products", False),
-            ("btnNav_BillRegister", "Bill Register", "Nav_BillRegister", False),
-            ("btnNav_BillItems", "Bill Items Database", "Nav_BillItems", False),
-        ],
-    )
-    place_menu_group(
-        "lblNav_System",
-        "SYSTEM",
-        [
-            ("btnNav_Settings", "Settings & Logos", "Nav_Settings", False),
-            ("btnNav_UserAdmin", "Users & Access", "Nav_UserAdmin", False),
-            ("btnNav_AuditLog", "Audit Log", "Nav_AuditLog", False),
-            ("btnNav_Developer", "Developer Info", "Nav_Developer", False),
-            ("btnNav_ReadMe", "Setup & User Guide", "Nav_ReadMe", False),
-        ],
-    )
-
-    # Active Session & Security Quick Controls at bottom of sidebar
-    add_sidebar_label(ws, "lblNav_Session", "ACTIVE SESSION", sb_left, y + 2.0, sb_width)
-    y += 16.0
-    sess_lbl = ws.Shapes.AddShape(5, sb_left, y, sb_width, 20.0)
-    sess_lbl.Name = "lblDash_ActiveUser"
-    if sess_lbl.Adjustments.Count >= 1:
-        sess_lbl.Adjustments.SetItem(1, 0.22) if hasattr(sess_lbl.Adjustments, "SetItem") else sess_lbl.Adjustments.__setitem__(1, 0.22)
-    sess_lbl.Fill.Visible = -1
-    sess_lbl.Fill.Solid()
-    sess_lbl.Fill.ForeColor.RGB = bgr(PURE_WHITE)
-    sess_lbl.Line.Visible = -1
-    sess_lbl.Line.ForeColor.RGB = bgr(BORDER_SLATE)
-    sess_lbl.Line.Weight = 0.75
-    stf = sess_lbl.TextFrame2
-    stf.VerticalAnchor = 3
-    stf.WordWrap = 0
-    stf.MarginLeft = 6
-    stf.MarginRight = 4
-    str_rng = stf.TextRange
-    str_rng.Text = "User: buildx (Admin)"
-    str_rng.ParagraphFormat.Alignment = 1
-    str_rng.Font.Name = "Calibri"
-    str_rng.Font.Size = 8.5
-    str_rng.Font.Bold = -1
-    str_rng.Font.Fill.ForeColor.RGB = bgr(DEEP_SLATE)
-    y += 24.0
-
-    half_w = (sb_width - 5.0) / 2.0
-    create_styled_button(
-        ws=ws,
-        shape_name="btnDash_SwitchUser",
-        caption="Switch User",
-        macro_name="LogoutAndSwitchUser",
-        left=sb_left,
-        top=y,
-        width=half_w,
-        height=20.0,
-        fill_hex=BTN_INACTIVE_BG,
-        text_hex=SLATE_800,
-        border_hex=BORDER_SLATE,
-        border_pt=0.75,
-        font_size=8.0,
-        bold=True,
-        align=2,
-        corner_radius=0.22,
-    )
-    create_styled_button(
-        ws=ws,
-        shape_name="btnDash_ChangePass",
-        caption="Change Pass",
-        macro_name="OpenChangePasswordForm",
-        left=sb_left + half_w + 5.0,
-        top=y,
-        width=half_w,
-        height=20.0,
-        fill_hex=BTN_INACTIVE_BG,
-        text_hex=SLATE_800,
-        border_hex=BORDER_SLATE,
-        border_pt=0.75,
-        font_size=8.0,
-        bold=True,
-        align=2,
-        corner_radius=0.22,
-    )
-
-    y += 24.0
-    create_styled_button(
-        ws=ws,
-        shape_name="btnDash_BackupNow",
-        caption="Backup Now",
-        macro_name="CreateManualBackup",
-        left=sb_left,
-        top=y,
-        width=sb_width,
-        height=20.5,
-        fill_hex=EMERALD_TEXT,
-        text_hex=PURE_WHITE,
-        border_hex=EMERALD_DARK,
-        border_pt=0.9,
-        font_size=8.5,
-        bold=True,
-        align=2,
-        corner_radius=0.22,
-    )
-    y += 24.0
-
-    ver_pill = ws.Shapes.AddShape(5, sb_left, y, sb_width, 18.0)
-    ver_pill.Name = "lblDash_VersionBadge"
-    if ver_pill.Adjustments.Count >= 1:
-        ver_pill.Adjustments.SetItem(1, 0.22) if hasattr(ver_pill.Adjustments, "SetItem") else ver_pill.Adjustments.__setitem__(1, 0.22)
-    ver_pill.Fill.Visible = -1
-    ver_pill.Fill.Solid()
-    ver_pill.Fill.ForeColor.RGB = bgr(BUILDX_ORANGE_SOFT)
-    ver_pill.Line.Visible = -1
-    ver_pill.Line.ForeColor.RGB = bgr(BUILDX_ORANGE_BORDER)
-    ver_pill.Line.Weight = 0.75
-    vtf = ver_pill.TextFrame2
-    vtf.VerticalAnchor = 3
-    vtf.WordWrap = 0
-    vtf.MarginLeft = 4
-    vtf.MarginRight = 4
-    vtr = vtf.TextRange
-    vtr.Text = f"{SOFTWARE_NAME} • {APP_VERSION}"
-    vtr.ParagraphFormat.Alignment = 2
-    vtr.Font.Name = "Calibri"
-    vtr.Font.Size = 7.5
-    vtr.Font.Bold = -1
-    vtr.Font.Fill.ForeColor.RGB = bgr(BUILDX_ORANGE)
-
-    # 2. Executive Canvas Background (D1:P44)
-    ws.Range("D1:P44").Interior.Color = bgr(CANVAS_BG)
-
-    hdr_card = ws.Range("E2:P3")
-    hdr_card.Interior.Color = bgr(PURE_WHITE)
-    set_neumorphic_card_borders(hdr_card)
-
-    ws.Range("E2:K2").Merge()
-    ws.Range("E2").Value = "EXECUTIVE BILLING DASHBOARD"
-    ws.Range("E2").Font.Size = 15
-    ws.Range("E2").Font.Bold = True
-    ws.Range("E2").Font.Color = bgr(DEEP_SLATE)
-    ws.Range("E2").IndentLevel = 1
-    ws.Range("E2").VerticalAlignment = -4107
-
-    ws.Range("E3:K3").Merge()
-    ws.Range("E3").Formula = f'=Settings!C6&" — {SOFTWARE_NAME} ({SOFTWARE_TAGLINE})  •  "&Settings!C21'
-    ws.Range("E3").Font.Size = 9
-    ws.Range("E3").Font.Color = bgr(MUTED_SLATE)
-    ws.Range("E3").IndentLevel = 1
-    ws.Range("E3").VerticalAlignment = -4160
-
-    hdr_top = float(ws.Range("M2").Top) + 8.0
-    hdr_btn_h = 25.0
-    btn_w = 88.0
-    bkp_w = 84.0
-    p_right = float(ws.Range("P2").Left) + float(ws.Range("P2").Width) - 8.0
-
-    create_styled_button(
-        ws=ws,
-        shape_name="btnDash_TopBackup",
-        caption="BACKUP NOW",
-        macro_name="CreateManualBackup",
-        left=p_right - bkp_w,
-        top=hdr_top,
-        width=bkp_w,
-        height=hdr_btn_h,
-        fill_hex=EMERALD_TEXT,
-        text_hex=PURE_WHITE,
-        border_hex=EMERALD_DARK,
-        border_pt=1.25,
-        font_size=8.5,
-        bold=True,
-        align=2,
-        corner_radius=0.22,
-        placement=3,
-        print_object=False,
-    )
-    create_styled_button(
-        ws=ws,
-        shape_name="btnDash_BillExplorer",
-        caption="A-Z Bill Explorer",
-        macro_name="Nav_BillExplorer",
-        left=p_right - bkp_w - btn_w - 6.0,
-        top=hdr_top,
-        width=btn_w,
-        height=hdr_btn_h,
-        fill_hex=BUILDX_ORANGE,
-        text_hex=PURE_WHITE,
-        border_hex=BUILDX_ORANGE_DARK,
-        border_pt=1.0,
-        font_size=8.5,
-        bold=True,
-        align=2,
-        corner_radius=0.22,
-        placement=3,
-        print_object=False,
-    )
-    create_styled_button(
-        ws=ws,
-        shape_name="btnDash_ReceivePayment",
-        caption="+ Receive Payment",
-        macro_name="OpenPaymentEntryBox",
-        left=p_right - bkp_w - (btn_w * 2) - 12.0,
-        top=hdr_top,
-        width=btn_w,
-        height=hdr_btn_h,
-        fill_hex=DEEP_SLATE,
-        text_hex=PURE_WHITE,
-        border_hex="#020617",
-        border_pt=1.0,
-        font_size=8.5,
-        bold=True,
-        align=2,
-        corner_radius=0.22,
-        placement=3,
-        print_object=False,
-    )
-    create_styled_button(
-        ws=ws,
-        shape_name="btnDash_AddCustomer",
-        caption="+ Add Customer",
-        macro_name="Nav_QuickAddCustomer",
-        left=p_right - bkp_w - (btn_w * 3) - 18.0,
-        top=hdr_top,
-        width=btn_w,
-        height=hdr_btn_h,
-        fill_hex=BUILDX_ORANGE_SOFT,
-        text_hex=BUILDX_ORANGE,
-        border_hex=BUILDX_ORANGE_BORDER,
-        border_pt=1.0,
-        font_size=8.5,
-        bold=True,
-        align=2,
-        corner_radius=0.22,
-        placement=3,
-        print_object=False,
-    )
-
-    # 3. KPI Card Strip (Rows 5:8 -> 5 cards incl. TOTAL PRESENT DUE)
-    kpi_specs = [
-        (
-            "E", "F", BUILDX_ORANGE, "TOTAL BILLED",
-            "=SUM('06_Bill_Register'!$K$7:$K$5002)", "#,##0",
-            '="Paid Bills: "&COUNTIF(\'06_Bill_Register\'!$N$7:$N$5002,"Paid")',
-        ),
-        (
-            "G", "H", CRIMSON_TEXT, "TOTAL PRESENT DUE",
-            "=SUM('08_Customer_Master'!$J$11:$J$502)+SUM('06_Bill_Register'!$K$7:$K$5002)-SUM('11_Payment_Register'!$I$7:$I$5002)-SUM('11_Payment_Register'!$K$7:$K$5002)", "#,##0",
-            '="Collected: "&TEXT(SUM(\'11_Payment_Register\'!$I$7:$I$5002)+SUM(\'11_Payment_Register\'!$K$7:$K$5002),"#,##0")&" | B/F: "&TEXT(SUM(\'08_Customer_Master\'!$J$11:$J$502),"#,##0")',
-        ),
-        (
-            "I", "J", SOFT_BLUE, "SAVED BILLS",
-            "=COUNTA('06_Bill_Register'!$A$7:$A$5002)", "#,##0",
-            '="Avg: "&TEXT(IFERROR(SUM(\'06_Bill_Register\'!$K$7:$K$5002)/COUNTA(\'06_Bill_Register\'!$A$7:$A$5002),0),"#,##0")',
-        ),
-        (
-            "L", "M", EMERALD_TEXT, "ACTIVE CUSTOMERS",
-            '=COUNTIF(\'08_Customer_Master\'!$F$11:$F$502,"Active")', "#,##0",
-            '="Billed Clients: "&COUNTIF(\'08_Customer_Master\'!$G$11:$G$502,">0")',
-        ),
-        (
-            "N", "P", AMBER_TEXT, "TOTAL FUEL SOLD (L)",
-            '=SUMIFS(\'07_Bill_Items_DB\'!$F$7:$F$15002,\'07_Bill_Items_DB\'!$D$7:$D$15002,"Octen")'
-            '+SUMIFS(\'07_Bill_Items_DB\'!$F$7:$F$15002,\'07_Bill_Items_DB\'!$D$7:$D$15002,"Petrol")'
-            '+SUMIFS(\'07_Bill_Items_DB\'!$F$7:$F$15002,\'07_Bill_Items_DB\'!$D$7:$D$15002,"Diesel")',
-            "#,##0.00",
-            '="Active Products: "&COUNTIF(\'09_Product_Master\'!$F$8:$F$202,"Active")',
-        ),
-    ]
-
-    for c1, c2, top_hex, title_txt, val_formula, num_fmt, sub_formula in kpi_specs:
-        card = ws.Range(f"{c1}5:{c2}8")
-        card.Interior.Color = bgr(PURE_WHITE)
-        set_neumorphic_card_borders(card)
-        top_bar = card.Borders(8)
-        top_bar.LineStyle = 1
-        top_bar.Weight = 4
-        top_bar.Color = bgr(top_hex)
-
-        ws.Range(f"{c1}5:{c2}5").Merge()
-        t_cell = ws.Range(f"{c1}5")
-        t_cell.Value = title_txt
-        t_cell.Font.Size = 8.5
-        t_cell.Font.Bold = True
-        t_cell.Font.Color = bgr(MUTED_SLATE)
-        t_cell.IndentLevel = 1
-        t_cell.VerticalAlignment = -4107
-
-        ws.Range(f"{c1}6:{c2}6").Merge()
-        v_cell = ws.Range(f"{c1}6")
-        v_cell.Formula = val_formula
-        v_cell.NumberFormat = num_fmt
-        v_cell.Font.Size = 16
-        v_cell.Font.Bold = True
-        v_cell.Font.Color = bgr(DEEP_SLATE)
-        v_cell.HorizontalAlignment = -4131
-        v_cell.IndentLevel = 1
-        v_cell.VerticalAlignment = -4108
-
-        ws.Range(f"{c1}7:{c2}7").Merge()
-        s_cell = ws.Range(f"{c1}7")
-        s_cell.Formula = sub_formula
-        s_cell.Font.Size = 8.5
-        s_cell.Font.Color = bgr(MUTED_SLATE)
-        s_cell.IndentLevel = 1
-        s_cell.VerticalAlignment = -4160
-
-    # 4a. Left Card: Monthly Billing Performance (2026) -> E25:J39
-    left_card = ws.Range("E25:J39")
-    left_card.Interior.Color = bgr(PURE_WHITE)
-    set_outer_border(left_card, BORDER_HAIRLINE, weight=2)
-
-    ws.Range("E25:J25").Merge()
-    ws.Range("E25").Value = "MONTHLY BILLING PERFORMANCE (2026)"
-    ws.Range("E25").Font.Size = 10.5
-    ws.Range("E25").Font.Bold = True
-    ws.Range("E25").Font.Color = bgr(DEEP_SLATE)
-    ws.Range("E25").IndentLevel = 1
-    ws.Range("E25").VerticalAlignment = -4108
-    m_bdr = ws.Range("E25:J25").Borders(9)
-    m_bdr.LineStyle = 1
-    m_bdr.Weight = -4138
-    m_bdr.Color = bgr(BUILDX_ORANGE)
-
-    m_headers = [
-        ("E", "Month", -4131),
-        ("F", "Bills", -4152),
-        ("G", "Subtotal", -4152),
-        ("H", "Grand Total", -4152),
-        ("I", "Share %", -4152),
-        ("J", "Avg Bill", -4152),
-    ]
-    ws.Range("E26:J26").Interior.Color = bgr(COOL_SLATE)
-    set_grid_borders(ws.Range("E26:J26"), BORDER_SLATE, weight=2)
-    for col, htxt, halign in m_headers:
-        c = ws.Range(f"{col}26")
-        c.Value = htxt
-        c.Font.Size = 9.5
-        c.Font.Bold = True
-        c.Font.Color = bgr(DEEP_SLATE)
-        c.HorizontalAlignment = halign
-        c.VerticalAlignment = -4108
-        if halign == -4131:
-            c.IndentLevel = 1
-
-    months = [
-        "January 2026", "February 2026", "March 2026", "April 2026",
-        "May 2026", "June 2026", "July 2026", "August 2026",
-        "September 2026", "October 2026", "November 2026", "December 2026",
-    ]
-    for idx, mname in enumerate(months):
-        r = 27 + idx
-        bg_hex = PURE_WHITE if idx % 2 == 0 else CANVAS_BG
-        ws.Range(f"E{r}:J{r}").Interior.Color = bgr(bg_hex)
-        set_grid_borders(ws.Range(f"E{r}:J{r}"), BORDER_HAIRLINE, weight=2)
-
-        ws.Range(f"E{r}").Value = mname
-        ws.Range(f"E{r}").Font.Color = bgr(SLATE_700)
-        ws.Range(f"E{r}").IndentLevel = 1
-
-        ws.Range(f"F{r}").Formula = f"=COUNTIF('06_Bill_Register'!$C$7:$C$5002,E{r})"
-        ws.Range(f"F{r}").NumberFormat = "#,##0"
-
-        ws.Range(f"G{r}").Formula = f"=SUMIF('06_Bill_Register'!$C$7:$C$5002,E{r},'06_Bill_Register'!$H$7:$H$5002)"
-        ws.Range(f"G{r}").NumberFormat = "#,##0.00"
-
-        ws.Range(f"H{r}").Formula = f"=SUMIF('06_Bill_Register'!$C$7:$C$5002,E{r},'06_Bill_Register'!$K$7:$K$5002)"
-        ws.Range(f"H{r}").NumberFormat = "#,##0.00"
-        ws.Range(f"H{r}").Font.Bold = True
-
-        ws.Range(f"I{r}").Formula = f"=IF($H$39=0,0,H{r}/$H$39)"
-        ws.Range(f"I{r}").NumberFormat = "0.0%"
-        ws.Range(f"I{r}").Font.Color = bgr(MUTED_SLATE)
-
-        ws.Range(f"J{r}").Formula = f"=IF(F{r}=0,0,H{r}/F{r})"
-        ws.Range(f"J{r}").NumberFormat = "#,##0"
-        ws.Range(f"J{r}").Font.Color = bgr(MUTED_SLATE)
-
-        ws.Range(f"F{r}:J{r}").HorizontalAlignment = -4152
-
-    tot_rng = ws.Range("E39:J39")
-    tot_rng.Interior.Color = bgr(BUILDX_ORANGE_SOFT)
-    set_grid_borders(tot_rng, BORDER_HAIRLINE, weight=2)
-    tot_top = tot_rng.Borders(8)
-    tot_top.LineStyle = 1
-    tot_top.Weight = -4138
-    tot_top.Color = bgr(BUILDX_ORANGE)
-
-    ws.Range("E39").Value = "ANNUAL TOTAL"
-    ws.Range("E39").IndentLevel = 1
-    ws.Range("F39").Formula = "=SUM(F27:F38)"
-    ws.Range("F39").NumberFormat = "#,##0"
-    ws.Range("G39").Formula = "=SUM(G27:G38)"
-    ws.Range("G39").NumberFormat = "#,##0.00"
-    ws.Range("H39").Formula = "=SUM(H27:H38)"
-    ws.Range("H39").NumberFormat = "#,##0.00"
-    ws.Range("I39").Formula = "=SUM(I27:I38)"
-    ws.Range("I39").NumberFormat = "0.0%"
-    ws.Range("J39").Formula = "=IF(F39=0,0,H39/F39)"
-    ws.Range("J39").NumberFormat = "#,##0"
-    ws.Range("F39:J39").HorizontalAlignment = -4152
-    tot_rng.Font.Bold = True
-    tot_rng.Font.Color = bgr(DEEP_SLATE)
-
-    # 4b. Right Card Top Block: Product Group Breakdown -> L25:P30
-    pg_card = ws.Range("L25:P30")
-    pg_card.Interior.Color = bgr(PURE_WHITE)
-    set_outer_border(pg_card, BORDER_HAIRLINE, weight=2)
-
-    ws.Range("L25:P25").Merge()
-    ws.Range("L25").Value = "PRODUCT GROUP BREAKDOWN"
-    ws.Range("L25").Font.Size = 10.5
-    ws.Range("L25").Font.Bold = True
-    ws.Range("L25").Font.Color = bgr(DEEP_SLATE)
-    ws.Range("L25").IndentLevel = 1
-    ws.Range("L25").VerticalAlignment = -4108
-    pg_bdr = ws.Range("L25:P25").Borders(9)
-    pg_bdr.LineStyle = 1
-    pg_bdr.Weight = -4138
-    pg_bdr.Color = bgr(BUILDX_ORANGE)
-
-    pg_headers = [
-        ("L", "Product Group", -4131),
-        ("M", "Qty", -4152),
-        ("N", "Revenue", -4152),
-        ("O", "Share %", -4152),
-        ("P", "Avg Rate", -4152),
-    ]
-    ws.Range("L26:P26").Interior.Color = bgr(COOL_SLATE)
-    set_grid_borders(ws.Range("L26:P26"), BORDER_SLATE, weight=2)
-    for col, htxt, halign in pg_headers:
-        c = ws.Range(f"{col}26")
-        c.Value = htxt
-        c.Font.Size = 9.5
-        c.Font.Bold = True
-        c.Font.Color = bgr(DEEP_SLATE)
-        c.HorizontalAlignment = halign
-        c.VerticalAlignment = -4108
-        if halign == -4131:
-            c.IndentLevel = 1
-
-    prod_groups = [
-        (
-            "Octen",
-            '=SUMIFS(\'07_Bill_Items_DB\'!$F$7:$F$15002,\'07_Bill_Items_DB\'!$D$7:$D$15002,"Octen")',
-            '=SUMIFS(\'07_Bill_Items_DB\'!$H$7:$H$15002,\'07_Bill_Items_DB\'!$D$7:$D$15002,"Octen")',
-        ),
-        (
-            "Petrol",
-            '=SUMIFS(\'07_Bill_Items_DB\'!$F$7:$F$15002,\'07_Bill_Items_DB\'!$D$7:$D$15002,"Petrol")',
-            '=SUMIFS(\'07_Bill_Items_DB\'!$H$7:$H$15002,\'07_Bill_Items_DB\'!$D$7:$D$15002,"Petrol")',
-        ),
-        (
-            "Diesel",
-            '=SUMIFS(\'07_Bill_Items_DB\'!$F$7:$F$15002,\'07_Bill_Items_DB\'!$D$7:$D$15002,"Diesel")',
-            '=SUMIFS(\'07_Bill_Items_DB\'!$H$7:$H$15002,\'07_Bill_Items_DB\'!$D$7:$D$15002,"Diesel")',
-        ),
-        (
-            "Lubricants & Others",
-            '=SUMIFS(\'07_Bill_Items_DB\'!$F$7:$F$15002,\'07_Bill_Items_DB\'!$D$7:$D$15002,"<>Octen",\'07_Bill_Items_DB\'!$D$7:$D$15002,"<>Petrol",\'07_Bill_Items_DB\'!$D$7:$D$15002,"<>Diesel")',
-            '=SUMIFS(\'07_Bill_Items_DB\'!$H$7:$H$15002,\'07_Bill_Items_DB\'!$D$7:$D$15002,"<>Octen",\'07_Bill_Items_DB\'!$D$7:$D$15002,"<>Petrol",\'07_Bill_Items_DB\'!$D$7:$D$15002,"<>Diesel")',
-        ),
-    ]
-    for idx, (gname, qty_f, rev_f) in enumerate(prod_groups):
-        r = 27 + idx
-        bg_hex = PURE_WHITE if idx % 2 == 0 else CANVAS_BG
-        ws.Range(f"L{r}:P{r}").Interior.Color = bgr(bg_hex)
-        set_grid_borders(ws.Range(f"L{r}:P{r}"), BORDER_HAIRLINE, weight=2)
-
-        ws.Range(f"L{r}").Value = gname
-        ws.Range(f"L{r}").IndentLevel = 1
-        ws.Range(f"L{r}").Font.Color = bgr(SLATE_700)
-
-        ws.Range(f"M{r}").Formula = qty_f
-        ws.Range(f"M{r}").NumberFormat = "#,##0.00"
-        ws.Range(f"N{r}").Formula = rev_f
-        ws.Range(f"N{r}").NumberFormat = "#,##0.00"
-        ws.Range(f"N{r}").Font.Bold = True
-        ws.Range(f"O{r}").Formula = f"=IF(SUM($N$27:$N$30)=0,0,N{r}/SUM($N$27:$N$30))"
-        ws.Range(f"O{r}").NumberFormat = "0.0%"
-        ws.Range(f"O{r}").Font.Color = bgr(MUTED_SLATE)
-        ws.Range(f"P{r}").Formula = f"=IF(M{r}=0,0,N{r}/M{r})"
-        ws.Range(f"P{r}").NumberFormat = "#,##0.00"
-        ws.Range(f"P{r}").Font.Color = bgr(MUTED_SLATE)
-        ws.Range(f"M{r}:P{r}").HorizontalAlignment = -4152
-
-    # 4c. Right Card Bottom Block: Top 5 Billed Customers -> L32:P39
-    top_card = ws.Range("L32:P39")
-    top_card.Interior.Color = bgr(PURE_WHITE)
-    set_outer_border(top_card, BORDER_HAIRLINE, weight=2)
-
-    ws.Range("L32:P32").Merge()
-    ws.Range("L32").Value = "TOP 5 BILLED CUSTOMERS"
-    ws.Range("L32").Font.Size = 10.5
-    ws.Range("L32").Font.Bold = True
-    ws.Range("L32").Font.Color = bgr(DEEP_SLATE)
-    ws.Range("L32").IndentLevel = 1
-    ws.Range("L32").VerticalAlignment = -4108
-    tc_bdr = ws.Range("L32:P32").Borders(9)
-    tc_bdr.LineStyle = 1
-    tc_bdr.Weight = -4138
-    tc_bdr.Color = bgr(BUILDX_ORANGE)
-
-    ws.Range("L33:P33").Interior.Color = bgr(COOL_SLATE)
-    set_grid_borders(ws.Range("L33:P33"), BORDER_SLATE, weight=2)
-    ws.Range("L33:M33").Merge()
-    ws.Range("L33").Value = "Customer Name"
-    ws.Range("L33").HorizontalAlignment = -4131
-    ws.Range("L33").IndentLevel = 1
-    ws.Range("N33").Value = "Cust ID"
-    ws.Range("N33").HorizontalAlignment = -4108
-    ws.Range("O33").Value = "Bills"
-    ws.Range("O33").HorizontalAlignment = -4152
-    ws.Range("P33").Value = "Total Billed"
-    ws.Range("P33").HorizontalAlignment = -4152
-    ws.Range("L33:P33").Font.Size = 9.5
-    ws.Range("L33:P33").Font.Bold = True
-    ws.Range("L33:P33").Font.Color = bgr(DEEP_SLATE)
-    ws.Range("L33:P33").VerticalAlignment = -4108
-
-    for k in range(1, 6):
-        r = 33 + k
-        bg_hex = BUILDX_ORANGE_SOFT if k == 1 else (PURE_WHITE if k % 2 == 0 else CANVAS_BG)
-        row_rng = ws.Range(f"L{r}:P{r}")
-        row_rng.Interior.Color = bgr(bg_hex)
-        set_grid_borders(row_rng, BORDER_HAIRLINE, weight=2)
-
-        ws.Range(f"L{r}:M{r}").Merge()
-        lg_expr = f"IFERROR(LARGE('08_Customer_Master'!$G$11:$G$502,{k}),0)"
-        ws.Range(f"L{r}").Formula = (
-            f'=IF({lg_expr}<=0,"",INDEX(\'08_Customer_Master\'!$C$11:$C$502,'
-            f'MATCH({lg_expr},\'08_Customer_Master\'!$G$11:$G$502,0)))'
-        )
-        ws.Range(f"L{r}").IndentLevel = 1
-        ws.Range(f"L{r}").Font.Color = bgr(DEEP_SLATE if k == 1 else SLATE_700)
-        ws.Range(f"L{r}").Font.Bold = (k == 1)
-
-        ws.Range(f"N{r}").Formula = (
-            f'=IF(L{r}="","",INDEX(\'08_Customer_Master\'!$A$11:$A$502,'
-            f'MATCH({lg_expr},\'08_Customer_Master\'!$G$11:$G$502,0)))'
-        )
-        ws.Range(f"N{r}").NumberFormat = "0"
-        ws.Range(f"N{r}").HorizontalAlignment = -4108
-        ws.Range(f"N{r}").Font.Color = bgr(MUTED_SLATE)
-
-        ws.Range(f"O{r}").Formula = f'=IF(N{r}="","",COUNTIF(\'06_Bill_Register\'!$D$7:$D$5002,N{r}))'
-        ws.Range(f"O{r}").NumberFormat = "#,##0"
-        ws.Range(f"O{r}").HorizontalAlignment = -4152
-
-        ws.Range(f"P{r}").Formula = f'=IF(L{r}="","",{lg_expr})'
-        ws.Range(f"P{r}").NumberFormat = "#,##0.00"
-        ws.Range(f"P{r}").HorizontalAlignment = -4152
-        ws.Range(f"P{r}").Font.Bold = True
-        ws.Range(f"P{r}").Font.Color = bgr(BUILDX_ORANGE if k == 1 else DEEP_SLATE)
-
-    t5_tot = ws.Range("L39:P39")
-    t5_tot.Interior.Color = bgr(CANVAS_BG)
-    set_grid_borders(t5_tot, BORDER_HAIRLINE, weight=2)
-    ws.Range("L39:O39").Merge()
-    ws.Range("L39").Value = "TOP 5 CUSTOMERS SUBTOTAL"
-    ws.Range("L39").IndentLevel = 1
-    ws.Range("L39").Font.Size = 9
-    ws.Range("L39").Font.Bold = True
-    ws.Range("L39").Font.Color = bgr(SLATE_700)
-    ws.Range("P39").Formula = "=SUM(P34:P38)"
-    ws.Range("P39").NumberFormat = "#,##0.00"
-    ws.Range("P39").HorizontalAlignment = -4152
-    ws.Range("P39").Font.Bold = True
-    ws.Range("P39").Font.Color = bgr(DEEP_SLATE)
-
-    # 5. Charts Row (Rows 10:23)
-    c1_left = float(ws.Range("E10").Left)
-    c1_top = float(ws.Range("E10").Top)
-    c1_width = float(ws.Range("J10").Left) + float(ws.Range("J10").Width) - c1_left
-    c1_height = float(ws.Range("E23").Top) + float(ws.Range("E23").Height) - c1_top
-
-    co1 = ws.ChartObjects().Add(c1_left, c1_top, c1_width, c1_height)
-    co1.Name = "chtMonthlyRevenue"
-    ch1 = co1.Chart
-    ch1.ChartType = 51
-    while ch1.SeriesCollection().Count > 0:
-        ch1.SeriesCollection(1).Delete()
-    s1 = ch1.SeriesCollection().NewSeries()
-    s1.Name = "Grand Total"
-    s1.XValues = ws.Range("E27:E38")
-    s1.Values = ws.Range("H27:H38")
-    s1.Format.Fill.Visible = -1
-    s1.Format.Fill.Solid()
-    s1.Format.Fill.ForeColor.RGB = bgr(BUILDX_ORANGE)
-    s1.Format.Line.Visible = 0
-
-    ch1.HasLegend = False
-    ch1.HasTitle = True
-    ch1.ChartTitle.Text = "Monthly Billed Revenue (2026)"
-    ch1.ChartTitle.Font.Name = "Calibri"
-    ch1.ChartTitle.Font.Size = 11
-    ch1.ChartTitle.Font.Bold = True
-    ch1.ChartTitle.Font.Color = bgr(DEEP_SLATE)
-
-    ch1.ChartArea.Format.Fill.Solid()
-    ch1.ChartArea.Format.Fill.ForeColor.RGB = bgr(PURE_WHITE)
-    ch1.ChartArea.Format.Line.Visible = -1
-    ch1.ChartArea.Format.Line.ForeColor.RGB = bgr(BORDER_HAIRLINE)
-    ch1.ChartArea.Format.Line.Weight = 1.0
-    ch1.PlotArea.Format.Fill.Solid()
-    ch1.PlotArea.Format.Fill.ForeColor.RGB = bgr(PURE_WHITE)
-    ch1.PlotArea.Format.Line.Visible = 0
-    try:
-        co1.RoundedCorners = True
-        co1.ShapeRange.Shadow.Visible = -1
-        co1.ShapeRange.Shadow.OffsetX = 1.5
-        co1.ShapeRange.Shadow.OffsetY = 2.5
-        co1.ShapeRange.Shadow.Blur = 6.0
-        co1.ShapeRange.Shadow.Transparency = 0.80
-    except Exception:
-        pass
-
-    ax_x = ch1.Axes(1)
-    ax_x.TickLabels.Font.Name = "Calibri"
-    ax_x.TickLabels.Font.Size = 8
-    ax_x.TickLabels.Font.Color = bgr(MUTED_SLATE)
-    ax_x.Format.Line.ForeColor.RGB = bgr(BORDER_HAIRLINE)
-
-    ax_y = ch1.Axes(2)
-    ax_y.TickLabels.NumberFormat = "#,##0"
-    ax_y.TickLabels.Font.Name = "Calibri"
-    ax_y.TickLabels.Font.Size = 8.5
-    ax_y.TickLabels.Font.Color = bgr(MUTED_SLATE)
-    ax_y.Format.Line.Visible = 0
-    ax_y.HasMajorGridlines = True
-    ax_y.MajorGridlines.Format.Line.ForeColor.RGB = bgr(BORDER_HAIRLINE)
-    ax_y.MajorGridlines.Format.Line.Weight = 0.75
-
-    c2_left = float(ws.Range("L10").Left)
-    c2_top = float(ws.Range("L10").Top)
-    c2_width = float(ws.Range("P10").Left) + float(ws.Range("P10").Width) - c2_left
-    c2_height = float(ws.Range("L23").Top) + float(ws.Range("L23").Height) - c2_top
-
-    co2 = ws.ChartObjects().Add(c2_left, c2_top, c2_width, c2_height)
-    co2.Name = "chtSalesMix"
-    ch2 = co2.Chart
-    ch2.ChartType = -4120
-    while ch2.SeriesCollection().Count > 0:
-        ch2.SeriesCollection(1).Delete()
-    s2 = ch2.SeriesCollection().NewSeries()
-    s2.Name = "Sales Mix"
-    s2.XValues = ws.Range("L27:L30")
-    s2.Values = ws.Range("N27:N30")
-
-    slice_colors = [BUILDX_ORANGE, CHART_BLUE, EMERALD_TEXT, MUTED_LIGHT]
-    for pt_idx, hex_col in enumerate(slice_colors, start=1):
-        pt = s2.Points(pt_idx)
-        pt.Format.Fill.Visible = -1
-        pt.Format.Fill.Solid()
-        pt.Format.Fill.ForeColor.RGB = bgr(hex_col)
-        pt.Format.Line.Visible = -1
-        pt.Format.Line.ForeColor.RGB = bgr(PURE_WHITE)
-        pt.Format.Line.Weight = 1.5
-
-    s2.ApplyDataLabels()
-    dl = s2.DataLabels()
-    dl.ShowPercentage = True
-    dl.ShowValue = False
-    dl.ShowCategoryName = False
-    dl.ShowSeriesName = False
-    dl.Font.Name = "Calibri"
-    dl.Font.Size = 8.5
-    dl.Font.Bold = True
-    dl.Font.Color = bgr(PURE_WHITE)
-
-    ch2.HasLegend = True
-    ch2.Legend.Position = -4107
-    ch2.Legend.Font.Name = "Calibri"
-    ch2.Legend.Font.Size = 8.5
-    ch2.Legend.Font.Color = bgr(SLATE_700)
-
-    ch2.HasTitle = True
-    ch2.ChartTitle.Text = "Sales Mix by Product Group"
-    ch2.ChartTitle.Font.Name = "Calibri"
-    ch2.ChartTitle.Font.Size = 11
-    ch2.ChartTitle.Font.Bold = True
-    ch2.ChartTitle.Font.Color = bgr(DEEP_SLATE)
-
-    ch2.ChartArea.Format.Fill.Solid()
-    ch2.ChartArea.Format.Fill.ForeColor.RGB = bgr(PURE_WHITE)
-    ch2.ChartArea.Format.Line.Visible = -1
-    ch2.ChartArea.Format.Line.ForeColor.RGB = bgr(BORDER_HAIRLINE)
-    ch2.ChartArea.Format.Line.Weight = 1.0
-    ch2.PlotArea.Format.Fill.Solid()
-    ch2.PlotArea.Format.Fill.ForeColor.RGB = bgr(PURE_WHITE)
-    try:
-        co2.RoundedCorners = True
-        co2.ShapeRange.Shadow.Visible = -1
-        co2.ShapeRange.Shadow.OffsetX = 1.5
-        co2.ShapeRange.Shadow.OffsetY = 2.5
-        co2.ShapeRange.Shadow.Blur = 6.0
-        co2.ShapeRange.Shadow.Transparency = 0.80
-    except Exception:
-        pass
-
-
-# ---------------------------------------------------------------------------
-# Section 4: 15-Year Scaling, 10_Vehicle_Master, Banners, Print, Buttons & CF
-# ---------------------------------------------------------------------------
-
-def scale_workbook_ranges_and_explorer(wb) -> None:
-    """Scale 06_Bill_Register (rows 7..5002) & formulas (to 15002 items) and upgrade 05_Bill_Explorer (2025-2045)."""
-    ws_reg = wb.Worksheets("06_Bill_Register")
-    ws_reg.Range("C7").Formula = '=IF(B7="","",TEXT(B7,"mmmm yyyy"))'
-    ws_reg.Range("E7").Formula = '=IF(D7="","",IFERROR(INDEX(\'08_Customer_Master\'!$C$11:$C$502,MATCH(D7,\'08_Customer_Master\'!$A$11:$A$502,0)),"Unknown"))'
-    ws_reg.Range("H7").Formula = '=IF(A7="","",SUMIFS(\'07_Bill_Items_DB\'!$H$7:$H$15002,\'07_Bill_Items_DB\'!$B$7:$B$15002,A7))'
-    ws_reg.Range("J7").Formula = '=IF(A7="","",ROUND(H7*I7,2))'
-    ws_reg.Range("K7").Formula = '=IF(A7="","",ROUND(H7+J7+M7,2))'
-    ws_reg.Range("M7").Formula = '=IF(A7="","",ROUND(H7*L7,2))'
-    ws_reg.Range("O7").Formula = '=IF(A7="","",UPPER(E7)&"|"&UPPER(F7)&"|"&A7)'
-    ws_reg.Range("P7").Formula = '=IF(AND(A7<>"",C7=\'05_Bill_Explorer\'!$C$7),COUNTIFS($C$7:$C$5002,\'05_Bill_Explorer\'!$C$7,$O$7:$O$5002,"<"&O7)+1,"")'
-
-    for col in ("C", "E", "H", "J", "K", "M", "O", "P"):
-        ws_reg.Range(f"{col}7").AutoFill(Destination=ws_reg.Range(f"{col}7:{col}5002"))
-
-    ws_reg.Range("D7:D5002").NumberFormat = "0"
-    ws_reg.Range("G7:G5002").NumberFormat = "#,##0"
-    ws_reg.Range("H7:H5002").NumberFormat = "#,##0.00"
-    ws_reg.Range("J7:K5002").NumberFormat = "#,##0.00"
-    ws_reg.Range("M7:M5002").NumberFormat = "#,##0.00"
-
-    ws_cust = wb.Worksheets("08_Customer_Master")
-    ws_cust.Range("A8").Formula = "=IF(COUNTA(A11:A5002)=0,1001,MAX(A11:A5002)+1)"
-    tbl_cust = ws_cust.ListObjects("tblCustomers")
-    if tbl_cust.DataBodyRange is not None:
-        n_cust = tbl_cust.DataBodyRange.Rows.Count
-        ws_cust.Range("G11").Formula = "=SUMIFS('06_Bill_Register'!$K$7:$K$5002,'06_Bill_Register'!$D$7:$D$5002,A11)"
-        if n_cust > 1:
-            ws_cust.Range("G11").AutoFill(Destination=ws_cust.Range(f"G11:G{10 + n_cust}"))
-
-    ws_prod = wb.Worksheets("09_Product_Master")
-    tbl_prod = ws_prod.ListObjects("tblProducts")
-    if tbl_prod.DataBodyRange is not None:
-        n_prod = tbl_prod.DataBodyRange.Rows.Count
-        ws_prod.Range("G8").Formula = "=SUMIFS('07_Bill_Items_DB'!$F$7:$F$15002,'07_Bill_Items_DB'!$D$7:$D$15002,B8)"
-        if n_prod > 1:
-            ws_prod.Range("G8").AutoFill(Destination=ws_prod.Range(f"G8:G{7 + n_prod}"))
-
-    # Upgrade 05_Bill_Explorer -> Year Selector (B7: 2025-2045) + Month Name list (A11:A22)
-    ws_exp = wb.Worksheets("05_Bill_Explorer")
-    ws_exp.Range("A7:B7").UnMerge()
-    ws_exp.Range("A7").Value = "YEAR:"
-    ws_exp.Range("A7").Font.Size = 9.5
-    ws_exp.Range("A7").Font.Bold = True
-    ws_exp.Range("A7").Font.Color = bgr(SLATE_700)
-    ws_exp.Range("A7").HorizontalAlignment = -4152  # xlRight
-    ws_exp.Range("A7").VerticalAlignment = -4108
-
-    ws_exp.Range("B7").NumberFormat = "0"
-    ws_exp.Range("B7").Value = 2026
-    ws_exp.Range("B7").HorizontalAlignment = -4108
-    ws_exp.Range("B7").VerticalAlignment = -4108
-    year_list = ",".join(str(y) for y in range(2025, 2046))
-    val_b7 = ws_exp.Range("B7").Validation
-    val_b7.Delete()
-    val_b7.Add(Type=3, AlertStyle=1, Operator=1, Formula1=year_list)
-    val_b7.IgnoreBlank = True
-    val_b7.InCellDropdown = True
-
-    ws_exp.Range("C7").NumberFormat = "@"
-    ws_exp.Range("C7").Value = "July 2026"
-    ws_exp.Range("G7").Formula = "=COUNTIF('06_Bill_Register'!$C$7:$C$5002,$C$7)"
-    ws_exp.Range("J7").Formula = "=SUMIF('06_Bill_Register'!$C$7:$C$5002,$C$7,'06_Bill_Register'!$K$7:$K$5002)"
-
-    month_names = [
-        "January", "February", "March", "April", "May", "June",
-        "July", "August", "September", "October", "November", "December",
-    ]
-    for idx, mname in enumerate(month_names):
-        r_m = 11 + idx
-        ws_exp.Range(f"A{r_m}").NumberFormat = "@"
-        ws_exp.Range(f"A{r_m}").Value = mname
-        ws_exp.Range(f"B{r_m}").Formula = f'=COUNTIF(\'06_Bill_Register\'!$C$7:$C$5002,A{r_m}&" "&$B$7)'
-        ws_exp.Range(f"C{r_m}").Formula = f'=SUMIF(\'06_Bill_Register\'!$C$7:$C$5002,A{r_m}&" "&$B$7,\'06_Bill_Register\'!$K$7:$K$5002)'
-
-    for idx in range(1, 36):
-        r_b = 10 + idx
-        ws_exp.Range(f"F{r_b}").Formula = f'=IFERROR(INDEX(\'06_Bill_Register\'!$A$7:$A$5002,MATCH({idx},\'06_Bill_Register\'!$P$7:$P$5002,0)),"")'
-        ws_exp.Range(f"G{r_b}").Formula = f'=IFERROR(INDEX(\'06_Bill_Register\'!$E$7:$E$5002,MATCH({idx},\'06_Bill_Register\'!$P$7:$P$5002,0)),"")'
-        ws_exp.Range(f"H{r_b}").Formula = f'=IFERROR(INDEX(\'06_Bill_Register\'!$F$7:$F$5002,MATCH({idx},\'06_Bill_Register\'!$P$7:$P$5002,0)),"")'
-        ws_exp.Range(f"I{r_b}").Formula = f'=IFERROR(INDEX(\'06_Bill_Register\'!$B$7:$B$5002,MATCH({idx},\'06_Bill_Register\'!$P$7:$P$5002,0)),"")'
-        ws_exp.Range(f"J{r_b}").Formula = f'=IFERROR(INDEX(\'06_Bill_Register\'!$K$7:$K$5002,MATCH({idx},\'06_Bill_Register\'!$P$7:$P$5002,0)),"")'
-        ws_exp.Range(f"K{r_b}").Formula = f'=IFERROR(INDEX(\'06_Bill_Register\'!$N$7:$N$5002,MATCH({idx},\'06_Bill_Register\'!$P$7:$P$5002,0)),"")'
-
-
-def create_vehicle_master_sheet(wb) -> None:
-    """Create 10_Vehicle_Master with tblVehicles Excel Table seeded from 06_Bill_Register."""
-    for idx in range(wb.Worksheets.Count, 0, -1):
-        if wb.Worksheets(idx).Name == "10_Vehicle_Master":
-            wb.Worksheets(idx).Delete()
-            break
-
-    ws_prod = wb.Worksheets("09_Product_Master")
-    ws_veh = wb.Worksheets.Add()
-    ws_veh.Name = "10_Vehicle_Master"
-    ws_veh.Move(None, wb.Worksheets("09_Product_Master"))
-    ws_veh.Activate()
-    wb.Application.ActiveWindow.DisplayGridlines = True
-
-    ws_veh.Cells.Font.Name = "Calibri"
-    ws_veh.Cells.Font.Size = 10
-    ws_veh.Cells.Font.Color = bgr(DEEP_SLATE)
-
-    for col, w in (("A", 22.0), ("B", 13.0), ("C", 32.0), ("D", 26.0), ("E", 20.0), ("F", 18.0)):
-        ws_veh.Columns(col).ColumnWidth = w
-
-    ws_veh.Rows(3).RowHeight = 20.0
-    ws_veh.Rows(4).RowHeight = 20.0
-    ws_veh.Rows(5).RowHeight = 26.0
-    ws_veh.Rows(6).RowHeight = 20.0
-    ws_veh.Rows(7).RowHeight = 20.0
-    ws_veh.Rows(8).RowHeight = 24.0
-    ws_veh.Rows(9).RowHeight = 8.0
-    ws_veh.Rows(10).RowHeight = 22.0
-
-    # Banner (Row 3-4)
-    ws_veh.Range("A3:F4").Merge()
-    ws_veh.Range("A3").Value = "M/S SARKER BROTHERS FILLING STATION — CUSTOMER VEHICLE REGISTRY"
-    ws_veh.Range("A3:F4").VerticalAlignment = -4108
-    ws_veh.Range("A3:F4").HorizontalAlignment = -4131
-    ws_veh.Range("A3").IndentLevel = 1
-
-    # Row 5: Subtle GitHub Sample CSV Hyperlink Fallback (C5:D5) + Canvas Bar for Download Button (E5:F5)
-    ws_veh.Range("A5:F5").Interior.Color = bgr(CANVAS_BG)
-    ws_veh.Range("C5:D5").Merge()
-    ws_veh.Hyperlinks.Add(
-        Anchor=ws_veh.Range("C5"),
-        Address="https://raw.githubusercontent.com/buildxit/buildx-pump-billing/main/Release/BuildX_Vehicle_Import_Sample.csv",
-        TextToDisplay="Sample CSV Link: BuildX_Vehicle_Import_Sample.csv",
-    )
-    ws_veh.Range("C5").Font.Name = "Calibri"
-    ws_veh.Range("C5").Font.Size = 8.5
-    ws_veh.Range("C5").Font.Italic = True
-    ws_veh.Range("C5").Font.Underline = True
-    ws_veh.Range("C5").Font.Color = bgr(SLATE_700)
-    ws_veh.Range("C5").HorizontalAlignment = -4152
-    ws_veh.Range("C5").VerticalAlignment = -4108
-
-    # Quick Add Strip (Rows 6-8)
-    ws_veh.Range("A6:F6").Merge()
-    ws_veh.Range("A6").Value = "QUICK ADD VEHICLE (Select Customer ID, enter Vehicle / Gari No. & click '+ Add Vehicle')"
-    ws_veh.Range("A6:F6").Interior.Color = bgr(BUILDX_ORANGE_SOFT)
-    ws_veh.Range("A6:F6").Font.Color = bgr(DEEP_SLATE)
-    ws_veh.Range("A6:F6").Font.Bold = True
-    ws_veh.Range("A6:F6").Font.Size = 9.5
-    ws_veh.Range("A6").IndentLevel = 1
-    ws_veh.Range("A6:F6").VerticalAlignment = -4108
-
-    qa_headers = (
-        ("A7", "Customer ID"),
-        ("B7", "Customer Name"),
-        ("C7", "Vehicle / Gari No."),
-        ("D7", "Vehicle Type / Note"),
-        ("E7", "Status"),
-        ("F7", "Action"),
-    )
-    for addr, txt in qa_headers:
-        ws_veh.Range(addr).Value = txt
-    ws_veh.Range("A7:F7").HorizontalAlignment = -4108
-    ws_veh.Range("A7:F7").VerticalAlignment = -4108
-
-    ws_veh.Range("A8:E8").Interior.Color = bgr(PURE_WHITE)
-    ws_veh.Range("F8").Interior.Color = bgr(CANVAS_BG)
-    set_grid_borders(ws_veh.Range("A7:F8"), BORDER_SLATE, weight=2)
-
-    ws_veh.Range("A8").NumberFormat = "0"
-    ws_veh.Range("A8").HorizontalAlignment = -4108
-    val_a8 = ws_veh.Range("A8").Validation
-    val_a8.Delete()
-    val_a8.Add(Type=3, AlertStyle=2, Operator=1, Formula1="='08_Customer_Master'!$A$11:$A$502")
-    val_a8.IgnoreBlank = True
-    val_a8.InCellDropdown = True
-    val_a8.ShowError = False
-
-    ws_veh.Range("B8").Formula = '=IF(A8="","",IFERROR(INDEX(\'08_Customer_Master\'!$C$11:$C$502,MATCH(A8,\'08_Customer_Master\'!$A$11:$A$502,0)),"Not Found"))'
-    ws_veh.Range("B8").HorizontalAlignment = -4131
-    ws_veh.Range("C8:D8").NumberFormat = "@"
-    ws_veh.Range("C8:D8").HorizontalAlignment = -4131
-    ws_veh.Range("E8").Value = "Active"
-    ws_veh.Range("E8").HorizontalAlignment = -4108
-    val_e8 = ws_veh.Range("E8").Validation
-    val_e8.Delete()
-    val_e8.Add(Type=3, AlertStyle=1, Operator=1, Formula1="Active,Inactive")
-    val_e8.IgnoreBlank = True
-    val_e8.InCellDropdown = True
-
-    # Table Header Row 10
-    tbl_headers = ("Vehicle Key", "Customer ID", "Customer Name", "Vehicle / Gari No.", "Vehicle Type / Note", "Status")
-    for idx, htxt in enumerate(tbl_headers, start=1):
-        c = ws_veh.Cells(10, idx)
-        c.Value = htxt
-        c.Font.Size = 9.5
-        c.Font.Bold = True
-        c.HorizontalAlignment = -4108 if idx in (2, 6) else -4131
-        c.VerticalAlignment = -4108
-
-    # Pre-seed unique (Customer ID, Vehicle No) pairs from 06_Bill_Register
-    ws_reg = wb.Worksheets("06_Bill_Register")
-    last_reg = ws_reg.Cells(ws_reg.Rows.Count, "A").End(-4162).Row
-    reg_vals = ws_reg.Range(f"D7:F{max(7, last_reg)}").Value
-    if reg_vals is not None and not isinstance(reg_vals, tuple):
-        reg_vals = ((reg_vals,),)
-
-    seen_pairs: set[tuple[str, str]] = set()
-    seeded_rows: list[tuple[int | str, str]] = []
-    if reg_vals:
-        for row_tup in reg_vals:
-            if not isinstance(row_tup, tuple) or len(row_tup) < 3:
-                continue
-            cid, _, veh = row_tup[0], row_tup[1], row_tup[2]
-            if cid is None or veh is None:
-                continue
-            cid_s = str(int(cid)) if isinstance(cid, float) and cid.is_integer() else str(cid).strip()
-            veh_s = str(veh).strip()
-            if not cid_s or not veh_s:
-                continue
-            key = (cid_s, veh_s.upper())
-            if key not in seen_pairs:
-                seen_pairs.add(key)
-                cid_val: int | str = int(cid_s) if cid_s.isdigit() else cid_s
-                seeded_rows.append((cid_val, veh_s))
-
-    for offset, (cid_val, veh_s) in enumerate(seeded_rows):
-        r_num = 11 + offset
-        ws_veh.Rows(r_num).RowHeight = 20.0
-        ws_veh.Cells(r_num, 1).Formula = f'=IF(OR(B{r_num}="",D{r_num}=""),"",B{r_num}&"|"&UPPER(TRIM(D{r_num})))'
-        ws_veh.Cells(r_num, 2).NumberFormat = "0"
-        ws_veh.Cells(r_num, 2).Value = cid_val
-        ws_veh.Cells(r_num, 2).HorizontalAlignment = -4108
-        ws_veh.Cells(r_num, 3).Formula = f'=IF(B{r_num}="","",IFERROR(INDEX(\'08_Customer_Master\'!$C$11:$C$502,MATCH(B{r_num},\'08_Customer_Master\'!$A$11:$A$502,0)),"Unknown"))'
-        ws_veh.Cells(r_num, 4).NumberFormat = "@"
-        ws_veh.Cells(r_num, 4).Value = veh_s
-        ws_veh.Cells(r_num, 5).Value = ""
-        ws_veh.Cells(r_num, 6).Value = "Active"
-        ws_veh.Cells(r_num, 6).HorizontalAlignment = -4108
-
-    last_tbl_row = max(11, 10 + len(seeded_rows))
-    tbl_obj = ws_veh.ListObjects.Add(1, ws_veh.Range(f"A10:F{last_tbl_row}"), None, 1)
-    tbl_obj.Name = "tblVehicles"
-    try:
-        tbl_obj.TableStyle = "TableStyleLight1"
-    except Exception:
-        pass
-    tbl_obj.Range.Font.Name = "Calibri"
-
-
-def expand_customer_master_tax_columns(wb) -> None:
-    """Append Default VAT % (H), Default IT % (I), Opening B/F (J), B/F Date (K), TIN (L), BIN (M) to 08_Customer_Master."""
-    ws = wb.Worksheets("08_Customer_Master")
-    tbl = ws.ListObjects("tblCustomers")
-
-    existing_cols = [tbl.ListColumns(i).Name for i in range(1, tbl.ListColumns.Count + 1)]
-    for col_name in ("Default VAT %", "Default IT %", "Opening B/F", "B/F Date", "TIN", "BIN"):
-        if col_name not in existing_cols:
-            c = tbl.ListColumns.Add()
-            c.Name = col_name
-
-    ws.Columns("H").ColumnWidth = 13.0
-    ws.Columns("I").ColumnWidth = 13.0
-    ws.Columns("J").ColumnWidth = 15.0
-    ws.Columns("K").ColumnWidth = 13.5
-    ws.Columns("L").ColumnWidth = 17.0
-    ws.Columns("M").ColumnWidth = 17.5
-
-    # Initialize tax & B/F defaults (0.0% VAT/IT for all; 5%/1% for Customer 1001; Opening B/F = 0.00; blank TIN/BIN)
-    if tbl.DataBodyRange is not None:
-        n_rows = tbl.DataBodyRange.Rows.Count
-        tax_rng = ws.Range(f"H11:I{10 + n_rows}")
-        tax_rng.Value = 0.0
-        tax_rng.NumberFormat = "0.0%"
-        tax_rng.HorizontalAlignment = -4152
-
-        bf_rng = ws.Range(f"J11:J{10 + n_rows}")
-        bf_rng.Value = 0.0
-        bf_rng.NumberFormat = "#,##0.00"
-        bf_rng.HorizontalAlignment = -4152
-
-        bfd_rng = ws.Range(f"K11:K{10 + n_rows}")
-        bfd_rng.ClearContents()
-        bfd_rng.NumberFormat = "dd-mmm-yyyy"
-        bfd_rng.HorizontalAlignment = -4108
-
-        tb_rng = ws.Range(f"L11:M{10 + n_rows}")
-        tb_rng.ClearContents()
-        tb_rng.NumberFormat = "@"
-        tb_rng.HorizontalAlignment = -4131
-
-        cust_ids = ws.Range(f"A11:A{10 + n_rows}").Value
-        if not isinstance(cust_ids, tuple):
-            cust_ids = ((cust_ids,),)
-        for idx, row_t in enumerate(cust_ids, start=11):
-            val = row_t[0] if isinstance(row_t, tuple) else row_t
-            if val is not None and str(val).split(".")[0].strip() == "1001":
-                ws.Range(f"H{idx}").Value = 0.05
-                ws.Range(f"I{idx}").Value = 0.01
-
-    # Row 5: Subtle GitHub Sample CSV Hyperlink Fallback (H5:K5) + Canvas Bar for Download Button (L5:M5)
-    ws.Rows(5).RowHeight = 26.0
-    ws.Range("A5:M5").Interior.Color = bgr(CANVAS_BG)
-    ws.Range("H5:K5").Merge()
-    ws.Hyperlinks.Add(
-        Anchor=ws.Range("H5"),
-        Address="https://raw.githubusercontent.com/buildxit/buildx-pump-billing/main/Release/BuildX_Customer_Import_Sample.csv",
-        TextToDisplay="Sample CSV Link: BuildX_Customer_Import_Sample.csv",
-    )
-    ws.Range("H5").Font.Name = "Calibri"
-    ws.Range("H5").Font.Size = 8.5
-    ws.Range("H5").Font.Italic = True
-    ws.Range("H5").Font.Underline = True
-    ws.Range("H5").Font.Color = bgr(SLATE_700)
-    ws.Range("H5").HorizontalAlignment = -4152
-    ws.Range("H5").VerticalAlignment = -4108
-
-    # Update Banner (A3:M4) and Quick Add Strip (Rows 6:8)
-    ws.Range("A3:M4").UnMerge()
-    ws.Range("A3:M4").Merge()
-    ws.Range("A6:M6").UnMerge()
-    ws.Range("A6:M6").Merge()
-
-    ws.Range("G7").Value = "Auto Billed"
-    ws.Range("H7").Value = "Default VAT %"
-    ws.Range("I7").Value = "Default IT %"
-    ws.Range("J7").Value = "Opening B/F"
-    ws.Range("K7").Value = "B/F Date"
-    ws.Range("L7").Value = "Action"
-    ws.Range("M7").Value = "Bulk Import"
-    ws.Range("G7:M7").HorizontalAlignment = -4108
-    ws.Range("G7:M7").VerticalAlignment = -4108
-
-    ws.Range("G8").ClearContents()
-    ws.Range("G8").Interior.Color = bgr(CANVAS_BG)
-    ws.Range("H8").Value = 0.0
-    ws.Range("I8").Value = 0.0
-    ws.Range("H8:I8").NumberFormat = "0.0%"
-    ws.Range("H8:I8").HorizontalAlignment = -4152
-    ws.Range("J8").Value = 0.0
-    ws.Range("J8").NumberFormat = "#,##0.00"
-    ws.Range("J8").HorizontalAlignment = -4152
-    ws.Range("K8").ClearContents()
-    ws.Range("K8").NumberFormat = "dd-mmm-yyyy"
-    ws.Range("K8").HorizontalAlignment = -4108
-    ws.Range("L8:M8").Interior.Color = bgr(CANVAS_BG)
-
-
-def create_payment_register_sheet(wb) -> None:
-    """Create 11_Payment_Register with tblPayments Excel Table for Cash/Cheque/Bank Transfer receipts."""
-    for idx in range(wb.Worksheets.Count, 0, -1):
-        if wb.Worksheets(idx).Name == "11_Payment_Register":
-            wb.Worksheets(idx).Delete()
-            break
-
-    ws = wb.Worksheets.Add()
-    ws.Name = "11_Payment_Register"
-    ws.Move(None, wb.Worksheets("10_Vehicle_Master"))
-    ws.Activate()
-
-    ws.Cells.Font.Name = "Calibri"
-    ws.Cells.Font.Size = 10
-    ws.Cells.Font.Color = bgr(DEEP_SLATE)
-    ws.Range("A3:P60").Interior.Color = bgr(CANVAS_BG)
-
-    col_widths = {
-        "A": 16.0, "B": 13.5, "C": 12.0, "D": 28.0, "E": 14.0,
-        "F": 18.0, "G": 20.0, "H": 24.0, "I": 16.0, "J": 15.0, "K": 14.0,
-    }
-    for col, w in col_widths.items():
-        ws.Columns(col).ColumnWidth = w
-
-    ws.Rows(3).RowHeight = 20.0
-    ws.Rows(4).RowHeight = 20.0
-    ws.Rows(5).RowHeight = 28.0
-    ws.Rows(6).RowHeight = 22.0
-    ws.Rows(7).RowHeight = 20.0
-
-    ws.Range("A3:K4").Merge()
-    ws.Range("A3").Value = "CUSTOMER PAYMENT REGISTER — CASH, CHEQUE & IT DEDUCTION"
-    ws.Range("A3:K4").VerticalAlignment = -4108
-    ws.Range("A3:K4").HorizontalAlignment = -4131
-    ws.Range("A3").IndentLevel = 1
-
-    ws.Range("C5:K5").Merge()
-    ws.Range("C5").Value = "Click '+ Receive Payment' to record Cash, Cheque, Bank Transfer & IT Deduction (automatically updates Customer Ledger & Due Report)."
-    ws.Range("C5").Font.Size = 9.0
-    ws.Range("C5").Font.Color = bgr(SLATE_700)
-    ws.Range("C5").VerticalAlignment = -4108
-
-    headers = (
-        "Receipt No", "Payment Date", "Customer ID", "Customer Name", "Payment Mode",
-        "Cheque / Ref No", "Bank Name", "Description / Remarks", "Amount Received", "Entered By", "IT Deduction",
-    )
-    for col_idx, htxt in enumerate(headers, start=1):
-        c = ws.Cells(6, col_idx)
-        c.Value = htxt
-        c.Font.Size = 9.5
-        c.Font.Bold = True
-        c.HorizontalAlignment = -4152 if col_idx in (9, 11) else (-4108 if col_idx in (2, 3, 5) else -4131)
-        c.VerticalAlignment = -4108
-
-    # Seed row 7 empty placeholder so tblPayments initializes cleanly with proper formats
-    ws.Range("B7").NumberFormat = "dd-mmm-yyyy"
-    ws.Range("C7").NumberFormat = "0"
-    ws.Range("D7").Formula = '=IF(C7="","",IFERROR(INDEX(\'08_Customer_Master\'!$C$11:$C$502,MATCH(C7,\'08_Customer_Master\'!$A$11:$A$502,0)),"Unknown"))'
-    ws.Range("F7").NumberFormat = "@"
-    ws.Range("I7").NumberFormat = "#,##0.00"
-    ws.Range("I7").HorizontalAlignment = -4152
-    ws.Range("K7").NumberFormat = "#,##0.00"
-    ws.Range("K7").HorizontalAlignment = -4152
-
-    tbl = ws.ListObjects.Add(1, ws.Range("A6:K7"), None, 1)
-    tbl.Name = "tblPayments"
-    try:
-        tbl.TableStyle = "TableStyleLight1"
-    except Exception:
-        pass
-    tbl.Range.Font.Name = "Calibri"
-
-
-def create_customer_ledger_sheet(wb) -> None:
-    """Create 12_Customer_Ledger with monochrome printable A4 Portrait statement (A3:I45+)."""
-    for idx in range(wb.Worksheets.Count, 0, -1):
-        if wb.Worksheets(idx).Name == "12_Customer_Ledger":
-            wb.Worksheets(idx).Delete()
-            break
-
-    ws = wb.Worksheets.Add()
-    ws.Name = "12_Customer_Ledger"
-    ws.Move(None, wb.Worksheets("11_Payment_Register"))
-    ws.Activate()
-
-    ws.Cells.Font.Name = "Calibri"
-    ws.Cells.Font.Size = 9.5
-    ws.Cells.Font.Color = bgr(PURE_BLACK)
-    ws.Range("A3:I60").Interior.Color = bgr(PURE_WHITE)
-    ws.Range("J3:P60").Interior.Color = bgr(CANVAS_BG)
-
-    col_widths = {
-        "A": 12.5, "B": 16.0, "C": 10.5, "D": 18.0,
-        "E": 15.0, "F": 15.0, "G": 14.0, "H": 14.0, "I": 15.5,
-        "J": 2.5, "K": 14.0, "L": 14.0,
-    }
-    for col, w in col_widths.items():
-        ws.Columns(col).ColumnWidth = w
-
-    ws.Rows(3).RowHeight = 25.0
-    ws.Rows(4).RowHeight = 19.0
-    ws.Rows(5).RowHeight = 20.0
-    ws.Rows(6).RowHeight = 22.0
-    ws.Rows(7).RowHeight = 22.0
-    ws.Rows(8).RowHeight = 6.0
-    ws.Rows(9).RowHeight = 16.0
-    ws.Rows(10).RowHeight = 22.0
-    ws.Rows(11).RowHeight = 24.0
-
-    # Strict 4-Tier Corporate Print Header synced to Active Owner Account (Rows 3-6)
-    ws.Range("A3:I3").Merge()
-    ws.Range("A3").Formula = "=IFERROR(INDEX(Settings!$C$43:$C$50,MATCH('03_Credit_Memo'!$O$37,Settings!$B$43:$B$50,0)),Settings!C6)"
-    ws.Range("A3:I3").Font.Size = 16
-    ws.Range("A3:I3").Font.Bold = True
-    ws.Range("A3:I3").Font.Color = bgr(PURE_BLACK)
-    ws.Range("A3:I3").WrapText = True
-    ws.Range("A3:I3").HorizontalAlignment = -4108
-    ws.Range("A3:I3").VerticalAlignment = -4108
-
-    ws.Rows(4).RowHeight = 28.0
-    ws.Rows(5).RowHeight = 28.0
-    ws.Range("A4:I4").Merge()
-    ws.Range("A4").Formula = '=IF(TRIM(Settings!C18)<>"",Settings!C18&CHAR(10),"")&IFERROR(INDEX(Settings!$D$43:$D$50,MATCH(\'03_Credit_Memo\'!$O$37,Settings!$B$43:$B$50,0)),Settings!C7)'
-    ws.Range("A4:I4").Font.Size = 9.5
-    ws.Range("A4:I4").Font.Bold = False
-    ws.Range("A4:I4").Font.Color = bgr("#334155")
-    ws.Range("A4:I4").WrapText = True
-    ws.Range("A4:I4").HorizontalAlignment = -4108
-    ws.Range("A4:I4").VerticalAlignment = -4108
-
-    ws.Range("A5:I5").Merge()
-    ws.Range("A5").Formula = '=IFERROR(INDEX(Settings!$E$43:$E$50,MATCH(\'03_Credit_Memo\'!$O$37,Settings!$B$43:$B$50,0)),Settings!C8&"  |  "&Settings!C9&CHAR(10)&"TIN: "&Settings!C10&"  •  BIN: "&Settings!C11&IF(TRIM(Settings!C19)<>"","  •  Trade License: "&Settings!C19,""))'
-    ws.Range("A5:I5").Font.Size = 9.0
-    ws.Range("A5:I5").Font.Color = bgr("#475569")
-    ws.Range("A5:I5").WrapText = True
-    ws.Range("A5:I5").HorizontalAlignment = -4108
-    ws.Range("A5:I5").VerticalAlignment = -4108
-
-    ws.Range("A6:I6").Merge()
-    ws.Range("A6").Value = "CUSTOMER LEDGER"
-    ws.Range("A6:I6").Font.Size = 12.0
-    ws.Range("A6:I6").Font.Bold = True
-    ws.Range("A6:I6").Font.Color = bgr(PURE_BLACK)
-    ws.Range("A6:I6").WrapText = True
-    ws.Range("A6:I6").HorizontalAlignment = -4108
-    ws.Range("A6:I6").VerticalAlignment = -4108
-    b_hdr = ws.Range("A6:I6").Borders(9)
-    b_hdr.LineStyle = 1
-    b_hdr.Weight = -4138
-    b_hdr.Color = bgr(PURE_BLACK)
-
-    # Row 7: Filter Inputs (B7 Cust ID, D7:F7 Name formula, H7 From, I7 To)
-    ws.Range("A7").Value = "Cust ID:"
-    ws.Range("A7").Font.Size = 9
-    ws.Range("A7").Font.Bold = True
-    ws.Range("A7").Font.Color = bgr(PRINT_GRAY_600)
-    ws.Range("A7").HorizontalAlignment = -4152
-
-    ws.Range("B7").NumberFormat = "0"
-    ws.Range("B7").Value = 1001
-    ws.Range("B7").Font.Size = 10
-    ws.Range("B7").Font.Bold = True
-    ws.Range("B7").HorizontalAlignment = -4108
-    val_b7 = ws.Range("B7").Validation
-    val_b7.Delete()
-    val_b7.Add(Type=3, AlertStyle=2, Operator=1, Formula1="='08_Customer_Master'!$A$11:$A$502")
-    val_b7.IgnoreBlank = True
-    val_b7.InCellDropdown = True
-    val_b7.ShowError = False
-
-    ws.Range("C7").Value = "Customer:"
-    ws.Range("C7").Font.Size = 9
-    ws.Range("C7").Font.Bold = True
-    ws.Range("C7").Font.Color = bgr(PRINT_GRAY_600)
-    ws.Range("C7").HorizontalAlignment = -4152
-
-    ws.Range("D7:F7").Merge()
-    ws.Range("D7").Formula = '=IF(B7="","",IFERROR(INDEX(\'08_Customer_Master\'!$C$11:$C$502,MATCH(B7,\'08_Customer_Master\'!$A$11:$A$502,0)),"Not Found"))'
-    ws.Range("D7:F7").Font.Size = 10
-    ws.Range("D7:F7").Font.Bold = True
-    ws.Range("D7:F7").HorizontalAlignment = -4131
-
-    ws.Range("G7").Value = "From / To:"
-    ws.Range("G7").Font.Size = 8.5
-    ws.Range("G7").Font.Bold = True
-    ws.Range("G7").Font.Color = bgr(PRINT_GRAY_600)
-    ws.Range("G7").HorizontalAlignment = -4152
-
-    ws.Range("H7:I7").NumberFormat = "dd-mmm-yyyy"
-    ws.Range("H7:I7").HorizontalAlignment = -4108
-    ws.Range("H7:I7").Font.Size = 9
-    ws.Range("A7:I7").VerticalAlignment = -4108
-    b_r7 = ws.Range("A7:I7").Borders(9)
-    b_r7.LineStyle = 1
-    b_r7.Weight = 2
-    b_r7.Color = bgr(PRINT_BORDER_200)
-
-    # Row 9-10: Clean Monochrome KPI Summary Strip
-    kpi_blocks = (
-        ("A9:B9", "A10:B10", "OPENING B/F", "#,##0.00"),
-        ("C9:D9", "C10:D10", "TOTAL BILLED (DEBIT)", "#,##0.00"),
-        ("E9:G9", "E10:G10", "TOTAL PAID & IT (CREDIT)", "#,##0.00"),
-        ("H9:I9", "H10:I10", "PRESENT DUE BALANCE", "#,##0.00"),
-    )
-    for lbl_a, val_a, title_t, nfmt in kpi_blocks:
-        ws.Range(lbl_a).Merge()
-        ws.Range(lbl_a.split(":")[0]).Value = title_t
-        ws.Range(lbl_a).Font.Size = 8
-        ws.Range(lbl_a).Font.Bold = True
-        ws.Range(lbl_a).Font.Color = bgr(PRINT_GRAY_600)
-        ws.Range(lbl_a).HorizontalAlignment = -4108
-
-        ws.Range(val_a).Merge()
-        top_c = ws.Range(val_a.split(":")[0])
-        top_c.Value = 0.0
-        top_c.NumberFormat = nfmt
-        ws.Range(val_a).Font.Size = 11.5
-        ws.Range(val_a).Font.Bold = True
-        ws.Range(val_a).Font.Color = bgr(PURE_BLACK)
-        ws.Range(val_a).HorizontalAlignment = -4108
-        set_outer_border(ws.Range(f"{lbl_a.split(':')[0]}:{val_a.split(':')[1]}"), PRINT_BORDER_300, weight=2)
-
-    # Row 11: Table Headers
-    ws.Range("E11:F11").Merge()
-    hdrs = (
-        ("A11", "DATE", -4108),
-        ("B11", "REF / MEMO NO.", -4131),
-        ("C11", "TYPE", -4108),
-        ("D11", "VEHICLE / CHEQUE", -4131),
-        ("E11", "DESCRIPTION / MONTH", -4131),
-        ("G11", "DEBIT (BILL)", -4152),
-        ("H11", "CREDIT (PAID)", -4152),
-        ("I11", "BALANCE", -4152),
-    )
-    for addr, txt, ha in hdrs:
-        c = ws.Range(addr)
-        c.Value = txt
-        c.Font.Size = 8.5
-        c.Font.Bold = True
-        c.HorizontalAlignment = ha
-        c.VerticalAlignment = -4108
-    for edge, wt in ((8, -4138), (9, -4138)):
-        b = ws.Range("A11:I11").Borders(edge)
-        b.LineStyle = 1
-        b.Weight = wt
-        b.Color = bgr(PURE_BLACK)
-
-    # Non-print Action Panel Header (K3:L4)
-    ws.Range("K3:L4").Merge()
-    ws.Range("K3").Value = "LEDGER ACTIONS"
-    ws.Range("K3").Font.Size = 10
-    ws.Range("K3").Font.Bold = True
-    ws.Range("K3").Font.Color = bgr(DEEP_SLATE)
-    ws.Range("K3").HorizontalAlignment = -4108
-    ws.Range("K3").VerticalAlignment = -4108
-    ws.Range("K3:L4").Interior.Color = bgr(PEARL_SLATE)
-    b_p = ws.Range("K4:L4").Borders(9)
-    b_p.LineStyle = 1
-    b_p.Weight = -4138
-    b_p.Color = bgr(BUILDX_ORANGE)
-
-
-def create_due_report_sheet(wb) -> None:
-    """Create 13_Due_Report with KPI summary, filter/sort buttons, and click-to-ledger grid."""
-    for idx in range(wb.Worksheets.Count, 0, -1):
-        if wb.Worksheets(idx).Name == "13_Due_Report":
-            wb.Worksheets(idx).Delete()
-            break
-
-    ws = wb.Worksheets.Add()
-    ws.Name = "13_Due_Report"
-    ws.Move(None, wb.Worksheets("12_Customer_Ledger"))
-    ws.Activate()
-
-    ws.Cells.Font.Name = "Calibri"
-    ws.Cells.Font.Size = 9.5
-    ws.Cells.Font.Color = bgr(DEEP_SLATE)
-    ws.Range("A3:P60").Interior.Color = bgr(CANVAS_BG)
-
-    col_widths = {
-        "A": 6.5, "B": 10.5, "C": 27.0, "D": 14.0, "E": 14.5,
-        "F": 13.5, "G": 14.5, "H": 18.5, "I": 14.5, "J": 10.5, "K": 13.5,
-    }
-    for col, w in col_widths.items():
-        ws.Columns(col).ColumnWidth = w
-
-    ws.Rows(3).RowHeight = 25.0
-    ws.Rows(4).RowHeight = 19.0
-    ws.Rows(5).RowHeight = 20.0
-    ws.Rows(6).RowHeight = 22.0
-    ws.Rows(7).RowHeight = 16.0
-    ws.Rows(8).RowHeight = 23.0
-    ws.Rows(9).RowHeight = 28.0
-    ws.Rows(10).RowHeight = 24.0
-    ws.Rows(11).RowHeight = 28.0
-
-    # Strict 4-Tier Corporate Print Header across printable width A3:J6 (synced to Active Owner Account)
-    ws.Range("A3:J6").Interior.Color = bgr(PURE_WHITE)
-    ws.Range("A3:J3").Merge()
-    ws.Range("A3").Formula = "=IFERROR(INDEX(Settings!$C$43:$C$50,MATCH('03_Credit_Memo'!$O$37,Settings!$B$43:$B$50,0)),Settings!C6)"
-    ws.Range("A3:J3").Font.Size = 16
-    ws.Range("A3:J3").Font.Bold = True
-    ws.Range("A3:J3").Font.Color = bgr(PURE_BLACK)
-    ws.Range("A3:J3").WrapText = True
-    ws.Range("A3:J3").HorizontalAlignment = -4108
-    ws.Range("A3:J3").VerticalAlignment = -4108
-
-    ws.Rows(4).RowHeight = 28.0
-    ws.Rows(5).RowHeight = 28.0
-    ws.Range("A4:J4").Merge()
-    ws.Range("A4").Formula = '=IF(TRIM(Settings!C18)<>"",Settings!C18&CHAR(10),"")&IFERROR(INDEX(Settings!$D$43:$D$50,MATCH(\'03_Credit_Memo\'!$O$37,Settings!$B$43:$B$50,0)),Settings!C7)'
-    ws.Range("A4:J4").Font.Size = 9.5
-    ws.Range("A4:J4").Font.Bold = False
-    ws.Range("A4:J4").Font.Color = bgr("#334155")
-    ws.Range("A4:J4").WrapText = True
-    ws.Range("A4:J4").HorizontalAlignment = -4108
-    ws.Range("A4:J4").VerticalAlignment = -4108
-
-    ws.Range("A5:J5").Merge()
-    ws.Range("A5").Formula = '=IFERROR(INDEX(Settings!$E$43:$E$50,MATCH(\'03_Credit_Memo\'!$O$37,Settings!$B$43:$B$50,0)),Settings!C8&"  |  "&Settings!C9&CHAR(10)&"TIN: "&Settings!C10&"  •  BIN: "&Settings!C11&IF(TRIM(Settings!C19)<>"","  •  Trade License: "&Settings!C19,""))'
-    ws.Range("A5:J5").Font.Size = 9.0
-    ws.Range("A5:J5").Font.Color = bgr("#475569")
-    ws.Range("A5:J5").WrapText = True
-    ws.Range("A5:J5").HorizontalAlignment = -4108
-    ws.Range("A5:J5").VerticalAlignment = -4108
-
-    ws.Range("A6:J6").Merge()
-    ws.Range("A6").Value = "DUE REPORT"
-    ws.Range("A6:J6").Font.Size = 12.0
-    ws.Range("A6:J6").Font.Bold = True
-    ws.Range("A6:J6").Font.Color = bgr(PURE_BLACK)
-    ws.Range("A6:J6").WrapText = True
-    ws.Range("A6:J6").HorizontalAlignment = -4108
-    ws.Range("A6:J6").VerticalAlignment = -4108
-    b_due_hdr = ws.Range("A6:J6").Borders(9)
-    b_due_hdr.LineStyle = 1
-    b_due_hdr.Weight = -4138
-    b_due_hdr.Color = bgr(PURE_BLACK)
-
-    # Row 7-8: 5 Summary KPI Cards across A:K
-    due_kpis = (
-        ("A7:B7", "A8:B8", "CUSTOMERS WITH DUE", "0", BUILDX_ORANGE),
-        ("C7:D7", "C8:D8", "TOTAL B/F", "#,##0.00", SLATE_700),
-        ("E7:F7", "E8:F8", "RECEIVED & IT DED", "#,##0.00", EMERALD_TEXT),
-        ("G7:H7", "G8:H8", "BILL AMT (MONTH)", "#,##0.00", SOFT_BLUE),
-        ("I7:K7", "I8:K8", "TOTAL PRESENT DUE", "#,##0.00", CRIMSON_TEXT),
-    )
-    for l_addr, v_addr, lbl_t, nfmt, top_c in due_kpis:
-        card = ws.Range(f"{l_addr.split(':')[0]}:{v_addr.split(':')[1]}")
-        card.Interior.Color = bgr(PURE_WHITE)
-        set_neumorphic_card_borders(card)
-        tb = card.Borders(8)
-        tb.LineStyle = 1
-        tb.Weight = 4
-        tb.Color = bgr(top_c)
-
-        ws.Range(l_addr).Merge()
-        lc = ws.Range(l_addr.split(":")[0])
-        lc.Value = lbl_t
-        lc.Font.Size = 8
-        lc.Font.Bold = True
-        lc.Font.Color = bgr(MUTED_SLATE)
-        lc.HorizontalAlignment = -4108
-
-        ws.Range(v_addr).Merge()
-        vc = ws.Range(v_addr.split(":")[0])
-        vc.Value = 0
-        vc.NumberFormat = nfmt
-        vc.Font.Size = 12
-        vc.Font.Bold = True
-        vc.Font.Color = bgr(DEEP_SLATE)
-        vc.HorizontalAlignment = -4108
-
-    # Row 10: Running Month / Year Selector
-    now_dt = datetime.today()
-    ws.Range("A10").Value = "Year:"
-    ws.Range("A10").Font.Size = 9.0
-    ws.Range("A10").Font.Bold = True
-    ws.Range("A10").Font.Color = bgr(SLATE_700)
-    ws.Range("A10").HorizontalAlignment = -4152
-    ws.Range("A10").VerticalAlignment = -4108
-
-    ws.Range("B10").NumberFormat = "0"
-    ws.Range("B10").Value = now_dt.year
-    ws.Range("B10").Font.Size = 9.5
-    ws.Range("B10").Font.Bold = True
-    ws.Range("B10").HorizontalAlignment = -4108
-    ws.Range("B10").VerticalAlignment = -4108
-    val_y = ws.Range("B10").Validation
-    val_y.Delete()
-    val_y.Add(Type=3, AlertStyle=1, Operator=1, Formula1=",".join(str(y) for y in range(2025, 2046)))
-
-    ws.Range("C10").Value = "Running Month:"
-    ws.Range("C10").Font.Size = 9.0
-    ws.Range("C10").Font.Bold = True
-    ws.Range("C10").Font.Color = bgr(SLATE_700)
-    ws.Range("C10").HorizontalAlignment = -4152
-    ws.Range("C10").VerticalAlignment = -4108
-
-    ws.Range("D10").NumberFormat = "@"
-    ws.Range("D10").Value = now_dt.strftime("%B")
-    ws.Range("D10").Font.Size = 9.5
-    ws.Range("D10").Font.Bold = True
-    ws.Range("D10").HorizontalAlignment = -4108
-    ws.Range("D10").VerticalAlignment = -4108
-    val_m = ws.Range("D10").Validation
-    val_m.Delete()
-    val_m.Add(
-        Type=3, AlertStyle=1, Operator=1,
-        Formula1="January,February,March,April,May,June,July,August,September,October,November,December",
-    )
-
-    ws.Range("E10:K10").Merge()
-    ws.Range("E10").Formula = '="Active Period: "&D10&" "&B10&"  •  B/F = Balance Before 01-"&LEFT(D10,3)&"-"&B10&"  •  Click Customer Name or Open Ledger >"'
-    ws.Range("E10").Font.Size = 8.5
-    ws.Range("E10").Font.Italic = True
-    ws.Range("E10").Font.Color = bgr(SLATE_700)
-    ws.Range("E10").HorizontalAlignment = -4131
-    ws.Range("E10").VerticalAlignment = -4108
-    ws.Range("E10").IndentLevel = 1
-
-    # Row 11: Table Headers (11 Columns A:K)
-    headers = (
-        ("A11", "SL", -4108),
-        ("B11", "Cust ID", -4108),
-        ("C11", "Customer Name", -4131),
-        ("D11", "B/F", -4152),
-        ("E11", "Received Amount", -4152),
-        ("F11", "IT Deduction", -4152),
-        ("G11", "Remaining Due", -4152),
-        ("H11", "Bill Amount (Running Month)", -4152),
-        ("I11", "Total Due", -4152),
-        ("J11", "Status", -4108),
-        ("K11", "Action", -4108),
-    )
-    for addr, txt, ha in headers:
-        c = ws.Range(addr)
-        c.Value = txt
-        c.Font.Size = 8.8
-        c.Font.Bold = True
-        c.HorizontalAlignment = ha
-        c.VerticalAlignment = -4108
-        c.WrapText = True
-    ws.Range("A11:K11").Interior.Color = bgr(COOL_SLATE)
-    ws.Range("A11:K11").Font.Color = bgr(DEEP_SLATE)
-    set_grid_borders(ws.Range("A11:K11"), BORDER_SLATE, weight=2)
-    set_grid_borders(ws.Range("A12:K40"), BORDER_HAIRLINE, weight=2)
-
-
-def create_settings_sheet(wb) -> None:
-    """Create Settings sheet (Company Profile C6:C17 + Dual-Logo preview cards H5:N15)."""
-    for idx in range(wb.Worksheets.Count, 0, -1):
-        if wb.Worksheets(idx).Name == "Settings":
-            wb.Worksheets(idx).Delete()
-            break
-
-    ws = wb.Worksheets.Add()
-    ws.Name = "Settings"
-    ws.Move(None, wb.Worksheets("09_Product_Master"))
-    ws.Activate()
-    wb.Application.ActiveWindow.DisplayGridlines = False
-
-    ws.Cells.Font.Name = "Calibri"
-    ws.Cells.Font.Size = 10
-    ws.Cells.Font.Color = bgr(DEEP_SLATE)
-    ws.Range("A3:P54").Interior.Color = bgr(CANVAS_BG)
-
-    col_widths = {
-        "A": 2.5, "B": 24.5, "C": 18.0, "D": 18.0, "E": 16.0, "F": 16.0,
-        "G": 14.0,
-        "H": 14.0, "I": 12.0, "J": 14.0,
-        "K": 2.5,
-        "L": 12.0, "M": 12.0, "N": 12.0,
-        "O": 2.5, "P": 2.5,
-    }
-    for col, w in col_widths.items():
-        ws.Columns(col).ColumnWidth = w
-
-    ws.Rows(3).RowHeight = 20.0
-    ws.Rows(4).RowHeight = 20.0
-    ws.Rows(5).RowHeight = 22.0
-    for r in range(6, 17):
-        ws.Rows(r).RowHeight = 21.0
-    ws.Rows(17).RowHeight = 36.0
-    ws.Rows(18).RowHeight = 21.0
-    ws.Rows(19).RowHeight = 21.0
-
-    # Banner A3:N4
-    ws.Range("A3:N4").Merge()
-    ws.Range("A3").Value = f"M/S SARKER BROTHERS FILLING STATION — {SOFTWARE_NAME.upper()} ({SOFTWARE_TAGLINE})"
-    ws.Range("A3:N4").VerticalAlignment = -4108
-    ws.Range("A3:N4").HorizontalAlignment = -4131
-    ws.Range("A3").IndentLevel = 1
-
-    # Section A: Business Setup & Company Profile Card (B5:F19)
-    card_a = ws.Range("B5:F19")
-    card_a.Interior.Color = bgr(PURE_WHITE)
-    set_neumorphic_card_borders(card_a)
-    top_bar_a = card_a.Borders(8)
-    top_bar_a.LineStyle = 1
-    top_bar_a.Weight = 4
-    top_bar_a.Color = bgr(BUILDX_ORANGE)
-
-    ws.Range("B5:F5").Merge()
-    ws.Range("B5").Value = "BUSINESS SETUP & CENTRALIZED HEADER SETTINGS"
-    ws.Range("B5").Font.Size = 10
-    ws.Range("B5").Font.Bold = True
-    ws.Range("B5").Font.Color = bgr(DEEP_SLATE)
-    ws.Range("B5").IndentLevel = 1
-    ws.Range("B5").VerticalAlignment = -4108
-    ws.Range("B5:F5").Interior.Color = bgr(COOL_SLATE)
-
-    profile_fields = [
-        (6, "Business Name", "M/S. SARKER BROTHERS FILLING STATION", False),
-        (7, "Address", "Kalikapur, Chowrasta, Patuakhali Sadar - 8600", False),
-        (8, "Mobile", "01733027630", True),
-        (9, "Email", "sbfellingstation@gmail.com", False),
-        (10, "TIN", "217335746921", True),
-        (11, "BIN", "005683741-0806", True),
-        (12, "Issued By / From", "Manager, M/S Sarker Brothers Filling Station", False),
-        (13, "Bank Account Name", "M/S Sarker Brothers Filling Station", False),
-        (14, "Bank Account No.", "0200001336920", True),
-        (15, "Bank & Branch", "Agrani Bank Ltd., Nutan Bazar Branch, Patuakhali", False),
-        (16, "Routing No.", "010781001", True),
-        (
-            17,
-            "Bill Footer Note",
-            "Note: In case of any discrepancy related to this bill, please inform the authorities within 15 days of submission. The authorities will not be responsible for claims raised thereafter.",
-            False,
-        ),
-        (18, "Dealer Line", "Authorised Dealer: Jamuna Oil Company Ltd.", False),
-        (19, "TRADE LICENSE No.", "", True),
-    ]
-    for r_num, lbl, val, is_text_code in profile_fields:
-        lbl_cell = ws.Range(f"B{r_num}")
-        lbl_cell.Value = lbl
-        lbl_cell.Font.Size = 9
-        lbl_cell.Font.Bold = True
-        lbl_cell.Font.Color = bgr(SLATE_700)
-        lbl_cell.Interior.Color = bgr(PEARL_SLATE)
-        lbl_cell.IndentLevel = 1
-        lbl_cell.VerticalAlignment = -4108
-        set_grid_borders(lbl_cell, BORDER_SLATE, weight=2)
-
-        val_rng = ws.Range(f"C{r_num}:F{r_num}")
-        val_rng.Merge()
-        if is_text_code:
-            ws.Range(f"C{r_num}").NumberFormat = "@"
-        ws.Range(f"C{r_num}").Value = val
-        val_rng.Font.Size = 9.5 if r_num == 17 else 10
-        val_rng.Font.Bold = (r_num == 6)
-        val_rng.Font.Color = bgr(DEEP_SLATE)
-        val_rng.Interior.Color = bgr(PURE_WHITE)
-        val_rng.HorizontalAlignment = -4131
-        val_rng.VerticalAlignment = -4108
-        val_rng.WrapText = (r_num == 17)
-        set_grid_borders(val_rng, BORDER_SLATE, weight=2)
-
-    # Section B: Dual Header Logo Manager (H5:N15)
-    logo_cards = [
-        ("H", "J", "LEFT LOGO (Owner / Station)"),
-        ("L", "N", "RIGHT LOGO (Main Company)"),
-    ]
-    for c1, c2, title_txt in logo_cards:
-        card_l = ws.Range(f"{c1}5:{c2}14")
-        card_l.Interior.Color = bgr(PURE_WHITE)
-        set_neumorphic_card_borders(card_l)
-        tb = card_l.Borders(8)
-        tb.LineStyle = 1
-        tb.Weight = 4
-        tb.Color = bgr(BUILDX_ORANGE)
-
-        hdr = ws.Range(f"{c1}5:{c2}5")
-        hdr.Merge()
-        ws.Range(f"{c1}5").Value = title_txt
-        hdr.Font.Size = 9.5
-        hdr.Font.Bold = True
-        hdr.Font.Color = bgr(DEEP_SLATE)
-        hdr.HorizontalAlignment = -4108
-        hdr.VerticalAlignment = -4108
-        hdr.Interior.Color = bgr(COOL_SLATE)
-
-        box = ws.Range(f"{c1}6:{c2}12")
-        box.Merge()
-        box.Interior.Color = bgr(PURE_WHITE)
-        set_outer_border(box, BORDER_SLATE, weight=2)
-
-        btn_row = ws.Range(f"{c1}14:{c2}14")
-        btn_row.Interior.Color = bgr(PEARL_SLATE)
-
-    ws.Range("H15:N15").Merge()
-    ws.Range("H15").Value = "Tip: Uploaded PNG/JPG logos embed permanently inside this .xlsm file and auto-sync to Credit Memo & Topsheet."
-    ws.Range("H15").Font.Size = 8.5
-    ws.Range("H15").Font.Italic = True
-    ws.Range("H15").Font.Color = bgr(MUTED_SLATE)
-    ws.Range("H15").HorizontalAlignment = -4131
-
-    ws.Rows(20).RowHeight = 22.0
-    for r in range(21, 26):
-        ws.Rows(r).RowHeight = 22.0
-    ws.Rows(26).RowHeight = 22.0
-    ws.Rows(27).RowHeight = 23.0
-    ws.Rows(28).RowHeight = 22.0
-
-    # Section C: Version Control & Backup Metadata Card (B20:F28)
-    ver_card = ws.Range("B20:F28")
-    ver_card.Interior.Color = bgr(PURE_WHITE)
-    set_neumorphic_card_borders(ver_card)
-    v_top = ver_card.Borders(8)
-    v_top.LineStyle = 1
-    v_top.Weight = 4
-    v_top.Color = bgr(BUILDX_ORANGE)
-
-    ws.Range("B20:F20").Merge()
-    ws.Range("B20").Value = f"{SOFTWARE_NAME.upper()} — VERSION & BACKUP SETTINGS"
-    ws.Range("B20").Font.Size = 9.5
-    ws.Range("B20").Font.Bold = True
-    ws.Range("B20").Font.Color = bgr(DEEP_SLATE)
-    ws.Range("B20").IndentLevel = 1
-    ws.Range("B20").VerticalAlignment = -4108
-    ws.Range("B20:F20").Interior.Color = bgr(COOL_SLATE)
-
-    ver_fields = [
-        (21, "App Version", APP_VERSION, True, BUILDX_ORANGE),
-        (22, "Release Date", RELEASE_DATE, True, DEEP_SLATE),
-        (23, "Product & Edition", f"{SOFTWARE_NAME}  •  {SOFTWARE_SUBTITLE}", False, SLATE_700),
-        (24, "Auto Save & Backup", "On Transaction Save + 30 Rolling AutoBackup_*.xlsm", False, EMERALD_TEXT),
-    ]
-    for r_num, lbl, val, is_b, col_h in ver_fields:
-        lc = ws.Range(f"B{r_num}")
-        lc.Value = lbl
-        lc.Font.Size = 9
-        lc.Font.Bold = True
-        lc.Font.Color = bgr(SLATE_700)
-        lc.Interior.Color = bgr(PEARL_SLATE)
-        lc.IndentLevel = 1
-        lc.VerticalAlignment = -4108
-        set_grid_borders(lc, BORDER_SLATE, weight=2)
-
-        vr = ws.Range(f"C{r_num}:F{r_num}")
-        vr.Merge()
-        ws.Range(f"C{r_num}").NumberFormat = "@"
-        ws.Range(f"C{r_num}").Value = val
-        vr.Font.Size = 10 if r_num == 21 else 9.5
-        vr.Font.Bold = is_b
-        vr.Font.Color = bgr(col_h)
-        vr.Interior.Color = bgr(PURE_WHITE)
-        vr.HorizontalAlignment = -4131
-        vr.VerticalAlignment = -4108
-        set_grid_borders(vr, BORDER_SLATE, weight=2)
-
-    # Row 25: Google Drive Backup Path (C25:E25 editable, F25 Browse button)
-    ws.Rows(25).RowHeight = 23.0
-    gd_lbl = ws.Range("B25")
-    gd_lbl.Value = "Google Drive Backup Path"
-    gd_lbl.Font.Size = 9
-    gd_lbl.Font.Bold = True
-    gd_lbl.Font.Color = bgr(SLATE_700)
-    gd_lbl.Interior.Color = bgr(PEARL_SLATE)
-    gd_lbl.IndentLevel = 1
-    gd_lbl.VerticalAlignment = -4108
-    set_grid_borders(gd_lbl, BORDER_SLATE, weight=2)
-
-    gd_val = ws.Range("C25:E25")
-    gd_val.Merge()
-    ws.Range("C25").NumberFormat = "@"
-    ws.Range("C25").Value = ""
-    gd_val.Font.Size = 9.0
-    gd_val.Font.Color = bgr(DEEP_SLATE)
-    gd_val.HorizontalAlignment = -4131
-    gd_val.VerticalAlignment = -4108
-    set_grid_borders(gd_val, BORDER_SLATE, weight=2)
-
-    ws.Range("F25").Interior.Color = bgr(PEARL_SLATE)
-    ws.Rows(26).RowHeight = 22.0
-    ws.Range("B26:F26").Merge()
-    ws.Range("B26").Value = "Optional: Set Google Drive sync folder (e.g. G:\\My Drive\\BuildX_Backups) or leave blank for local Backups\\ only."
-    ws.Range("B26").Font.Size = 8.0
-    ws.Range("B26").Font.Italic = True
-    ws.Range("B26").Font.Color = bgr(MUTED_SLATE)
-    ws.Range("B26").WrapText = True
-    ws.Range("B26").IndentLevel = 1
-    ws.Range("B26").VerticalAlignment = -4108
-
-    # Row 27: Update Manifest URL / Path (C27:E27 editable, F27 Check Update button)
-    ws.Rows(27).RowHeight = 23.0
-    upd_lbl = ws.Range("B27")
-    upd_lbl.Value = "Update Manifest URL / Path"
-    upd_lbl.Font.Size = 9
-    upd_lbl.Font.Bold = True
-    upd_lbl.Font.Color = bgr(SLATE_700)
-    upd_lbl.Interior.Color = bgr(PEARL_SLATE)
-    upd_lbl.IndentLevel = 1
-    upd_lbl.VerticalAlignment = -4108
-    set_grid_borders(upd_lbl, BORDER_SLATE, weight=2)
-
-    upd_val = ws.Range("C27:E27")
-    upd_val.Merge()
-    ws.Range("C27").NumberFormat = "@"
-    ws.Range("C27").Value = "https://raw.githubusercontent.com/buildxit/buildx-pump-billing/main/Release/latest.json"
-    upd_val.Font.Size = 8.5
-    upd_val.Font.Color = bgr(SLATE_700)
-    upd_val.Interior.Color = bgr(PEARL_SLATE)
-    upd_val.HorizontalAlignment = -4131
-    upd_val.VerticalAlignment = -4108
-    upd_val.Locked = True
-    set_grid_borders(upd_val, BORDER_SLATE, weight=2)
-
-    ws.Range("F27").Interior.Color = bgr(PEARL_SLATE)
-    ws.Rows(28).RowHeight = 22.0
-    ws.Range("B28:F28").Merge()
-    ws.Range("B28").Value = "Locked by BuildX: Auto-checks BuildX official release manifest (offline-safe). Support WhatsApp: 01711-370852."
-    ws.Range("B28").Font.Size = 8.0
-    ws.Range("B28").Font.Italic = True
-    ws.Range("B28").Font.Color = bgr(MUTED_SLATE)
-    ws.Range("B28").WrapText = True
-    ws.Range("B28").IndentLevel = 1
-    ws.Range("B28").VerticalAlignment = -4108
-
-    # Row 29: Official Support Contact (Md. Sohel Rana, WhatsApp 01711-370852)
-    ws.Rows(29).RowHeight = 22.0
-    sup_lbl = ws.Range("B29")
-    sup_lbl.Value = "Support Contact"
-    sup_lbl.Font.Size = 9
-    sup_lbl.Font.Bold = True
-    sup_lbl.Font.Color = bgr(SLATE_700)
-    sup_lbl.Interior.Color = bgr(PEARL_SLATE)
-    sup_lbl.IndentLevel = 1
-    sup_lbl.VerticalAlignment = -4108
-    set_grid_borders(sup_lbl, BORDER_SLATE, weight=2)
-
-    sup_val = ws.Range("C29:F29")
-    sup_val.Merge()
-    ws.Range("C29").NumberFormat = "@"
-    ws.Range("C29").Value = "Md. Sohel Rana  •  WhatsApp: 01711-370852"
-    sup_val.Font.Size = 9.0
-    sup_val.Font.Bold = True
-    sup_val.Font.Color = bgr(DEEP_SLATE)
-    sup_val.Interior.Color = bgr(PURE_WHITE)
-    sup_val.HorizontalAlignment = -4131
-    sup_val.VerticalAlignment = -4108
-    set_grid_borders(sup_val, BORDER_SLATE, weight=2)
-
-    # Section D: Version History Log Card (H20:N37)
-    hist_card = ws.Range("H20:N37")
-    hist_card.Interior.Color = bgr(PURE_WHITE)
-    set_neumorphic_card_borders(hist_card)
-    h_top = hist_card.Borders(8)
-    h_top.LineStyle = 1
-    h_top.Weight = 4
-    h_top.Color = bgr(BUILDX_ORANGE)
-
-    ws.Range("H20:N20").Merge()
-    ws.Range("H20").Value = "VERSION HISTORY LOG & CHANGELOG"
-    ws.Range("H20").Font.Size = 10
-    ws.Range("H20").Font.Bold = True
-    ws.Range("H20").Font.Color = bgr(DEEP_SLATE)
-    ws.Range("H20").IndentLevel = 1
-    ws.Range("H20").VerticalAlignment = -4108
-    ws.Range("H20:N20").Interior.Color = bgr(COOL_SLATE)
-
-    ws.Range("H21").Value = "Version"
-    ws.Range("I21").Value = "Release Date"
-    ws.Range("J21:N21").Merge()
-    ws.Range("J21").Value = "Summary of Changes"
-    ws.Range("H21:N21").Font.Size = 9.0
-    ws.Range("H21:N21").Font.Bold = True
-    ws.Range("H21:N21").Font.Color = bgr(DEEP_SLATE)
-    ws.Range("H21:N21").Interior.Color = bgr(PEARL_SLATE)
-    ws.Range("H21:I21").HorizontalAlignment = -4108
-    ws.Range("J21").HorizontalAlignment = -4131
-    set_grid_borders(ws.Range("H21:N21"), BORDER_SLATE, weight=2)
-
-    for idx_v, (vh_ver, vh_dt, vh_desc) in enumerate(VERSION_HISTORY[:16]):
-        rr = 22 + idx_v
-        ws.Rows(rr).RowHeight = 25.0
-        ws.Range(f"H{rr}").NumberFormat = "@"
-        ws.Range(f"H{rr}").Value = vh_ver
-        ws.Range(f"H{rr}").Font.Bold = (idx_v == 0)
-        ws.Range(f"H{rr}").Font.Color = bgr(BUILDX_ORANGE if idx_v == 0 else DEEP_SLATE)
-        ws.Range(f"H{rr}").HorizontalAlignment = -4108
-
-        ws.Range(f"I{rr}").NumberFormat = "@"
-        ws.Range(f"I{rr}").Value = vh_dt
-        ws.Range(f"I{rr}").Font.Color = bgr(MUTED_SLATE)
-        ws.Range(f"I{rr}").HorizontalAlignment = -4108
-
-        ws.Range(f"J{rr}:N{rr}").Merge()
-        ws.Range(f"J{rr}").Value = vh_desc
-        ws.Range(f"J{rr}").Font.Size = 8.5
-        ws.Range(f"J{rr}").Font.Color = bgr(SLATE_700)
-        ws.Range(f"J{rr}").WrapText = True
-        ws.Range(f"J{rr}").HorizontalAlignment = -4131
-        ws.Range(f"H{rr}:N{rr}").VerticalAlignment = -4108
-        ws.Range(f"H{rr}:N{rr}").Interior.Color = bgr(BUILDX_ORANGE_SOFT if idx_v == 0 else PURE_WHITE)
-        set_grid_borders(ws.Range(f"H{rr}:N{rr}"), BORDER_HAIRLINE, weight=2)
-
-    ws.Rows(38).RowHeight = 10.0
-    ws.Rows(39).RowHeight = 26.0
-    ws.Range("F39:G39").Merge()
-    ws.Range("F39").Value = "Import old .xlsm data or external Customer/Vehicle Excel/CSV."
-    ws.Range("F39").Font.Size = 8.0
-    ws.Range("F39").Font.Italic = True
-    ws.Range("F39").Font.Color = bgr(MUTED_SLATE)
-    ws.Range("F39").WrapText = True
-    ws.Range("D39").VerticalAlignment = -4108
-    ws.Range("K39:N39").Merge()
-    ws.Range("K39").Value = "Click 'Backup Now' to save to local Backups\\ (and Google Drive folder if configured above)."
-    ws.Range("K39").Font.Size = 8.5
-    ws.Range("K39").Font.Italic = True
-    ws.Range("K39").Font.Color = bgr(MUTED_SLATE)
-    ws.Range("K39").VerticalAlignment = -4108
-
-    # Section E: Business Owner Multi-Account Profiles (tblOwnerAccounts: B42:J45)
-    ws.Rows(40).RowHeight = 10.0
-    ws.Rows(41).RowHeight = 22.0
-    ws.Range("B41:N41").Merge()
-    ws.Range("B41").Value = "BUSINESS OWNER MULTI-ACCOUNT PROFILES (Select which account prints per bill on 03_Credit_Memo)"
-    ws.Range("B41").Font.Size = 10
-    ws.Range("B41").Font.Bold = True
-    ws.Range("B41").Font.Color = bgr(DEEP_SLATE)
-    ws.Range("B41").IndentLevel = 1
-    ws.Range("B41").VerticalAlignment = -4108
-    ws.Range("B41:N41").Interior.Color = bgr(COOL_SLATE)
-    b_sec_e = ws.Range("B41:N41").Borders(9)
-    b_sec_e.LineStyle = 1
-    b_sec_e.Weight = 4
-    b_sec_e.Color = bgr(BUILDX_ORANGE)
-
-    owner_headers = [
-        "Account ID",
-        "Business / Account Name",
-        "Address",
-        "Contact / Mobile / TIN / BIN",
-        "Bank Account Name",
-        "Bank Account No.",
-        "Bank & Branch",
-        "Routing No.",
-        "Issued By / Bill Note",
-    ]
-    ws.Rows(42).RowHeight = 22.0
-    for c_off, h_txt in enumerate(owner_headers):
-        hc = ws.Cells(42, 2 + c_off)
-        hc.Value = h_txt
-        hc.Font.Size = 8.5
-        hc.Font.Bold = True
-        hc.Font.Color = bgr(DEEP_SLATE)
-        hc.Interior.Color = bgr(PEARL_SLATE)
-        hc.VerticalAlignment = -4108
-        hc.HorizontalAlignment = -4108 if c_off in (0, 5, 7) else -4131
-    set_grid_borders(ws.Range("B42:J42"), BORDER_SLATE, weight=2)
-
-    owner_rows = [
-        (
-            "ACC-01",
-            "=C6",
-            "=C7",
-            '=C8&"  |  "&C9&CHAR(10)&"TIN: "&C10&"  •  BIN: "&C11&IF(TRIM(C19)<>"","  •  Trade License: "&C19,"")',
-            "=C13",
-            "=C14",
-            "=C15",
-            "=C16",
-            "=C12",
-        ),
-        (
-            "ACC-02",
-            "M/S. SARKER BROTHERS FILLING STATION (A/C-2)",
-            "Kalikapur, Chowrasta, Patuakhali Sadar - 8600",
-            "Mobile: 01733027630  •  Email: sbfellingstation@gmail.com  •  TIN: 217335746921  •  BIN: 005683741-0806",
-            "M/S Sarker Brothers Filling Station (Collection A/C)",
-            "0200009945112",
-            "Sonali Bank PLC, Patuakhali Corporate Branch",
-            "200780799",
-            "Accounts Officer, M/S Sarker Brothers (A/C-2)",
-        ),
-        (
-            "ACC-03",
-            "SARKER BROTHERS ENTERPRISE",
-            "Nutan Bazar, Patuakhali Sadar - 8600",
-            "Mobile: 01733027630  •  Email: sbfellingstation@gmail.com  •  TIN: 217335746921  •  BIN: 005683741-0806",
-            "Sarker Brothers Enterprise",
-            "0108100452310",
-            "Islami Bank Bangladesh PLC, Patuakhali Branch",
-            "125780432",
-            "Proprietor, Sarker Brothers Enterprise",
-        ),
-    ]
-    for r_off, r_vals in enumerate(owner_rows):
-        rr = 43 + r_off
-        ws.Rows(rr).RowHeight = 24.0
-        for c_off, val in enumerate(r_vals):
-            cc = ws.Cells(rr, 2 + c_off)
-            if isinstance(val, str) and val.startswith("="):
-                cc.NumberFormat = "General"
-                cc.Formula = val
-            else:
-                if c_off in (0, 5, 7):
-                    cc.NumberFormat = "@"
-                cc.Value = val
-            cc.Font.Size = 8.5
-            cc.Font.Bold = (c_off in (0, 1))
-            cc.Font.Color = bgr(DEEP_SLATE)
-            cc.VerticalAlignment = -4108
-            cc.HorizontalAlignment = -4108 if c_off in (0, 5, 7) else -4131
-            cc.WrapText = True
-        set_grid_borders(ws.Range(f"B{rr}:J{rr}"), BORDER_HAIRLINE, weight=2)
-
-    tbl_own = ws.ListObjects.Add(1, ws.Range("B42:J45"), None, 1)
-    tbl_own.Name = "tblOwnerAccounts"
-    try:
-        tbl_own.TableStyle = "TableStyleLight1"
-    except Exception:
-        pass
-    tbl_own.Range.Font.Name = "Calibri"
-
-    guide_card = ws.Range("L42:N45")
-    guide_card.Interior.Color = bgr(PURE_WHITE)
-    set_neumorphic_card_borders(guide_card)
-    ws.Range("L42:N42").Merge()
-    ws.Range("L42").Value = "OWNER ACCOUNT GUIDE"
-    ws.Range("L42").Font.Size = 8.5
-    ws.Range("L42").Font.Bold = True
-    ws.Range("L42").Font.Color = bgr(DEEP_SLATE)
-    ws.Range("L42").Interior.Color = bgr(COOL_SLATE)
-    ws.Range("L42").HorizontalAlignment = -4108
-    ws.Range("L42").VerticalAlignment = -4108
-    ws.Range("L43:N45").Merge()
-    ws.Range("L43").Value = (
-        "Edit ACC-01..ACC-03 or add new owner accounts in tblOwnerAccounts. "
-        "On 03_Credit_Memo, click 'Select Owner Account' (or use cell O37) to pick which business account appears on the bill."
-    )
-    ws.Range("L43").Font.Size = 8.0
-    ws.Range("L43").Font.Color = bgr(SLATE_700)
-    ws.Range("L43").WrapText = True
-    ws.Range("L43").VerticalAlignment = -4108
-
-
-def place_logo_picture(ws, img_path: str, target_addr: str, shape_name: str, print_object: bool) -> None:
-    """Embed a PNG logo inside target_addr preserving aspect ratio and centering cleanly."""
-    for i in range(ws.Shapes.Count, 0, -1):
-        shp = ws.Shapes.Item(i)
-        if shp.Name == shape_name or (shape_name == "Logo_Left" and shp.Name == "Image 1"):
-            shp.Delete()
-
-    rng = ws.Range(target_addr)
-    shp = ws.Shapes.AddPicture(
-        Filename=img_path,
-        LinkToFile=0,
-        SaveWithDocument=-1,
-        Left=float(rng.Left),
-        Top=float(rng.Top),
-        Width=-1,
-        Height=-1,
-    )
-    shp.Name = shape_name
-    shp.Placement = 2  # xlMove
-    shp.LockAspectRatio = -1
-    try:
-        shp.DrawingObject.PrintObject = print_object
-    except Exception:
-        pass
-
-    max_w = max(10.0, min(110.0, float(rng.Width) - (10.0 if ws.Name in ("03_Credit_Memo", "04_Topsheet") else 6.0)))
-    max_h = max(10.0, float(rng.Height) - (8.0 if ws.Name in ("03_Credit_Memo", "04_Topsheet") else 6.0))
-    shp.Width = max_w
-    if float(shp.Height) > max_h:
-        shp.Height = max_h
-
-    shp.Left = float(rng.Left) + (float(rng.Width) - float(shp.Width)) / 2.0
-    shp.Top = float(rng.Top) + (float(rng.Height) - float(shp.Height)) / 2.0
-
-
-def _extract_named_picture_bytes(xlsx_path: Path, target_shape_name: str) -> Optional[tuple[bytes, str]]:
-    """Extract embedded image bytes + extension for a named picture shape inside an existing workbook."""
-    if not xlsx_path.exists():
-        return None
-    import xml.etree.ElementTree as ET
-    ns_xdr = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing"
-    ns_a = "http://schemas.openxmlformats.org/drawingml/2006/main"
-    ns_r = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
-    try:
-        with zipfile.ZipFile(xlsx_path, "r") as zf:
-            names = set(zf.namelist())
-            for drw in sorted(n for n in names if n.startswith("xl/drawings/drawing") and n.endswith(".xml")):
-                root = ET.fromstring(zf.read(drw))
-                for pic in root.findall(f".//{{{ns_xdr}}}pic"):
-                    cnv = pic.find(f"./{{{ns_xdr}}}nvPicPr/{{{ns_xdr}}}cNvPr")
-                    if cnv is None or cnv.attrib.get("name") != target_shape_name:
-                        continue
-                    blip = pic.find(f".//{{{ns_a}}}blip")
-                    if blip is None:
-                        continue
-                    rid = blip.attrib.get(f"{{{ns_r}}}embed")
-                    if not rid:
-                        continue
-                    rels_path = "xl/drawings/_rels/" + drw.split("/")[-1] + ".rels"
-                    if rels_path not in names:
-                        continue
-                    rels_root = ET.fromstring(zf.read(rels_path))
-                    for rel in rels_root:
-                        if rel.attrib.get("Id") == rid:
-                            tgt = rel.attrib.get("Target", "").replace("../", "xl/")
-                            if tgt in names:
-                                return zf.read(tgt), Path(tgt).suffix or ".png"
-    except Exception:
-        return None
-    return None
-
-
-def find_right_logo_image(base_dir: Path) -> Optional[Path]:
-    """Locate an optional right-side brand logo file (e.g., jamuna_logo.png) in workspace root."""
-    img_exts = {".png", ".jpg", ".jpeg", ".bmp"}
-    for p in sorted(base_dir.iterdir()):
-        if p.is_file() and p.suffix.lower() in img_exts:
-            nm = p.name.lower()
-            if "jamuna" in nm or "logo_right" in nm or "right_logo" in nm:
-                return p
-    return None
-
-
-def embed_default_sbfs_logos(wb, src_path: Path, preserved_right_logo: Optional[tuple[bytes, str]] = None) -> None:
-    """Embed Logo_Left (SBFS) and preserve/embed Logo_Right (Jamuna if supplied) across Settings, Credit Memo & Topsheet."""
-    with zipfile.ZipFile(src_path, "r") as zf:
-        media_files = [n for n in zf.namelist() if n.startswith("xl/media/")]
-        if media_files:
-            data = zf.read(media_files[0])
-            suffix = Path(media_files[0]).suffix or ".png"
-            with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-                tmp.write(data)
-                tmp_path = tmp.name
-            try:
-                place_logo_picture(wb.Worksheets("Settings"), tmp_path, "H6:J12", "Logo_Left", print_object=False)
-                place_logo_picture(wb.Worksheets("03_Credit_Memo"), tmp_path, "A3:B6", "Logo_Left", print_object=True)
-                place_logo_picture(wb.Worksheets("04_Topsheet"), tmp_path, "A3:B6", "Logo_Left", print_object=True)
-            finally:
-                try:
-                    os.remove(tmp_path)
-                except Exception:
-                    pass
-
-    right_disk = find_right_logo_image(src_path.parent)
-    if right_disk is not None:
-        r_path = str(right_disk)
-        place_logo_picture(wb.Worksheets("Settings"), r_path, "L6:N12", "Logo_Right", print_object=False)
-        place_logo_picture(wb.Worksheets("03_Credit_Memo"), r_path, "J3:K6", "Logo_Right", print_object=True)
-        place_logo_picture(wb.Worksheets("04_Topsheet"), r_path, "J3:K6", "Logo_Right", print_object=True)
-    elif preserved_right_logo is not None:
-        r_bytes, r_sfx = preserved_right_logo
-        with tempfile.NamedTemporaryFile(delete=False, suffix=r_sfx) as rtmp:
-            rtmp.write(r_bytes)
-            rtmp_path = rtmp.name
-        try:
-            place_logo_picture(wb.Worksheets("Settings"), rtmp_path, "L6:N12", "Logo_Right", print_object=False)
-            place_logo_picture(wb.Worksheets("03_Credit_Memo"), rtmp_path, "J3:K6", "Logo_Right", print_object=True)
-            place_logo_picture(wb.Worksheets("04_Topsheet"), rtmp_path, "J3:K6", "Logo_Right", print_object=True)
-        finally:
-            try:
-                os.remove(rtmp_path)
-            except Exception:
-                pass
-
-
-def find_buildx_logo_image(base_dir: Path) -> Optional[Path]:
-    """Recursively locate Buildx Logo.png (case-insensitive / space-tolerant) in workspace or subfolders."""
-    img_exts = {".png", ".jpg", ".jpeg", ".bmp"}
-    skip_dirs = {".git", "backups", "updates", "__pycache__", ".venv", "venv"}
-    candidates: list[Path] = []
-    for p in base_dir.rglob("*"):
-        if not p.is_file() or p.suffix.lower() not in img_exts:
-            continue
-        rel_parts = {part.lower() for part in p.relative_to(base_dir).parts[:-1]}
-        if rel_parts & skip_dirs:
-            continue
-        candidates.append(p)
-    # Sort root files before subfolders, then alphabetically
-    candidates.sort(key=lambda p: (len(p.relative_to(base_dir).parts), p.name.lower()))
-    for p in candidates:
-        norm = re.sub(r"[\s_-]+", "", p.name.lower())
-        if norm == "buildxlogo.png":
-            return p
-    for p in candidates:
-        norm = re.sub(r"[\s_-]+", "", p.stem.lower())
-        if "buildx" in norm and "logo" in norm:
-            return p
-    for p in candidates:
-        nm = p.name.lower()
-        if "sohel" not in nm and "jamuna" not in nm and "right_logo" not in nm and ("buildx" in nm or "logo" in nm):
-            return p
-    return None
-
-
-def find_workspace_images(base_dir: Path) -> tuple[Optional[Path], Optional[Path]]:
-    """Discover developer photo (*SOHEL*) and BuildX logo (Buildx Logo.png) across workspace & subfolders."""
-    img_exts = {".png", ".jpg", ".jpeg", ".bmp"}
-    files = [p for p in base_dir.iterdir() if p.is_file() and p.suffix.lower() in img_exts]
-
-    dev_photo: Optional[Path] = None
-    exact_dev = base_dir / "Developed by_MD SOHEL RANA.jpeg"
-    if exact_dev.exists():
-        dev_photo = exact_dev
-    else:
-        for p in files:
-            if "sohel" in p.name.lower():
-                dev_photo = p
-                break
-
-    logo_img = find_buildx_logo_image(base_dir)
-    if logo_img is not None and dev_photo is not None and logo_img == dev_photo:
-        logo_img = None
-
-    return dev_photo, logo_img
-
-
-def create_user_admin_sheet(wb) -> None:
-    """Create 14_User_Admin with tblUsers and tblAccessMatrix (Admin default buildx / 123456)."""
-    for idx in range(wb.Worksheets.Count, 0, -1):
-        if wb.Worksheets(idx).Name == "14_User_Admin":
-            wb.Worksheets(idx).Delete()
-            break
-
-    ws = wb.Worksheets.Add()
-    ws.Name = "14_User_Admin"
-    ws.Move(None, wb.Worksheets("Settings"))
-    ws.Activate()
-    wb.Application.ActiveWindow.DisplayGridlines = False
-
-    ws.Cells.Font.Name = "Calibri"
-    ws.Cells.Font.Size = 10
-    ws.Cells.Font.Color = bgr(DEEP_SLATE)
-    ws.Range("A3:S40").Interior.Color = bgr(CANVAS_BG)
-
-    col_widths = {
-        "A": 14.0, "B": 22.0, "C": 14.5, "D": 24.0, "E": 11.0, "F": 17.0,
-        "G": 2.5,
-        "H": 13.0, "I": 13.5, "J": 14.0, "K": 12.5, "L": 15.5,
-        "M": 13.0, "N": 14.5, "O": 13.0, "P": 12.5, "Q": 15.0, "R": 14.5,
-    }
-    for col, w in col_widths.items():
-        ws.Columns(col).ColumnWidth = w
-
-    ws.Rows(3).RowHeight = 20.0
-    ws.Rows(4).RowHeight = 20.0
-    ws.Rows(5).RowHeight = 30.0
-    ws.Rows(6).RowHeight = 24.0
-    ws.Rows(7).RowHeight = 20.0
-
-    ws.Range("A3:R4").Merge()
-    ws.Range("A3").Value = "USER ADMINISTRATION & ACCESS CONTROL MATRIX"
-    ws.Range("A3:R4").VerticalAlignment = -4108
-    ws.Range("A3:R4").HorizontalAlignment = -4131
-    ws.Range("A3").IndentLevel = 1
-
-    ws.Range("H5:R5").Merge()
-    ws.Range("H5").Value = "Role-Based & Per-User Access Control (Roles: Admin, Manager, Jr. Manager, Operator, Cashier, Viewer). Passwords are stored encoded."
-    ws.Range("H5").Font.Size = 9.0
-    ws.Range("H5").Font.Color = bgr(SLATE_700)
-    ws.Range("H5").VerticalAlignment = -4108
-
-    user_headers = ("User ID", "Full Name", "Role", "Password Code", "Status", "Last Login")
-    for ci, htxt in enumerate(user_headers, start=1):
-        c = ws.Cells(6, ci)
-        c.Value = htxt
-        c.Font.Size = 9.5
-        c.Font.Bold = True
-        c.HorizontalAlignment = -4108 if ci in (3, 5, 6) else -4131
-        c.VerticalAlignment = -4108
-
-    ws.Range("A7").Value = "buildx"
-    ws.Range("B7").Value = "System Administrator"
-    ws.Range("C7").Value = "Admin"
-    ws.Range("D7").NumberFormat = "@"
-    ws.Range("D7").Value = encode_pass("123456")
-    ws.Range("E7").Value = "Active"
-    ws.Range("F7").NumberFormat = "dd-mmm-yyyy hh:mm"
-    ws.Range("F7").Value = ""
-    ws.Range("C7").HorizontalAlignment = -4108
-    ws.Range("E7").HorizontalAlignment = -4108
-    ws.Range("F7").HorizontalAlignment = -4108
-
-    tbl_u = ws.ListObjects.Add(1, ws.Range("A6:F7"), None, 1)
-    tbl_u.Name = "tblUsers"
-    try:
-        tbl_u.TableStyle = "TableStyleLight1"
-    except Exception:
-        pass
-    tbl_u.Range.Font.Name = "Calibri"
-
-    dv_role = ws.Range("C7:C100").Validation
-    dv_role.Delete()
-    dv_role.Add(Type=3, AlertStyle=1, Operator=1, Formula1="Admin,Manager,Jr. Manager,Operator,Cashier,Viewer")
-    dv_stat = ws.Range("E7:E100").Validation
-    dv_stat.Delete()
-    dv_stat.Add(Type=3, AlertStyle=1, Operator=1, Formula1="Active,Disabled")
-
-    acc_headers = (
-        "User ID", "Can_Dashboard", "Can_Create_Bill", "Can_Edit_Bill",
-        "Can_Customers_BF", "Can_Payments", "Can_Ledger_Due", "Can_Products",
-        "Can_Settings", "Can_Admin_Audit", "Can_Daily_Sales",
-    )
-    for idx_c, htxt in enumerate(acc_headers):
-        col_i = 8 + idx_c
-        c = ws.Cells(6, col_i)
-        c.Value = htxt
-        c.Font.Size = 9.0
-        c.Font.Bold = True
-        c.HorizontalAlignment = -4131 if idx_c == 0 else -4108
-        c.VerticalAlignment = -4108
-
-    ws.Range("H7").Value = "buildx"
-    for col_i in range(9, 19):
-        cell = ws.Cells(7, col_i)
-        cell.Value = "Yes"
-        cell.HorizontalAlignment = -4108
-
-    tbl_a = ws.ListObjects.Add(1, ws.Range("H6:R7"), None, 1)
-    tbl_a.Name = "tblAccessMatrix"
-    try:
-        tbl_a.TableStyle = "TableStyleLight1"
-    except Exception:
-        pass
-    tbl_a.Range.Font.Name = "Calibri"
-
-    dv_yn = ws.Range("I7:R100").Validation
-    dv_yn.Delete()
-    dv_yn.Add(Type=3, AlertStyle=1, Operator=1, Formula1="Yes,No")
-
-
-def create_audit_log_sheet(wb) -> None:
-    """Create 15_Audit_Log for automated security & operational activity trail."""
-    for idx in range(wb.Worksheets.Count, 0, -1):
-        if wb.Worksheets(idx).Name == "15_Audit_Log":
-            wb.Worksheets(idx).Delete()
-            break
-
-    ws = wb.Worksheets.Add()
-    ws.Name = "15_Audit_Log"
-    ws.Move(None, wb.Worksheets("14_User_Admin"))
-    ws.Activate()
-    wb.Application.ActiveWindow.DisplayGridlines = False
-
-    ws.Cells.Font.Name = "Calibri"
-    ws.Cells.Font.Size = 10
-    ws.Cells.Font.Color = bgr(DEEP_SLATE)
-    ws.Range("A3:I40").Interior.Color = bgr(CANVAS_BG)
-
-    col_widths = {
-        "A": 14.0, "B": 20.0, "C": 14.0, "D": 12.0, "E": 15.0, "F": 20.0, "G": 56.0,
-    }
-    for col, w in col_widths.items():
-        ws.Columns(col).ColumnWidth = w
-
-    ws.Rows(3).RowHeight = 20.0
-    ws.Rows(4).RowHeight = 20.0
-    ws.Rows(5).RowHeight = 22.0
-    ws.Rows(6).RowHeight = 22.0
-    ws.Rows(7).RowHeight = 19.0
-
-    ws.Range("A3:G4").Merge()
-    ws.Range("A3").Value = "SYSTEM AUDIT LOG — COMPLETE ACTIVITY TRAIL"
-    ws.Range("A3:G4").VerticalAlignment = -4108
-    ws.Range("A3:G4").HorizontalAlignment = -4131
-    ws.Range("A3").IndentLevel = 1
-
-    ws.Range("A5:G5").Merge()
-    ws.Range("A5").Value = "Automated tamper-proof activity trail (Login, Logout, Passwords, Bills, Payments, Customers, Vehicles & Settings)."
-    ws.Range("A5").Font.Size = 9.0
-    ws.Range("A5").Font.Color = bgr(SLATE_700)
-    ws.Range("A5").IndentLevel = 1
-    ws.Range("A5").VerticalAlignment = -4108
-
-    headers = ("Log ID", "Timestamp", "User ID", "Role", "Module", "Action", "Details")
-    for ci, htxt in enumerate(headers, start=1):
-        c = ws.Cells(6, ci)
-        c.Value = htxt
-        c.Font.Size = 9.5
-        c.Font.Bold = True
-        c.HorizontalAlignment = -4108 if ci in (1, 2, 4) else -4131
-        c.VerticalAlignment = -4108
-
-    ws.Range("A7").Value = "LOG-00001"
-    ws.Range("B7").NumberFormat = "dd-mmm-yyyy hh:mm:ss"
-    ws.Range("B7").Value = datetime.now().strftime("%d-%b-%Y %H:%M:%S")
-    ws.Range("C7").Value = "buildx"
-    ws.Range("D7").Value = "Admin"
-    ws.Range("E7").Value = "System"
-    ws.Range("F7").Value = "SYSTEM_BUILT"
-    ws.Range("G7").Value = "Enterprise Security, Audit Log & Developer Profile initialized"
-
-    ws.Range("A8").Value = "LOG-00002"
-    ws.Range("B8").NumberFormat = "dd-mmm-yyyy hh:mm:ss"
-    ws.Range("B8").Value = datetime.now().strftime("%d-%b-%Y %H:%M:%S")
-    ws.Range("C8").Value = "buildx"
-    ws.Range("D8").Value = "Admin"
-    ws.Range("E8").Value = "Version"
-    ws.Range("F8").Value = "VERSION_DEPLOYED"
-    ws.Range("G8").Value = f"Deployed {APP_VERSION} (Released: {RELEASE_DATE} | Channel: {BUILD_CHANNEL})"
-
-    for ar in (7, 8):
-        ws.Rows(ar).RowHeight = 19.0
-        ws.Range(f"A{ar}").HorizontalAlignment = -4108
-        ws.Range(f"B{ar}").HorizontalAlignment = -4108
-        ws.Range(f"D{ar}").HorizontalAlignment = -4108
-        ws.Range(f"A{ar}:G{ar}").Font.Size = 9.5
-        ws.Range(f"A{ar}:G{ar}").Interior.Color = bgr(PURE_WHITE)
-
-    tbl = ws.ListObjects.Add(1, ws.Range("A6:G8"), None, 1)
-    tbl.Name = "tblAuditLog"
-    try:
-        tbl.TableStyle = "TableStyleLight1"
-    except Exception:
-        pass
-    tbl.Range.Font.Name = "Calibri"
-
-
-def create_developer_info_sheet(wb, base_dir: Path) -> tuple[bool, bool, str, str]:
-    """Create 16_Developer_Info with centered 3D white card, BuildX logo, developer photo & credits."""
-    for idx in range(wb.Worksheets.Count, 0, -1):
-        if wb.Worksheets(idx).Name == "16_Developer_Info":
-            wb.Worksheets(idx).Delete()
-            break
-
-    ws = wb.Worksheets.Add()
-    ws.Name = "16_Developer_Info"
-    ws.Move(None, wb.Worksheets("15_Audit_Log"))
-    ws.Activate()
-    wb.Application.ActiveWindow.DisplayGridlines = False
-    wb.Application.ActiveWindow.DisplayHeadings = False
-
-    ws.Cells.Font.Name = "Calibri"
-    ws.Cells.Font.Size = 10
-    ws.Cells.Font.Color = bgr(DEEP_SLATE)
-    ws.Range("A3:P47").Interior.Color = bgr(CANVAS_BG)
-
-    col_widths = {
-        "A": 5.0, "B": 5.0, "C": 5.0,
-        "D": 4.0, "E": 14.0, "F": 14.0, "G": 8.0,
-        "H": 16.0, "I": 16.0, "J": 14.0, "K": 4.0,
-        "L": 5.0, "M": 5.0, "N": 5.0,
-    }
-    for col, w in col_widths.items():
-        ws.Columns(col).ColumnWidth = w
-
-    for r in range(3, 30):
-        ws.Rows(r).RowHeight = 18.0
-    ws.Rows(3).RowHeight = 10.0
-    ws.Rows(4).RowHeight = 10.0
-    for r in range(6, 10):
-        ws.Rows(r).RowHeight = 22.0
-    ws.Rows(10).RowHeight = 26.0
-    ws.Rows(11).RowHeight = 20.0
-    ws.Rows(12).RowHeight = 10.0
-    for r in range(13, 23):
-        ws.Rows(r).RowHeight = 19.0
-    ws.Rows(24).RowHeight = 22.0
-    ws.Rows(25).RowHeight = 12.0
-
-    # Raised 3D White Card (D5:K25)
-    card = ws.Range("D5:K25")
-    card.Interior.Color = bgr(PURE_WHITE)
-    set_neumorphic_card_borders(card)
-    tb = card.Borders(8)
-    tb.LineStyle = 1
-    tb.Weight = 4
-    tb.Color = bgr(BUILDX_ORANGE)
-
-    ws.Range("D6:K9").Merge()
-    ws.Range("D10:K10").Merge()
-    ws.Range("D10").Value = SOFTWARE_NAME
-    ws.Range("D10").Font.Size = 15
-    ws.Range("D10").Font.Bold = True
-    ws.Range("D10").Font.Color = bgr(DEEP_SLATE)
-    ws.Range("D10").HorizontalAlignment = -4108
-    ws.Range("D10").VerticalAlignment = -4108
-
-    ws.Range("D11:K11").Merge()
-    ws.Range("D11").Value = f"{SOFTWARE_TAGLINE}  •  {APP_VERSION} ({RELEASE_DATE})"
-    ws.Range("D11").Font.Size = 10.0
-    ws.Range("D11").Font.Bold = True
-    ws.Range("D11").Font.Color = bgr(BUILDX_ORANGE)
-    ws.Range("D11").HorizontalAlignment = -4108
-    ws.Range("D11").VerticalAlignment = -4160
-
-    div_b = ws.Range("E12:J12").Borders(9)
-    div_b.LineStyle = 1
-    div_b.Weight = -4138
-    div_b.Color = bgr(BUILDX_ORANGE)
-
-    # Developer Portrait Frame (E13:G22)
-    frame = ws.Range("E13:G22")
-    frame.Merge()
-    frame.Interior.Color = bgr(BTN_INACTIVE_BG)
-    set_outer_border(frame, BORDER_SLATE, weight=2)
-
-    # Developer Details (H14:J21)
-    detail_rows = [
-        (14, "DEVELOPED BY", 9.0, True, BUILDX_ORANGE),
-        (15, "MD. SOHEL RANA", 15.0, True, DEEP_SLATE),
-        (16, "Lead Software Architect & Automation Engineer", 9.5, False, SLATE_700),
-        (17, "BuildX Engineering Ltd.", 10.0, True, DEEP_SLATE),
-        (19, "WhatsApp: +880 1711-370852  |  Mail: buildxengineeringltd@gmail.com", 9.5, True, EMERALD_TEXT),
-        (20, f"Version: {APP_VERSION} (Released: {RELEASE_DATE})", 9.5, True, DEEP_SLATE),
-        (21, f"Channel: {BUILD_CHANNEL}", 9.0, False, MUTED_SLATE),
-    ]
-    for r_num, txt, fsz, is_b, col_h in detail_rows:
-        ws.Range(f"H{r_num}:J{r_num}").Merge()
-        c = ws.Range(f"H{r_num}")
-        c.Value = txt
-        c.Font.Size = fsz
-        c.Font.Bold = is_b
-        c.Font.Color = bgr(col_h)
-        c.HorizontalAlignment = -4131
-        c.VerticalAlignment = -4108
-        c.IndentLevel = 1
-        if r_num == 19:
-            c.WrapText = True
-            ws.Rows(19).RowHeight = 28.0
-
-    ws.Range("D24:K24").Merge()
-    ws.Range("D24").Value = f"{SOFTWARE_SUBTITLE}  •  Protected Formulas  •  RBAC  •  Audit Trail  •  Auto Save & Backup"
-    ws.Range("D24").Font.Size = 8.5
-    ws.Range("D24").Font.Italic = True
-    ws.Range("D24").Font.Color = bgr(MUTED_SLATE)
-    ws.Range("D24").HorizontalAlignment = -4108
-    ws.Range("D24").VerticalAlignment = -4108
-
-    # Compact Version Changelog Summary Card below profile (D27:K43)
-    ws.Rows(26).RowHeight = 10.0
-    ws.Rows(27).RowHeight = 20.0
-    chg_card = ws.Range("D27:K43")
-    chg_card.Interior.Color = bgr(PURE_WHITE)
-    set_neumorphic_card_borders(chg_card)
-    ws.Range("D27:K27").Merge()
-    ws.Range("D27").Value = f"RELEASE CHANGELOG SUMMARY ({APP_VERSION})"
-    ws.Range("D27").Font.Size = 9.0
-    ws.Range("D27").Font.Bold = True
-    ws.Range("D27").Font.Color = bgr(DEEP_SLATE)
-    ws.Range("D27").IndentLevel = 1
-    ws.Range("D27").VerticalAlignment = -4108
-    ws.Range("D27:K27").Interior.Color = bgr(COOL_SLATE)
-    for idx_c, (cv_ver, cv_dt, cv_desc) in enumerate(VERSION_HISTORY[:16]):
-        rc = 28 + idx_c
-        ws.Rows(rc).RowHeight = 20.0
-        ws.Range(f"D{rc}:E{rc}").Merge()
-        ws.Range(f"D{rc}").Value = f"{cv_ver} ({cv_dt})"
-        ws.Range(f"D{rc}").Font.Size = 8.5
-        ws.Range(f"D{rc}").Font.Bold = (idx_c == 0)
-        ws.Range(f"D{rc}").Font.Color = bgr(BUILDX_ORANGE if idx_c == 0 else DEEP_SLATE)
-        ws.Range(f"D{rc}").IndentLevel = 1
-        ws.Range(f"F{rc}:K{rc}").Merge()
-        ws.Range(f"F{rc}").Value = cv_desc
-        ws.Range(f"F{rc}").Font.Size = 8.5
-        ws.Range(f"F{rc}").Font.Color = bgr(SLATE_700)
-        ws.Range(f"D{rc}:K{rc}").VerticalAlignment = -4108
-        set_grid_borders(ws.Range(f"D{rc}:K{rc}"), BORDER_HAIRLINE, weight=2)
-
-    # Discover & embed BuildX Logo + Developer Photo
-    dev_photo, logo_img = find_workspace_images(base_dir)
-    if logo_img is not None:
-        place_logo_picture(ws, str(logo_img), "D6:K9", "imgBuildXLogo", print_object=False)
-    else:
-        ws.Range("D6").Value = "[Place BuildX Logo (logo New-2 copy.jpg / Buildx Logo.png) in workspace & re-run build_final_xlsm.py]"
-        ws.Range("D6").Font.Size = 8.5
-        ws.Range("D6").Font.Italic = True
-        ws.Range("D6").Font.Color = bgr(MUTED_SLATE)
-        ws.Range("D6").HorizontalAlignment = -4108
-        ws.Range("D6").VerticalAlignment = -4108
-
-    if dev_photo is not None:
-        place_logo_picture(ws, str(dev_photo), "E13:G22", "imgDeveloperPhoto", print_object=False)
-    else:
-        ws.Range("E13").Value = "[Place Developed by_MD SOHEL RANA.jpeg in workspace & re-run build_final_xlsm.py]"
-        ws.Range("E13").Font.Size = 8.5
-        ws.Range("E13").Font.Italic = True
-        ws.Range("E13").Font.Color = bgr(MUTED_SLATE)
-        ws.Range("E13").WrapText = True
-        ws.Range("E13").HorizontalAlignment = -4108
-        ws.Range("E13").VerticalAlignment = -4108
-
-    return (
-        dev_photo is not None,
-        logo_img is not None,
-        dev_photo.name if dev_photo else "",
-        logo_img.name if logo_img else "",
-    )
-
-
-def create_daily_sales_log_sheet(wb) -> None:
-    """Create 17_Daily_Sales_Log with Quick Entry/Edit Bar (Rows 6-8) and tblDailySales (Row 10+)."""
-    for idx in range(wb.Worksheets.Count, 0, -1):
-        if wb.Worksheets(idx).Name == "17_Daily_Sales_Log":
-            wb.Worksheets(idx).Delete()
-            break
-
-    ws = wb.Worksheets.Add()
-    ws.Name = "17_Daily_Sales_Log"
-    ws.Move(None, wb.Worksheets("16_Developer_Info"))
-    ws.Activate()
-    wb.Application.ActiveWindow.DisplayGridlines = False
-
-    ws.Cells.Font.Name = "Calibri"
-    ws.Cells.Font.Size = 10
-    ws.Cells.Font.Color = bgr(DEEP_SLATE)
-    ws.Range("A3:N60").Interior.Color = bgr(CANVAS_BG)
-
-    col_widths = {
-        "A": 14.0, "B": 13.0, "C": 18.5, "D": 24.0, "E": 18.0,
-        "F": 19.0, "G": 15.0, "H": 11.0, "I": 12.0, "J": 13.5,
-        "K": 18.5, "L": 16.0,
-    }
-    for col, w in col_widths.items():
-        ws.Columns(col).ColumnWidth = w
-
-    ws.Rows(3).RowHeight = 20.0
-    ws.Rows(4).RowHeight = 20.0
-    ws.Rows(5).RowHeight = 28.0
-    ws.Rows(6).RowHeight = 20.0
-    ws.Rows(7).RowHeight = 22.0
-    ws.Rows(8).RowHeight = 22.0
-    ws.Rows(9).RowHeight = 8.0
-    ws.Rows(10).RowHeight = 23.0
-    ws.Rows(11).RowHeight = 20.0
-
-    # Banner A3:L4
-    ws.Range("A3:L4").Merge()
-    ws.Range("A3").Value = "DAY-WISE SALES ENTRY LOG — ADD, MODIFY & GENERATE MONTHLY BILL"
-    ws.Range("A3:L4").VerticalAlignment = -4108
-    ws.Range("A3:L4").HorizontalAlignment = -4131
-    ws.Range("A3").IndentLevel = 1
-
-    # Row 5: Toolbar note on right side (buttons placed by apply_action_buttons)
-    ws.Range("H5:L5").Merge()
-    ws.Range("H5").Value = "Use '+ New Daily Entry' popup or double-click any row below to edit."
-    ws.Range("H5").Font.Size = 8.5
-    ws.Range("H5").Font.Italic = True
-    ws.Range("H5").Font.Color = bgr(SLATE_700)
-    ws.Range("H5").HorizontalAlignment = -4152
-    ws.Range("H5").VerticalAlignment = -4108
-
-    # Row 6: Quick Entry/Edit Bar Headers
-    entry_hdrs = (
-        "Editing Entry ID", "Entry Date", "Customer ID", "Customer Name (Auto)",
-        "Vehicle No.", "Product Name", "Slip / Challan No.", "Qty",
-        "Rate (Auto/Custom)", "Amount (Auto)", "Bill Month (Auto)", "Selected Row #",
-    )
-    for ci, htxt in enumerate(entry_hdrs, start=1):
-        c = ws.Cells(6, ci)
-        c.Value = htxt
-        c.Font.Size = 8.5
-        c.Font.Bold = True
-        c.Font.Color = bgr(DEEP_SLATE)
-        c.Interior.Color = bgr(BUILDX_ORANGE_SOFT)
-        c.HorizontalAlignment = -4108
-        c.VerticalAlignment = -4108
-
-    # Row 7: Entry / Edit Bar Values & Formulas
-    ws.Range("A7").Value = "(Auto New)"
-    ws.Range("A7").Font.Bold = True
-    ws.Range("A7").HorizontalAlignment = -4108
-    ws.Range("A7").Interior.Color = bgr(PURE_WHITE)
-
-    ws.Range("B7").NumberFormat = "dd-mmm-yyyy"
-    ws.Range("B7").Value = datetime.now().strftime("%d-%b-%Y")
-    ws.Range("B7").HorizontalAlignment = -4108
-
-    ws.Range("C7").NumberFormat = "0"
-    ws.Range("C7").HorizontalAlignment = -4108
-    dv_cid = ws.Range("C7").Validation
-    dv_cid.Delete()
-    dv_cid.Add(Type=3, AlertStyle=2, Operator=1, Formula1="='08_Customer_Master'!$A$11:$A$502")
-    dv_cid.IgnoreBlank = True
-    dv_cid.InCellDropdown = True
-    dv_cid.ShowError = False
-
-    ws.Range("D7").Formula = '=IF(C7="","",IFERROR(INDEX(\'08_Customer_Master\'!$C$11:$C$502,MATCH(C7,\'08_Customer_Master\'!$A$11:$A$502,0)),"Not Found"))'
-    ws.Range("D7").Font.Bold = True
-    ws.Range("D7").Interior.Color = bgr(PURE_WHITE)
-
-    dv_prod = ws.Range("F7").Validation
-    dv_prod.Delete()
-    dv_prod.Add(Type=3, AlertStyle=2, Operator=1, Formula1="='09_Product_Master'!$B$8:$B$202")
-    dv_prod.IgnoreBlank = True
-    dv_prod.InCellDropdown = True
-    dv_prod.ShowError = False
-
-    ws.Range("G7").NumberFormat = "@"
-    ws.Range("H7:I7").NumberFormat = "#,##0.00"
-    ws.Range("H7:I7").HorizontalAlignment = -4152
-
-    ws.Range("J7").Formula = '=IF(OR(H7="",I7=""),0,ROUND(H7*I7,2))'
-    ws.Range("J7").NumberFormat = "#,##0.00"
-    ws.Range("J7").Font.Bold = True
-    ws.Range("J7").HorizontalAlignment = -4152
-    ws.Range("J7").Interior.Color = bgr(PURE_WHITE)
-
-    ws.Range("K7").NumberFormat = "General"
-    ws.Range("K7").Formula = '=IF(AND(B7<>"",ISNUMBER(B7)),TEXT(B7,"mmmm yyyy"),"")'
-    ws.Range("K7").HorizontalAlignment = -4108
-    ws.Range("K7").Interior.Color = bgr(PURE_WHITE)
-
-    ws.Range("L7").NumberFormat = "0"
-    ws.Range("L7").HorizontalAlignment = -4108
-    ws.Range("L7").Interior.Color = bgr(PURE_WHITE)
-
-    # Row 8: Month-End Quick Generator Filter Strip
-    ws.Range("A8:B8").Merge()
-    ws.Range("A8").Value = "MONTH-END BILL FILTER:"
-    ws.Range("A8").Font.Size = 8.5
-    ws.Range("A8").Font.Bold = True
-    ws.Range("A8").Font.Color = bgr(DEEP_SLATE)
-    ws.Range("A8:B8").Interior.Color = bgr(PEARL_SLATE)
-    ws.Range("A8").HorizontalAlignment = -4152
-
-    ws.Range("C8").Value = "Cust ID:"
-    ws.Range("C8").Font.Size = 8.5
-    ws.Range("C8").Font.Bold = True
-    ws.Range("C8").HorizontalAlignment = -4152
-    ws.Range("C8").Interior.Color = bgr(PEARL_SLATE)
-
-    ws.Range("D8").NumberFormat = "0"
-    ws.Range("D8").Value = 1001
-    ws.Range("D8").HorizontalAlignment = -4108
-    dv_d8 = ws.Range("D8").Validation
-    dv_d8.Delete()
-    dv_d8.Add(Type=3, AlertStyle=2, Operator=1, Formula1="='08_Customer_Master'!$A$11:$A$502")
-    dv_d8.IgnoreBlank = True
-    dv_d8.InCellDropdown = True
-    dv_d8.ShowError = False
-
-    ws.Range("E8").Value = "Year:"
-    ws.Range("E8").Font.Size = 8.5
-    ws.Range("E8").Font.Bold = True
-    ws.Range("E8").HorizontalAlignment = -4152
-    ws.Range("E8").Interior.Color = bgr(PEARL_SLATE)
-
-    ws.Range("F8").NumberFormat = "0"
-    ws.Range("F8").Value = 2026
-    ws.Range("F8").HorizontalAlignment = -4108
-    dv_f8 = ws.Range("F8").Validation
-    dv_f8.Delete()
-    dv_f8.Add(Type=3, AlertStyle=1, Operator=1, Formula1=",".join(str(y) for y in range(2025, 2046)))
-
-    ws.Range("G8").Value = "Month:"
-    ws.Range("G8").Font.Size = 8.5
-    ws.Range("G8").Font.Bold = True
-    ws.Range("G8").HorizontalAlignment = -4152
-    ws.Range("G8").Interior.Color = bgr(PEARL_SLATE)
-
-    ws.Range("H8").NumberFormat = "@"
-    ws.Range("H8").Value = "December"
-    ws.Range("H8").HorizontalAlignment = -4108
-    dv_h8 = ws.Range("H8").Validation
-    dv_h8.Delete()
-    dv_h8.Add(Type=3, AlertStyle=2, Operator=1, Formula1="January,February,March,April,May,June,July,August,September,October,November,December")
-    dv_h8.ShowError = False
-
-    ws.Range("I8:L8").Merge()
-    m_key_expr = 'IF(IFERROR(ISNUMBER(VALUE(H8)),FALSE),TEXT(DATE(F8,VALUE(H8),1),"mmmm yyyy"),IFERROR(TEXT(DATEVALUE("1 "&TRIM(H8)&" "&F8),"mmmm yyyy"),TRIM(H8)&" "&F8))'
-    ws.Range("I8").Formula = (
-        f'=IF(D8="","","Pending in "&{m_key_expr}&": "&'
-        f'(COUNTIFS(L11:L5000,"Pending Monthly",D11:D5000,D8,C11:C5000,{m_key_expr})'
-        f'+COUNTIFS(A11:A5000,"<>",L11:L5000,"",D11:D5000,D8,C11:C5000,{m_key_expr}))&" entries")'
-    )
-    ws.Range("I8").Font.Size = 8.5
-    ws.Range("I8").Font.Bold = True
-    ws.Range("I8").Font.Color = bgr(BUILDX_ORANGE)
-    ws.Range("I8").HorizontalAlignment = -4108
-    ws.Range("I8:L8").Interior.Color = bgr(BUILDX_ORANGE_SOFT)
-    ws.Range("A6:L8").VerticalAlignment = -4108
-    set_grid_borders(ws.Range("A6:L8"), BORDER_SLATE, weight=2)
-
-    # Row 10: Table Headers for tblDailySales
-    tbl_hdrs = (
-        ("A10", "Entry ID", -4108),
-        ("B10", "Entry Date", -4108),
-        ("C10", "Bill Month", -4108),
-        ("D10", "Customer ID", -4108),
-        ("E10", "Customer Name", -4131),
-        ("F10", "Vehicle No.", -4131),
-        ("G10", "Product Name", -4131),
-        ("H10", "Slip / Challan No.", -4131),
-        ("I10", "Qty", -4152),
-        ("J10", "Rate", -4152),
-        ("K10", "Amount", -4152),
-        ("L10", "Status", -4108),
-    )
-    for addr, htxt, ha in tbl_hdrs:
-        c = ws.Range(addr)
-        c.Value = htxt
-        c.Font.Size = 9.0
-        c.Font.Bold = True
-        c.HorizontalAlignment = ha
-        c.VerticalAlignment = -4108
-
-    # Placeholder Row 11 so tblDailySales initializes cleanly with formulas & formats
-    ws.Range("A11").HorizontalAlignment = -4108
-    ws.Range("B11").NumberFormat = "dd-mmm-yyyy"
-    ws.Range("B11").HorizontalAlignment = -4108
-    ws.Range("C11").NumberFormat = "General"
-    ws.Range("C11").Formula = '=IF(AND(B11<>"",ISNUMBER(B11)),TEXT(B11,"mmmm yyyy"),"")'
-    ws.Range("C11").HorizontalAlignment = -4108
-    ws.Range("D11").NumberFormat = "0"
-    ws.Range("D11").HorizontalAlignment = -4108
-    ws.Range("E11").Formula = '=IF(D11="","",IFERROR(INDEX(\'08_Customer_Master\'!$C$11:$C$502,MATCH(D11,\'08_Customer_Master\'!$A$11:$A$502,0)),"Unknown"))'
-    ws.Range("H11").NumberFormat = "@"
-    ws.Range("I11:K11").NumberFormat = "#,##0.00"
-    ws.Range("I11:K11").HorizontalAlignment = -4152
-    ws.Range("K11").Formula = '=IF(OR(I11="",J11=""),0,ROUND(I11*J11,2))'
-    ws.Range("L11").HorizontalAlignment = -4108
-
-    tbl = ws.ListObjects.Add(1, ws.Range("A10:L11"), None, 1)
-    tbl.Name = "tblDailySales"
-    try:
-        tbl.TableStyle = "TableStyleLight1"
-    except Exception:
-        pass
-    tbl.Range.Font.Name = "Calibri"
-
-
-def create_daily_summary_report_sheet(wb) -> None:
-    """Create 18_Daily_Summary_Report (Customer-Wise Daily Entry Report w/ dynamic product cols & 4-signer review block)."""
-    for idx in range(wb.Worksheets.Count, 0, -1):
-        if wb.Worksheets(idx).Name == "18_Daily_Summary_Report":
-            wb.Worksheets(idx).Delete()
-            break
-
-    ws = wb.Worksheets.Add()
-    ws.Name = "18_Daily_Summary_Report"
-    ws.Move(None, wb.Worksheets("17_Daily_Sales_Log"))
-    ws.Activate()
-    wb.Application.ActiveWindow.DisplayGridlines = False
-
-    ws.Cells.Font.Name = "Calibri"
-    ws.Cells.Font.Size = 9.5
-    ws.Cells.Font.Color = bgr(PURE_BLACK)
-    ws.Range("A3:CZ60").Interior.Color = bgr(PURE_WHITE)
-
-    ws.Rows(3).RowHeight = 25.0
-    ws.Rows(4).RowHeight = 19.0
-    ws.Rows(5).RowHeight = 22.0
-    ws.Rows(6).RowHeight = 22.0
-    ws.Rows(7).RowHeight = 5.0
-    ws.Rows(8).RowHeight = 22.0
-    ws.Rows(9).RowHeight = 26.0
-    ws.Rows(10).RowHeight = 28.0
-
-    ws.Range("A8:B8").Merge()
-    ws.Range("A8").Value = "Report Date:"
-    ws.Range("A8:B8").Font.Size = 9.0
-    ws.Range("A8:B8").Font.Bold = True
-    ws.Range("A8:B8").Font.Color = bgr(DEEP_SLATE)
-    ws.Range("A8:B8").HorizontalAlignment = -4152
-    ws.Range("A8:B8").VerticalAlignment = -4108
-
-    ws.Range("C8").NumberFormat = "dd-mmm-yyyy"
-    ws.Range("C8").Value = None
-    ws.Range("C8").Font.Size = 10.0
-    ws.Range("C8").Font.Bold = True
-    ws.Range("C8").Font.Color = bgr(PURE_BLACK)
-    ws.Range("C8").HorizontalAlignment = -4108
-    ws.Range("C8").VerticalAlignment = -4108
-
-    ps = ws.PageSetup
-    ps.PaperSize = 9   # xlPaperA4
-    ps.Orientation = 1 # xlPortrait
-    ps.Zoom = False
-    ps.FitToPagesWide = 1
-    ps.FitToPagesTall = 1
-    ps.CenterHorizontally = True
-    ps.BlackAndWhite = True
-    ps.LeftMargin = wb.Application.InchesToPoints(0.25)
-    ps.RightMargin = wb.Application.InchesToPoints(0.25)
-    ps.TopMargin = wb.Application.InchesToPoints(0.35)
-    ps.BottomMargin = wb.Application.InchesToPoints(0.35)
-    ps.HeaderMargin = wb.Application.InchesToPoints(0.18)
-    ps.FooterMargin = wb.Application.InchesToPoints(0.18)
-    try:
-        ws.DisplayPageBreaks = False
-    except Exception:
-        pass
-
-
-def apply_software_footers(wb) -> None:
-    """Place subtle 8pt Italic software footer on interactive/system sheets and brand-identity PageSetup footers on printable sheets."""
-    footer_text = f"{SOFTWARE_NAME} ({APP_VERSION}) — {SOFTWARE_SUBTITLE}  |  Developed by MD. Sohel Rana (WhatsApp: +880 1711-370852 | Mail: buildxengineeringltd@gmail.com)"
-    targets = (
-        ("02_Dashboard", "E42:P42"),
-        ("Settings", "B52:N52"),
-        ("01_ReadMe_Setup", "A27:G27"),
-        ("14_User_Admin", "A50:R50"),
-        ("15_Audit_Log", "A50:G50"),
-        ("16_Developer_Info", "D45:K45"),
-        ("17_Daily_Sales_Log", "A50:L50"),
-    )
-    for sname, addr in targets:
-        ws = wb.Worksheets(sname)
-        rng = ws.Range(addr)
-        rng.UnMerge()
-        rng.Merge()
-        top_left = ws.Range(addr.split(":")[0])
-        top_left.Value = footer_text
-        rng.Font.Name = "Calibri"
-        rng.Font.Size = 8
-        rng.Font.Italic = True
-        rng.Font.Color = bgr(MUTED_SLATE)
-        rng.HorizontalAlignment = -4108
-        rng.VerticalAlignment = -4108
-
-    print_footer = (
-        '&"Calibri,Italic"&8'
-        f"Copyright © {SOFTWARE_NAME}  •  "
-        f"{SOFTWARE_SUBTITLE}  •  "
-        "Developed by Md. Sohel Rana  •  "
-        "WhatsApp: 01711-370852"
-    )
-    printable_sheets = (
-        "03_Credit_Memo",
-        "04_Topsheet",
-        "05_Bill_Explorer",
-        "12_Customer_Ledger",
-        "13_Due_Report",
-        "18_Daily_Summary_Report",
-    )
-    for sname in printable_sheets:
-        ws_p = wb.Worksheets(sname)
-        ps = ws_p.PageSetup
-        ps.LeftFooter = ""
-        ps.RightFooter = ""
-        ps.CenterFooter = print_footer
-        ps.FooterMargin = wb.Application.InchesToPoints(0.18)
-        ps.BottomMargin = wb.Application.InchesToPoints(0.45)
-
-
-def style_sheet_banners_and_tables(wb) -> None:
-    """Apply Light Pearl Slate banners (+2 shifted), #FF5507 bottom accents, and Cool Slate table headers."""
-    banner_sheets = {
-        "01_ReadMe_Setup": ("A3:G4", None, [(6, "A6:G6"), (16, "A16:G16")], "A6:G25"),
-        "05_Bill_Explorer": ("A3:K4", "A5:K5", [(10, "A10:C10"), (10, "E10:K10")], "A10:K45"),
-        "06_Bill_Register": ("A3:P4", None, [(6, "A6:P6")], "A6:P252"),
-        "07_Bill_Items_DB": ("A3:I4", None, [(6, "A6:I6")], "A6:I21"),
-        "08_Customer_Master": ("A3:M4", None, [(7, "A7:M7"), (10, "A10:M10")], "A10:M134"),
-        "09_Product_Master": ("A3:G4", "A5:G5", [(7, "A7:G7")], "A7:G58"),
-        "10_Vehicle_Master": ("A3:F4", None, [(7, "A7:F7"), (10, "A10:F10")], "A10:F30"),
-        "11_Payment_Register": ("A3:K4", None, [(6, "A6:K6")], "A6:K25"),
-        "Settings": ("A3:N4", None, [], "B6:F19"),
-        "14_User_Admin": ("A3:R4", None, [(6, "A6:F6"), (6, "H6:R6")], "A6:F7"),
-        "15_Audit_Log": ("A3:G4", "A5:G5", [(6, "A6:G6")], "A6:G8"),
-        "17_Daily_Sales_Log": ("A3:L4", None, [(10, "A10:L10")], "A10:L11"),
-    }
-
-    for sname, (banner_addr, sub_addr, hdr_rows, table_addr) in banner_sheets.items():
-        ws = wb.Worksheets(sname)
-        ws.UsedRange.Font.Name = "Calibri"
-
-        banner = ws.Range(banner_addr)
-        banner.Interior.Color = bgr(PEARL_SLATE)
-        banner.Font.Color = bgr(DEEP_SLATE)
-        banner.Font.Size = 14
-        banner.Font.Bold = True
-        b_edge = banner.Borders(9)
-        b_edge.LineStyle = 1
-        b_edge.Weight = -4138
-        b_edge.Color = bgr(BUILDX_ORANGE)
-
-        if sub_addr:
-            sub = ws.Range(sub_addr)
-            sub.Interior.Color = bgr(CANVAS_BG)
-            sub.Font.Color = bgr(SLATE_700)
-            sub.Font.Size = 9.5
-
-        for _, h_addr in hdr_rows:
-            hr = ws.Range(h_addr)
-            hr.Interior.Color = bgr(COOL_SLATE)
-            hr.Font.Color = bgr(DEEP_SLATE)
-            hr.Font.Bold = True
-
-        tbl_rng = ws.Range(table_addr)
-        set_grid_borders(tbl_rng, BORDER_HAIRLINE, weight=2)
-        for _, h_addr in hdr_rows:
-            set_grid_borders(ws.Range(h_addr), BORDER_SLATE, weight=2)
-
-    ws_cust = wb.Worksheets("08_Customer_Master")
-    ws_cust.Range("A6:M6").Interior.Color = bgr(BUILDX_ORANGE_SOFT)
-    ws_cust.Range("A6:M6").Font.Color = bgr(DEEP_SLATE)
-    ws_cust.Range("A6:M6").Font.Bold = True
-    set_grid_borders(ws_cust.Range("A7:M8"), BORDER_SLATE, weight=2)
-    ws_cust.Range("A8:F8").Interior.Color = bgr(PURE_WHITE)
-    ws_cust.Range("H8:K8").Interior.Color = bgr(PURE_WHITE)
-
-    ws_exp = wb.Worksheets("05_Bill_Explorer")
-    ws_exp.Range("A9:C9").Interior.Color = bgr(PEARL_SLATE)
-    ws_exp.Range("A9:C9").Font.Color = bgr(DEEP_SLATE)
-    ws_exp.Range("A9:C9").Font.Bold = True
-    ws_exp.Range("E9:K9").Interior.Color = bgr(PEARL_SLATE)
-    ws_exp.Range("E9:K9").Font.Color = bgr(DEEP_SLATE)
-    ws_exp.Range("E9:K9").Font.Bold = True
-    ws_exp.Range("B7").Interior.Color = bgr(BUILDX_ORANGE_SOFT)
-    ws_exp.Range("B7").Font.Color = bgr(BUILDX_ORANGE)
-    ws_exp.Range("B7").Font.Bold = True
-    set_outer_border(ws_exp.Range("B7"), BUILDX_ORANGE, weight=2)
-    ws_exp.Range("C7:D7").Interior.Color = bgr(BUILDX_ORANGE_SOFT)
-    ws_exp.Range("C7:D7").Font.Color = bgr(BUILDX_ORANGE)
-    ws_exp.Range("C7:D7").Font.Bold = True
-    set_outer_border(ws_exp.Range("C7:D7"), BUILDX_ORANGE, weight=2)
-
-
-def _apply_memo_totals_borders(ws_memo) -> None:
-    """Apply continuous, enterprise-aligned monochrome borders to 03_Credit_Memo Totals & IT % block (A35:K38)."""
-    def _edge(rng, edge: int, hex_color: str, line_style: int = 1, weight: int = 2) -> None:
-        b = rng.Borders(edge)
-        b.LineStyle = line_style
-        b.Weight = weight
-        b.Color = bgr(hex_color)
-
-    for edge in (7, 8, 9, 10, 11, 12):
-        try:
-            ws_memo.Range("A35:K38").Borders(edge).LineStyle = -4142
-        except Exception:
-            pass
-
-    set_outer_border(ws_memo.Range("A35:G38"), BORDER_SLATE, weight=2)
-    _edge(ws_memo.Range("A35:G35"), 9, PRINT_BORDER_200, line_style=1, weight=2)
-
-    set_outer_border(ws_memo.Range("H35:K38"), BORDER_SLATE, weight=2)
-    for r_num in (35, 36, 37):
-        _edge(ws_memo.Range(f"H{r_num}:K{r_num}"), 9, PRINT_BORDER_200, line_style=1, weight=2)
-    _edge(ws_memo.Range("I35:I38"), 10, PRINT_BORDER_200, line_style=1, weight=2)
-    _edge(ws_memo.Range("H38:K38"), 8, PURE_BLACK, line_style=1, weight=-4138)
-    _edge(ws_memo.Range("H38:K38"), 9, PURE_BLACK, line_style=-4119, weight=4)
-
-    # Continuous uniform top rule across A35:K35 (no stepped yellow border over C35:D35)
-    _edge(ws_memo.Range("A35:K35"), 8, PURE_BLACK, line_style=1, weight=-4138)
-
-
-def polish_printable_sheets(wb) -> None:
-    """Apply International Enterprise-Grade Minimalist Monochrome styling to 03_Credit_Memo and 04_Topsheet."""
-    excel_app = wb.Application
-
-    def clear_borders(rng) -> None:
-        for edge in (7, 8, 9, 10, 11, 12):
-            try:
-                rng.Borders(edge).LineStyle = -4142  # xlNone
-            except Exception:
-                pass
-
-    def set_edge(rng, edge: int, hex_color: str, line_style: int = 1, weight: int = 2) -> None:
-        b = rng.Borders(edge)
-        b.LineStyle = line_style
-        b.Weight = weight
-        b.Color = bgr(hex_color)
-
-    # -----------------------------------------------------------------------
-    # 1. 03_Credit_Memo (Print Area A3:K48 — 2050-Ready Modern Enterprise Monochrome)
-    # -----------------------------------------------------------------------
-    ws_memo = wb.Worksheets("03_Credit_Memo")
-    ws_memo.UsedRange.Font.Name = "Calibri"
-
-    memo_col_widths = {
-        "A": 6.5, "B": 12.0, "C": 9.5, "D": 9.5, "E": 12.0, "F": 8.5,
-        "G": 8.5, "H": 8.5, "I": 11.5, "J": 12.0, "K": 10.0, "L": 11.0,
-    }
-    for col_l, col_w in memo_col_widths.items():
-        ws_memo.Columns(col_l).ColumnWidth = col_w
-
-    pa_memo = ws_memo.Range("A3:K48")
-    clear_borders(pa_memo)
-    pa_memo.Interior.Color = bgr(PURE_WHITE)
-    pa_memo.Font.Name = "Calibri"
-    pa_memo.Font.Color = bgr(PURE_BLACK)
-
-    # Header Band (A3:K6): Left-aligned SBFS Logo (A3:B6) + Right Logo slot (J3:K6) w/ dividers; C3:I6 centered 4-tier corporate identity
-    ws_memo.Rows(3).RowHeight = 24.0
-    ws_memo.Rows(4).RowHeight = 17.0
-    ws_memo.Rows(5).RowHeight = 18.0
-    ws_memo.Rows(6).RowHeight = 30.0
-    ws_memo.Range("A3:K6").UnMerge()
-    ws_memo.Range("A3:B6").ClearContents()
-    ws_memo.Range("J3:K6").ClearContents()
-    set_edge(ws_memo.Range("B3:B6"), 10, BORDER_SLATE, line_style=1, weight=2)  # Crisp left logo divider
-    set_edge(ws_memo.Range("J3:J6"), 7, BORDER_SLATE, line_style=1, weight=2)   # Crisp right logo divider
-
-    ws_memo.Range("C3:I3").Merge()
-    ws_memo.Range("C3").Formula = '=IFERROR(INDEX(Settings!$C$43:$C$50,MATCH($O$37,Settings!$B$43:$B$50,0)),Settings!C6)'
-    ws_memo.Range("C3:I3").Font.Size = 16.5
-    ws_memo.Range("C3:I3").Font.Bold = True
-    ws_memo.Range("C3:I3").Font.Italic = False
-    ws_memo.Range("C3:I3").Font.Color = bgr(PURE_BLACK)
-    ws_memo.Range("C3:I3").WrapText = False
-    ws_memo.Range("C3:I3").HorizontalAlignment = -4108
-    ws_memo.Range("C3:I3").VerticalAlignment = -4108
-    ws_memo.Range("C3").IndentLevel = 0
-
-    ws_memo.Range("C4:I4").Merge()
-    ws_memo.Range("C4").Formula = '=IF(TRIM(Settings!C18)="","",Settings!C18)'
-    ws_memo.Range("C4:I4").Font.Size = 10.5
-    ws_memo.Range("C4:I4").Font.Bold = True
-    ws_memo.Range("C4:I4").Font.Italic = True
-    ws_memo.Range("C4:I4").Font.Color = bgr("#1E293B")
-    ws_memo.Range("C4:I4").WrapText = False
-    ws_memo.Range("C4:I4").HorizontalAlignment = -4108
-    ws_memo.Range("C4:I4").VerticalAlignment = -4108
-    ws_memo.Range("C4").IndentLevel = 0
-
-    ws_memo.Range("C5:I5").Merge()
-    ws_memo.Range("C5").Formula = '=IFERROR(INDEX(Settings!$D$43:$D$50,MATCH($O$37,Settings!$B$43:$B$50,0)),Settings!C7)'
-    ws_memo.Range("C5:I5").Font.Size = 9.5
-    ws_memo.Range("C5:I5").Font.Bold = False
-    ws_memo.Range("C5:I5").Font.Color = bgr("#334155")
-    ws_memo.Range("C5:I5").WrapText = True
-    ws_memo.Range("C5:I5").HorizontalAlignment = -4108
-    ws_memo.Range("C5:I5").VerticalAlignment = -4108
-    ws_memo.Range("C5").IndentLevel = 0
-
-    ws_memo.Range("C6:I6").Merge()
-    ws_memo.Range("C6").Formula = '=IFERROR(INDEX(Settings!$E$43:$E$50,MATCH($O$37,Settings!$B$43:$B$50,0)),Settings!C8&"  |  "&Settings!C9&CHAR(10)&"TIN: "&Settings!C10&"  •  BIN: "&Settings!C11&IF(TRIM(Settings!C19)<>"","  •  Trade License: "&Settings!C19,""))'
-    ws_memo.Range("C6:I6").Font.Size = 8.5
-    ws_memo.Range("C6:I6").Font.Bold = False
-    ws_memo.Range("C6:I6").Font.Color = bgr("#475569")
-    ws_memo.Range("C6:I6").HorizontalAlignment = -4108
-    ws_memo.Range("C6:I6").VerticalAlignment = -4108
-    ws_memo.Range("C6:I6").WrapText = True
-    ws_memo.Range("C6:I6").ShrinkToFit = False
-    ws_memo.Range("C6").IndentLevel = 0
-    set_edge(ws_memo.Range("A6:K6"), 9, PRINT_BORDER_200, line_style=1, weight=2)
-
-    ws_memo.Rows(7).RowHeight = 5.0
-    ws_memo.Rows(8).RowHeight = 25.0
-    ws_memo.Rows(9).RowHeight = 7.0
-
-    ws_memo.Range("A8:K8").Merge()
-    ws_memo.Range("A8").Value = "CREDIT MEMO"
-    ws_memo.Range("A8:K8").Font.Size = 13.0
-    ws_memo.Range("A8:K8").Font.Bold = True
-    ws_memo.Range("A8:K8").Font.Color = bgr(PURE_BLACK)
-    ws_memo.Range("A8:K8").HorizontalAlignment = -4108
-    ws_memo.Range("A8:K8").VerticalAlignment = -4108
-    set_edge(ws_memo.Range("A8:K8"), 9, PURE_BLACK, line_style=1, weight=-4138)
-
-    # Balanced Equal-Height Party & Memo Cards (Rows 10:15)
-    ws_memo.Rows(10).RowHeight = 21.0
-    ws_memo.Range("A10").Value = "BILL TO"
-    ws_memo.Range("A10:F10").Interior.Color = bgr("#F3F4F6")
-    ws_memo.Range("A10:F10").Font.Size = 8.5
-    ws_memo.Range("A10:F10").Font.Bold = True
-    ws_memo.Range("A10:F10").Font.Color = bgr(DEEP_SLATE)
-    ws_memo.Range("A10:F10").HorizontalAlignment = -4131
-    ws_memo.Range("A10:F10").VerticalAlignment = -4108
-    ws_memo.Range("A10").IndentLevel = 1
-    set_edge(ws_memo.Range("A10:F10"), 8, PURE_BLACK, line_style=1, weight=2)
-    set_edge(ws_memo.Range("A10:F10"), 9, PURE_BLACK, line_style=1, weight=2)
-
-    ws_memo.Range("H10").Value = "BILL DETAILS"
-    ws_memo.Range("H10:K10").Interior.Color = bgr("#F3F4F6")
-    ws_memo.Range("H10:K10").Font.Size = 8.5
-    ws_memo.Range("H10:K10").Font.Bold = True
-    ws_memo.Range("H10:K10").Font.Color = bgr(DEEP_SLATE)
-    ws_memo.Range("H10:K10").HorizontalAlignment = -4131
-    ws_memo.Range("H10:K10").VerticalAlignment = -4108
-    ws_memo.Range("H10").IndentLevel = 1
-    set_edge(ws_memo.Range("H10:K10"), 8, PURE_BLACK, line_style=1, weight=2)
-    set_edge(ws_memo.Range("H10:K10"), 9, PURE_BLACK, line_style=1, weight=2)
-
-    left_labels = ((11, "Attn:"), (12, "Customer:"), (13, "Address:"), (14, "Phone:"), (15, "Issued By:"))
-    for r_num, lbl in left_labels:
-        ws_memo.Rows(r_num).RowHeight = 21.0
-        ws_memo.Range(f"A{r_num}").Value = lbl
-        lbl_rng = ws_memo.Range(f"A{r_num}:B{r_num}")
-        lbl_rng.Font.Size = 8.8
-        lbl_rng.Font.Bold = False
-        lbl_rng.Font.Color = bgr(PRINT_GRAY_600)
-        lbl_rng.HorizontalAlignment = -4131
-        lbl_rng.VerticalAlignment = -4108
-        ws_memo.Range(f"A{r_num}").IndentLevel = 1
-
-        val_rng = ws_memo.Range(f"C{r_num}:F{r_num}")
-        val_rng.Font.Size = 10.0 if r_num == 12 else 9.5
-        val_rng.Font.Bold = (r_num == 12)
-        val_rng.Font.Color = bgr(PURE_BLACK)
-        val_rng.WrapText = True
-        val_rng.HorizontalAlignment = -4131
-        val_rng.VerticalAlignment = -4108
-        set_edge(ws_memo.Range(f"A{r_num}:F{r_num}"), 9, PRINT_BORDER_200, line_style=1, weight=2)
-
-    for memo_row, master_col in ((11, "B"), (12, "C"), (13, "D"), (14, "E")):
-        ws_memo.Range(f"C{memo_row}").Formula = (
-            f'=IF(J11="","",IF(IFERROR(INDEX(\'08_Customer_Master\'!${master_col}$11:${master_col}$502,'
-            f'MATCH(J11,\'08_Customer_Master\'!$A$11:$A$502,0)),"")="","",'
-            f'INDEX(\'08_Customer_Master\'!${master_col}$11:${master_col}$502,'
-            f'MATCH(J11,\'08_Customer_Master\'!$A$11:$A$502,0))))'
-        )
-    ws_memo.Range("C15").Formula = '=IFERROR(INDEX(Settings!$J$43:$J$50,MATCH($O$37,Settings!$B$43:$B$50,0)),Settings!C12)'
-
-    right_labels = ((11, "Customer ID:"), (12, "Memo No.:"), (13, "Bill Date:"), (14, "Bill Month:"), (15, "Vehicle No.:"))
-    for r_num, lbl in right_labels:
-        ws_memo.Range(f"H{r_num}").Value = lbl
-        rl_rng = ws_memo.Range(f"H{r_num}:I{r_num}")
-        rl_rng.Font.Size = 8.8
-        rl_rng.Font.Bold = False
-        rl_rng.Font.Color = bgr(PRINT_GRAY_600)
-        rl_rng.HorizontalAlignment = -4131
-        rl_rng.VerticalAlignment = -4108
-        ws_memo.Range(f"H{r_num}").IndentLevel = 1
-
-        rv_rng = ws_memo.Range(f"J{r_num}:K{r_num}")
-        rv_rng.Font.Size = 9.5
-        rv_rng.Font.Bold = True
-        rv_rng.Font.Color = bgr(PURE_BLACK)
-        rv_rng.WrapText = True
-        rv_rng.HorizontalAlignment = -4152
-        rv_rng.VerticalAlignment = -4108
-        set_edge(ws_memo.Range(f"H{r_num}:K{r_num}"), 9, PRINT_BORDER_200, line_style=1, weight=2)
-
-    set_outer_border(ws_memo.Range("A10:F15"), BORDER_SLATE, weight=2)
-    set_outer_border(ws_memo.Range("H10:K15"), BORDER_SLATE, weight=2)
-    ws_memo.Range("J11:K11").NumberFormat = "0"
-    ws_memo.Range("J12:K12").NumberFormat = "@"
-    ws_memo.Range("J13:K13").NumberFormat = "dd-mmm-yyyy"
-    ws_memo.Range("J14:K14").NumberFormat = "General"
-    ws_memo.Range("J15:K15").NumberFormat = "@"
-    ws_memo.Range("J14").Formula = '=IF(J13="","",TEXT(J13,"mmmm yyyy"))'
-
-    # Clean Subject Line (Row 17)
-    ws_memo.Rows(16).RowHeight = 7.0
-    ws_memo.Rows(17).RowHeight = 25.0
-    ws_memo.Rows(18).RowHeight = 7.0
-
-    ws_memo.Range("A17").Value = "Subject:"
-    ws_memo.Range("A17:B17").Interior.Color = bgr("#F8FAFC")
-    ws_memo.Range("A17:B17").Font.Size = 9
-    ws_memo.Range("A17:B17").Font.Bold = True
-    ws_memo.Range("A17:B17").Font.Color = bgr("#334155")
-    ws_memo.Range("A17:B17").HorizontalAlignment = -4131
-    ws_memo.Range("A17:B17").VerticalAlignment = -4108
-    ws_memo.Range("A17").IndentLevel = 1
-
-    subj_rng = ws_memo.Range("C17:K17")
-    ws_memo.Range("C17").Formula = (
-        '=IF(TRIM(J15)="","Bill of fuel & lubricants supplied to your motor vehicle(s)",'
-        '"Bill of fuel & lubricants supplied to your motor vehicle (Vehicle No: "&TRIM(J15)&")")'
-    )
-    subj_rng.Font.Size = 9.5
-    subj_rng.Font.Bold = True
-    subj_rng.Font.Color = bgr(PURE_BLACK)
-    subj_rng.HorizontalAlignment = -4131
-    subj_rng.VerticalAlignment = -4108
-    subj_rng.WrapText = True
-    ws_memo.Range("C17").IndentLevel = 1
-    set_edge(ws_memo.Range("A17:K17"), 8, BORDER_SLATE, line_style=1, weight=2)
-    set_edge(ws_memo.Range("A17:K17"), 9, BORDER_SLATE, line_style=1, weight=2)
-
-    # Modern Enterprise Item Table (Rows 19:34)
-    ws_memo.Rows(19).RowHeight = 26.0
-    ws_memo.Range("A19:K19").Interior.Color = bgr("#F3F4F6")
-    item_headers = (
-        ("A19", "CODE", -4108),
-        ("B19:D19", "ITEM / PRODUCT", -4131),
-        ("E19:G19", "DESCRIPTION", -4131),
-        ("H19", "QTY", -4152),
-        ("I19", "UNIT PRICE", -4152),
-        ("J19:K19", "AMOUNT", -4152),
-    )
-    for addr, htxt, halign in item_headers:
-        top_cell = addr.split(":")[0]
-        ws_memo.Range(top_cell).Value = htxt
-        hr = ws_memo.Range(addr)
-        hr.Font.Size = 8.8
-        hr.Font.Bold = True
-        hr.Font.Color = bgr(PURE_BLACK)
-        hr.HorizontalAlignment = halign
-        hr.VerticalAlignment = -4108
-    set_edge(ws_memo.Range("A19:K19"), 8, PURE_BLACK, line_style=1, weight=-4138)
-    set_edge(ws_memo.Range("A19:K19"), 9, PURE_BLACK, line_style=1, weight=-4138)
-
-    for r_num in range(20, 35):
-        ws_memo.Rows(r_num).RowHeight = 20.0
-        ws_memo.Range(f"A{r_num}").NumberFormat = "0"
-        ws_memo.Range(f"A{r_num}").HorizontalAlignment = -4108
-        ws_memo.Range(f"A{r_num}").Font.Size = 9.0
-        ws_memo.Range(f"A{r_num}").Font.Color = bgr(PRINT_GRAY_600)
-
-        ws_memo.Range(f"B{r_num}:D{r_num}").HorizontalAlignment = -4131
-        ws_memo.Range(f"B{r_num}:D{r_num}").Font.Size = 9.5
-        ws_memo.Range(f"B{r_num}:D{r_num}").Font.Bold = False
-        ws_memo.Range(f"B{r_num}:D{r_num}").Font.Color = bgr(PURE_BLACK)
-        ws_memo.Range(f"B{r_num}:D{r_num}").WrapText = True
-
-        ws_memo.Range(f"E{r_num}:G{r_num}").HorizontalAlignment = -4131
-        ws_memo.Range(f"E{r_num}:G{r_num}").Font.Size = 9.2
-        ws_memo.Range(f"E{r_num}:G{r_num}").Font.Bold = False
-        ws_memo.Range(f"E{r_num}:G{r_num}").Font.Color = bgr("#374151")
-        ws_memo.Range(f"E{r_num}:G{r_num}").WrapText = True
-
-        ws_memo.Range(f"H{r_num}:I{r_num}").NumberFormat = "#,##0.00"
-        ws_memo.Range(f"H{r_num}:I{r_num}").HorizontalAlignment = -4152
-        ws_memo.Range(f"H{r_num}:I{r_num}").Font.Size = 9.5
-        ws_memo.Range(f"H{r_num}:I{r_num}").Font.Bold = False
-        ws_memo.Range(f"H{r_num}:I{r_num}").Font.Color = bgr(PURE_BLACK)
-
-        ws_memo.Range(f"J{r_num}:K{r_num}").NumberFormat = "#,##0.00"
-        ws_memo.Range(f"J{r_num}:K{r_num}").HorizontalAlignment = -4152
-        ws_memo.Range(f"J{r_num}:K{r_num}").Font.Size = 9.5
-        ws_memo.Range(f"J{r_num}:K{r_num}").Font.Bold = True
-        ws_memo.Range(f"J{r_num}:K{r_num}").Font.Color = bgr(PURE_BLACK)
-
-        ws_memo.Range(f"A{r_num}:K{r_num}").VerticalAlignment = -4108
-        if r_num < 34:
-            if str(ws_memo.Cells(r_num, 2).Value or "").strip() != "":
-                set_edge(ws_memo.Range(f"A{r_num}:K{r_num}"), 9, PRINT_BORDER_200, line_style=1, weight=2)
-        else:
-            set_edge(ws_memo.Range("A34:K34"), 9, PURE_BLACK, line_style=1, weight=-4138)
-
-    # Consolidated Summary & Totals Section (Rows 35:38)
-    ws_memo.Rows(35).RowHeight = 21.0
-    ws_memo.Rows(36).RowHeight = 20.0
-    ws_memo.Rows(37).RowHeight = 20.0
-    ws_memo.Rows(38).RowHeight = 24.0
-
-    ws_memo.Range("A35:G35").Interior.Color = bgr("#F8FAFC")
-    ws_memo.Range("A35").Value = "Total Indent:"
-    ws_memo.Range("A35:B35").Font.Size = 8.8
-    ws_memo.Range("A35:B35").Font.Bold = True
-    ws_memo.Range("A35:B35").Font.Color = bgr(PRINT_GRAY_600)
-    ws_memo.Range("A35:B35").HorizontalAlignment = -4131
-    ws_memo.Range("A35").IndentLevel = 1
-
-    ws_memo.Range("C35:D35").NumberFormat = "#,##0"
-    ws_memo.Range("C35:D35").Font.Size = 10.0
-    ws_memo.Range("C35:D35").Font.Bold = True
-    ws_memo.Range("C35:D35").Font.Color = bgr(PURE_BLACK)
-    ws_memo.Range("C35:D35").HorizontalAlignment = -4108
-
-    ws_memo.Range("E35").Value = "Total Qty:"
-    ws_memo.Range("E35:F35").Font.Size = 8.8
-    ws_memo.Range("E35:F35").Font.Bold = True
-    ws_memo.Range("E35:F35").Font.Color = bgr(PRINT_GRAY_600)
-    ws_memo.Range("E35:F35").HorizontalAlignment = -4152
-
-    ws_memo.Range("G35").NumberFormat = "#,##0.00"
-    ws_memo.Range("G35").Font.Size = 10.0
-    ws_memo.Range("G35").Font.Bold = True
-    ws_memo.Range("G35").Font.Color = bgr(PURE_BLACK)
-    ws_memo.Range("G35").HorizontalAlignment = -4152
-    ws_memo.Range("A35:G35").VerticalAlignment = -4108
-    set_edge(ws_memo.Range("A35:G35"), 9, PRINT_BORDER_200, line_style=1, weight=2)
-
-    ws_memo.Range("A36").Value = "Amount in Words:"
-    ws_memo.Range("A36:B38").Font.Size = 8.5
-    ws_memo.Range("A36:B38").Font.Bold = True
-    ws_memo.Range("A36:B38").Font.Color = bgr(PRINT_GRAY_600)
-    ws_memo.Range("A36:B38").HorizontalAlignment = -4131
-    ws_memo.Range("A36:B38").VerticalAlignment = -4160
-    ws_memo.Range("A36").IndentLevel = 1
-
-    ws_memo.Range("C36").Formula = '=IF(J38>0, SpellTaka(J38), "")'
-    words_rng = ws_memo.Range("C36:G38")
-    words_rng.Font.Size = 9.5
-    words_rng.Font.Bold = False
-    words_rng.Font.Italic = True
-    words_rng.Font.Color = bgr(PURE_BLACK)
-    words_rng.HorizontalAlignment = -4131
-    words_rng.VerticalAlignment = -4160
-    words_rng.WrapText = True
-    set_outer_border(ws_memo.Range("A35:G38"), BORDER_SLATE, weight=2)
-
-    for r_num in (35, 36, 37):
-        lbl_r = ws_memo.Range(f"H{r_num}:I{r_num}")
-        lbl_r.Font.Size = 9.2
-        lbl_r.Font.Bold = False
-        lbl_r.Font.Color = bgr("#334155")
-        lbl_r.HorizontalAlignment = -4131
-        lbl_r.VerticalAlignment = -4108
-        ws_memo.Range(f"H{r_num}").IndentLevel = 1
-        if r_num in (36, 37):
-            ws_memo.Range(f"I{r_num}").HorizontalAlignment = -4152
-            ws_memo.Range(f"I{r_num}").Font.Size = 9.2
-            ws_memo.Range(f"I{r_num}").Font.Color = bgr("#334155")
-        val_r = ws_memo.Range(f"J{r_num}:K{r_num}")
-        val_r.NumberFormat = "#,##0.00"
-        val_r.Font.Size = 10.0
-        val_r.Font.Bold = False
-        val_r.Font.Color = bgr(PURE_BLACK)
-        val_r.HorizontalAlignment = -4152
-        val_r.VerticalAlignment = -4108
-        set_edge(ws_memo.Range(f"H{r_num}:K{r_num}"), 9, PRINT_BORDER_200, line_style=1, weight=2)
-
-    ws_memo.Range("H35").Value = "Subtotal:"
-    ws_memo.Range("H36").Value = "VAT %:"
-    ws_memo.Range("H37").Value = "IT %:"
-    ws_memo.Range("I36:I37").NumberFormat = "0.0%"
-    ws_memo.Range("H38").Value = "GRAND TOTAL:"
-
-    gt_rng = ws_memo.Range("H38:K38")
-    gt_rng.Interior.Color = bgr("#F3F4F6")
-    gt_rng.Font.Size = 11.0
-    gt_rng.Font.Bold = True
-    gt_rng.Font.Color = bgr(PURE_BLACK)
-    ws_memo.Range("H38:I38").HorizontalAlignment = -4131
-    ws_memo.Range("H38").IndentLevel = 1
-    ws_memo.Range("J38:K38").HorizontalAlignment = -4152
-    ws_memo.Range("J38:K38").NumberFormat = "#,##0.00"
-    gt_rng.VerticalAlignment = -4108
-    _apply_memo_totals_borders(ws_memo)
-
-    # Bank Details Card & Aligned Authorized Signature (Rows 40:44)
-    ws_memo.Rows(39).RowHeight = 10.0
-    ws_memo.Rows(40).RowHeight = 20.0
-    ws_memo.Range("A40").Value = "PAYMENT / BANK DETAILS"
-    ws_memo.Range("A40:G40").Interior.Color = bgr("#F3F4F6")
-    ws_memo.Range("A40:G40").Font.Size = 8.5
-    ws_memo.Range("A40:G40").Font.Bold = True
-    ws_memo.Range("A40:G40").Font.Color = bgr(DEEP_SLATE)
-    ws_memo.Range("A40:G40").HorizontalAlignment = -4131
-    ws_memo.Range("A40:G40").VerticalAlignment = -4108
-    ws_memo.Range("A40").IndentLevel = 1
-    set_edge(ws_memo.Range("A40:G40"), 9, PURE_BLACK, line_style=1, weight=2)
-
-    for r_num in (41, 42, 43, 44):
-        ws_memo.Rows(r_num).RowHeight = 17.5
-        ws_memo.Range(f"A{r_num}:B{r_num}").Font.Size = 8.5
-        ws_memo.Range(f"A{r_num}:B{r_num}").Font.Bold = False
-        ws_memo.Range(f"A{r_num}:B{r_num}").Font.Color = bgr(PRINT_GRAY_600)
-        ws_memo.Range(f"A{r_num}:B{r_num}").HorizontalAlignment = -4131
-        ws_memo.Range(f"A{r_num}:B{r_num}").VerticalAlignment = -4108
-        ws_memo.Range(f"A{r_num}").IndentLevel = 1
-
-        ws_memo.Range(f"C{r_num}:G{r_num}").Font.Size = 9.0
-        ws_memo.Range(f"C{r_num}:G{r_num}").Font.Bold = (r_num == 42)
-        ws_memo.Range(f"C{r_num}:G{r_num}").Font.Color = bgr(PURE_BLACK)
-        ws_memo.Range(f"C{r_num}:G{r_num}").HorizontalAlignment = -4131
-        ws_memo.Range(f"C{r_num}:G{r_num}").VerticalAlignment = -4108
-        ws_memo.Range(f"C{r_num}:G{r_num}").WrapText = True
-        if r_num < 44:
-            set_edge(ws_memo.Range(f"A{r_num}:G{r_num}"), 9, PRINT_BORDER_200, line_style=1, weight=2)
-
-    set_outer_border(ws_memo.Range("A40:G44"), BORDER_SLATE, weight=2)
-
-    ws_memo.Range("C41").Formula = '=IFERROR(INDEX(Settings!$F$43:$F$50,MATCH($O$37,Settings!$B$43:$B$50,0)),Settings!C13)'
-    ws_memo.Range("C42").Formula = '=IFERROR(INDEX(Settings!$G$43:$G$50,MATCH($O$37,Settings!$B$43:$B$50,0)),Settings!C14)'
-    ws_memo.Range("C43").Formula = '=IFERROR(INDEX(Settings!$H$43:$H$50,MATCH($O$37,Settings!$B$43:$B$50,0)),Settings!C15)'
-    ws_memo.Range("C44").Formula = '=IFERROR(INDEX(Settings!$I$43:$I$50,MATCH($O$37,Settings!$B$43:$B$50,0)),Settings!C16)'
-
-    sig_rng = ws_memo.Range("I44:K44")
-    sig_rng.Font.Size = 9.0
-    sig_rng.Font.Bold = True
-    sig_rng.Font.Color = bgr(PURE_BLACK)
-    sig_rng.HorizontalAlignment = -4108
-    sig_rng.VerticalAlignment = -4108
-    set_edge(sig_rng, 8, PURE_BLACK, line_style=1, weight=-4138)
-
-    # Clean Note & Compact Thank-You / Version Footer (Rows 46:48) inside PrintArea
-    ws_memo.Rows(45).RowHeight = 8.0
-    ws_memo.Rows(46).RowHeight = 16.0
-    ws_memo.Rows(47).RowHeight = 16.0
-    ws_memo.Rows(48).RowHeight = 22.0
-    ws_memo.Range("A46").Formula = "=Settings!C17"
-    note_rng = ws_memo.Range("A46:K47")
-    note_rng.Font.Size = 8.0
-    note_rng.Font.Bold = False
-    note_rng.Font.Italic = True
-    note_rng.Font.Color = bgr(PRINT_GRAY_600)
-    note_rng.HorizontalAlignment = -4131
-    note_rng.VerticalAlignment = -4108
-    note_rng.WrapText = True
-    set_edge(ws_memo.Range("A46:K46"), 8, BORDER_SLATE, line_style=1, weight=2)
-
-    ws_memo.Range("A48").Formula = '="Thank you for your business with "&C3&"   •   "&Settings!C21'
-    ws_memo.Range("A48:K48").Font.Size = 8.8
-    ws_memo.Range("A48:K48").Font.Bold = True
-    ws_memo.Range("A48:K48").Font.Italic = False
-    ws_memo.Range("A48:K48").Font.Color = bgr(PURE_BLACK)
-    ws_memo.Range("A48:K48").HorizontalAlignment = -4108
-    ws_memo.Range("A48:K48").VerticalAlignment = -4108
-    set_edge(ws_memo.Range("A48:K48"), 8, PRINT_BORDER_200, line_style=1, weight=2)
-
-    # Executive Print Margins for 03_Credit_Memo
-    ps_m = ws_memo.PageSetup
-    ps_m.PrintArea = "$A$3:$K$48"
-    ps_m.PaperSize = 9
-    ps_m.Orientation = 1
-    ps_m.Zoom = False
-    ps_m.FitToPagesWide = 1
-    ps_m.FitToPagesTall = 1
-    ps_m.CenterHorizontally = True
-    ps_m.BlackAndWhite = True
-    ps_m.LeftMargin = excel_app.InchesToPoints(0.45)
-    ps_m.RightMargin = excel_app.InchesToPoints(0.45)
-    ps_m.TopMargin = excel_app.InchesToPoints(0.40)
-    ps_m.BottomMargin = excel_app.InchesToPoints(0.45)
-    ps_m.HeaderMargin = excel_app.InchesToPoints(0.20)
-    ps_m.FooterMargin = excel_app.InchesToPoints(0.18)
-    ps_m.LeftFooter = ""
-    ps_m.RightFooter = ""
-    ps_m.CenterFooter = (
-        '&"Calibri,Italic"&8'
-        f"Copyright © {SOFTWARE_NAME}  •  "
-        f"{SOFTWARE_SUBTITLE}  •  "
-        "Developed by Md. Sohel Rana  •  "
-        "WhatsApp: 01711-370852"
-    )
-
-    # Non-print Automation Panel M3:P19 — Light Pearl Slate & Clean Status/Next-Memo Rows
-    ws_memo.Range("M3:P4").Interior.Color = bgr(PEARL_SLATE)
-    ws_memo.Range("M3:P4").Font.Color = bgr(DEEP_SLATE)
-    ws_memo.Range("M3:P4").Font.Bold = True
-    set_edge(ws_memo.Range("M4:P4"), 9, BUILDX_ORANGE, line_style=1, weight=-4138)
-
-    # Clear legacy rows M5:P18 before rebuilding Mode (Row 5), Next Memo (Row 6), and floating buttons (Rows 8..17)
-    panel_body = ws_memo.Range("M5:P18")
-    panel_body.UnMerge()
-    panel_body.ClearContents()
-    panel_body.Interior.Pattern = -4142
-    clear_borders(panel_body)
-
-    # Keep header row heights (Rows 5-6 = 20pt / 26pt) intact so wrapped Contact/BIN lines never clip!
-
-    ws_memo.Range("M5:N5").Merge()
-    ws_memo.Range("M5").Value = "Mode:"
-    ws_memo.Range("M5").Font.Size = 8.5
-    ws_memo.Range("M5").Font.Bold = True
-    ws_memo.Range("M5").Font.Color = bgr(MUTED_SLATE)
-    ws_memo.Range("M5:N5").Interior.Color = bgr(PEARL_SLATE)
-    ws_memo.Range("O5:P5").Merge()
-    ws_memo.Range("O5").Formula = '=IF(COUNTIF(\'06_Bill_Register\'!$A$7:$A$5002,J12)>0,"EDIT MODE","NEW BILL")'
-    ws_memo.Range("O5").Font.Size = 8.5
-    ws_memo.Range("O5").Font.Bold = True
-    ws_memo.Range("O5").HorizontalAlignment = -4108
-    set_grid_borders(ws_memo.Range("M5:P5"), BORDER_SLATE, weight=2)
-
-    ws_memo.Range("M6:N6").Merge()
-    ws_memo.Range("M6").Value = "Next Auto Memo:"
-    ws_memo.Range("M6").Font.Size = 8.5
-    ws_memo.Range("M6").Font.Bold = True
-    ws_memo.Range("M6").Font.Color = bgr(MUTED_SLATE)
-    ws_memo.Range("M6:N6").Interior.Color = bgr(PEARL_SLATE)
-    ws_memo.Range("O6:P6").Merge()
-    ws_memo.Range("O6").Formula = '="SB-"&TEXT(TODAY(),"yyyymm")&"-"&TEXT(COUNTA(\'06_Bill_Register\'!$A$7:$A$5002)+1,"000")'
-    ws_memo.Range("O6").Font.Size = 8.5
-    ws_memo.Range("O6").Font.Bold = True
-    ws_memo.Range("O6").Font.Color = bgr(DEEP_SLATE)
-    ws_memo.Range("O6").HorizontalAlignment = -4108
-    ws_memo.Range("O6:P6").Interior.Color = bgr(PURE_WHITE)
-    set_grid_borders(ws_memo.Range("M6:P6"), BORDER_SLATE, weight=2)
-
-    ws_memo.Rows(7).RowHeight = 15.0
-    ws_memo.Range("M7:N7").Merge()
-    ws_memo.Range("M7").Value = "Daily Log Ref:"
-    ws_memo.Range("M7").Font.Size = 8.0
-    ws_memo.Range("M7").Font.Bold = True
-    ws_memo.Range("M7").Font.Color = bgr(MUTED_SLATE)
-    ws_memo.Range("M7:N7").Interior.Color = bgr(PEARL_SLATE)
-    ws_memo.Range("O7:P7").Merge()
-    ws_memo.Range("O7").Value = ""
-    ws_memo.Range("O7").Font.Size = 7.5
-    ws_memo.Range("O7").Font.Color = bgr(MUTED_SLATE)
-    ws_memo.Range("O7").HorizontalAlignment = -4108
-    ws_memo.Range("O7:P7").Interior.Color = bgr(PURE_WHITE)
-    set_grid_borders(ws_memo.Range("M7:P7"), BORDER_SLATE, weight=2)
-
-    ws_memo.Range("M19:N19").Interior.Color = bgr(COOL_SLATE)
-    ws_memo.Range("M19:N19").Font.Color = bgr(DEEP_SLATE)
-    ws_memo.Range("M19:N19").Font.Bold = True
-    set_grid_borders(ws_memo.Range("M19:N34"), BORDER_SLATE, weight=2)
-
-    # Non-Print Line Editor Card (O19:P34 — strictly outside PrintArea A3:K48)
-    le_panel = ws_memo.Range("O19:P34")
-    le_panel.UnMerge()
-    le_panel.ClearContents()
-    clear_borders(le_panel)
-    le_panel.Interior.Color = bgr(PURE_WHITE)
-    set_neumorphic_card_borders(le_panel)
-
-    ws_memo.Range("O19:P19").Merge()
-    ws_memo.Range("O19").Value = "LINE EDITOR"
-    ws_memo.Range("O19").Font.Size = 8.5
-    ws_memo.Range("O19").Font.Bold = True
-    ws_memo.Range("O19").Font.Color = bgr(DEEP_SLATE)
-    ws_memo.Range("O19").HorizontalAlignment = -4108
-    ws_memo.Range("O19").VerticalAlignment = -4108
-    ws_memo.Range("O19:P19").Interior.Color = bgr(COOL_SLATE)
-    set_edge(ws_memo.Range("O19:P19"), 9, BUILDX_ORANGE, line_style=1, weight=-4138)
-
-    ws_memo.Range("O30:P34").Merge()
-    ws_memo.Range("O30").Value = "Tip: Double-click any item row (20-34) or use these buttons to Edit, Delete, or Reorder lines."
-    ws_memo.Range("O30").Font.Size = 7.5
-    ws_memo.Range("O30").Font.Italic = True
-    ws_memo.Range("O30").Font.Color = bgr(MUTED_SLATE)
-    ws_memo.Range("O30").WrapText = True
-    ws_memo.Range("O30").HorizontalAlignment = -4108
-    ws_memo.Range("O30").VerticalAlignment = -4108
-
-    # Non-Print Business Owner Multi-Account Selector Panel (M35:P46 — strictly outside A3:K48)
-    acc_panel = ws_memo.Range("M35:P46")
-    acc_panel.UnMerge()
-    acc_panel.ClearContents()
-    clear_borders(acc_panel)
-    acc_panel.Interior.Color = bgr(PURE_WHITE)
-    set_neumorphic_card_borders(acc_panel)
-
-    ws_memo.Range("M35:P35").Merge()
-    ws_memo.Range("M35").Value = "BILL OWNER ACCOUNT"
-    ws_memo.Range("M35").Font.Size = 9.0
-    ws_memo.Range("M35").Font.Bold = True
-    ws_memo.Range("M35").Font.Color = bgr(DEEP_SLATE)
-    ws_memo.Range("M35").HorizontalAlignment = -4108
-    ws_memo.Range("M35").VerticalAlignment = -4108
-    ws_memo.Range("M35:P35").Interior.Color = bgr(COOL_SLATE)
-    set_edge(ws_memo.Range("M35:P35"), 9, BUILDX_ORANGE, line_style=1, weight=-4138)
-
-    # Row 36: Space for Select Owner Account 3D button
-    ws_memo.Range("M36:P36").Interior.Color = bgr(PEARL_SLATE)
-
-    ws_memo.Range("M37:N37").Merge()
-    ws_memo.Range("M37").Value = "Active Owner ID:"
-    ws_memo.Range("M37").Font.Size = 8.0
-    ws_memo.Range("M37").Font.Bold = True
-    ws_memo.Range("M37").Font.Color = bgr(MUTED_SLATE)
-    ws_memo.Range("M37:N37").Interior.Color = bgr(PEARL_SLATE)
-    ws_memo.Range("O37:P37").Merge()
-    ws_memo.Range("O37").NumberFormat = "@"
-    ws_memo.Range("O37").Value = "ACC-01"
-    ws_memo.Range("O37").Font.Size = 8.5
-    ws_memo.Range("O37").Font.Bold = True
-    ws_memo.Range("O37").Font.Color = bgr(DEEP_SLATE)
-    ws_memo.Range("O37").HorizontalAlignment = -4108
-    val_o37 = ws_memo.Range("O37").Validation
-    val_o37.Delete()
-    val_o37.Add(Type=3, AlertStyle=2, Operator=1, Formula1="=Settings!$B$43:$B$50")
-    val_o37.IgnoreBlank = True
-    val_o37.InCellDropdown = True
-    set_grid_borders(ws_memo.Range("M37:P37"), BORDER_SLATE, weight=2)
-
-    ws_memo.Range("M38:N38").Merge()
-    ws_memo.Range("M38").Value = "Owner Accounts:"
-    ws_memo.Range("M38").Font.Size = 8.0
-    ws_memo.Range("M38").Font.Bold = True
-    ws_memo.Range("M38").Font.Color = bgr(DEEP_SLATE)
-    ws_memo.Range("M38:N38").Interior.Color = bgr(BUILDX_ORANGE_SOFT)
-    ws_memo.Range("O38:P38").Merge()
-    ws_memo.Range("O38").Value = "3 Owner Accounts"
-    ws_memo.Range("O38").Font.Size = 8.0
-    ws_memo.Range("O38").Font.Bold = True
-    ws_memo.Range("O38").Font.Color = bgr(BUILDX_ORANGE)
-    ws_memo.Range("O38").HorizontalAlignment = -4108
-    ws_memo.Range("O38:P38").Interior.Color = bgr(BUILDX_ORANGE_SOFT)
-    set_grid_borders(ws_memo.Range("M38:P38"), BUILDX_ORANGE_BORDER, weight=2)
-
-    for ar in range(39, 47):
-        ws_memo.Range(f"M{ar}:P{ar}").Merge()
-        ws_memo.Range(f"M{ar}").Font.Size = 7.5
-        ws_memo.Range(f"M{ar}").Font.Color = bgr(SLATE_700)
-        ws_memo.Range(f"M{ar}").HorizontalAlignment = -4131
-        ws_memo.Range(f"M{ar}").VerticalAlignment = -4108
-        ws_memo.Range(f"M{ar}:P{ar}").Interior.Color = bgr(PURE_WHITE if ar % 2 == 1 else BTN_INACTIVE_BG)
-        set_grid_borders(ws_memo.Range(f"M{ar}:P{ar}"), BORDER_HAIRLINE, weight=2)
-
-    # -----------------------------------------------------------------------
-    # 2. 04_Topsheet — Setup Filter Bar Row 8 (Matrix body built by GenerateDynamicTopsheet)
-    # -----------------------------------------------------------------------
-    ws_top = wb.Worksheets("04_Topsheet")
-    ws_top.UsedRange.Font.Name = "Calibri"
-    ws_top.Range("I7:K8").UnMerge()
-    ws_top.Range("O10:P260").ClearContents()
-
-    top_hdr_area = ws_top.Range("A3:N9")
-    clear_borders(top_hdr_area)
-    top_hdr_area.Interior.Color = bgr(PURE_WHITE)
-    top_hdr_area.Font.Name = "Calibri"
-    top_hdr_area.Font.Color = bgr(PURE_BLACK)
-
-    ws_top.Range("A7:N7").UnMerge()
-    ws_top.Range("A7:N7").ClearContents()
-    clear_borders(ws_top.Range("A7:N7"))
-    ws_top.Range("A9:N9").UnMerge()
-    ws_top.Range("A9:N9").ClearContents()
-    clear_borders(ws_top.Range("A9:N9"))
-
-    ws_top.Rows(7).RowHeight = 6.0
-    ws_top.Rows(8).RowHeight = 24.0
-    ws_top.Rows(9).RowHeight = 6.0
-
-    for col_l, col_w in (("A", 11.0), ("B", 12.5), ("C", 11.5), ("D", 11.0), ("E", 11.0), ("F", 11.0), ("G", 11.0), ("H", 11.0), ("I", 11.0), ("J", 11.5), ("K", 14.0)):
-        ws_top.Columns(col_l).ColumnWidth = col_w
-
-    ws_top.Range("A8").Value = "Cust ID:"
-    ws_top.Range("A8").IndentLevel = 1
-    ws_top.Range("A8").HorizontalAlignment = -4131
-    ws_top.Range("B8").NumberFormat = "0"
-    ws_top.Range("B8").Value = 1001
-    ws_top.Range("B8").HorizontalAlignment = -4108
-    val_tb8 = ws_top.Range("B8").Validation
-    val_tb8.Delete()
-    val_tb8.Add(Type=3, AlertStyle=2, Operator=1, Formula1="='08_Customer_Master'!$A$11:$A$502")
-    val_tb8.IgnoreBlank = True
-    val_tb8.InCellDropdown = True
-    val_tb8.ShowError = False
-
-    ws_top.Range("C8").Value = "Customer:"
-    ws_top.Range("C8").HorizontalAlignment = -4152
-    ws_top.Range("D8:G8").Merge()
-    ws_top.Range("D8").Formula = '=IF(B8="","",IFERROR(INDEX(\'08_Customer_Master\'!$C$11:$C$502,MATCH(B8,\'08_Customer_Master\'!$A$11:$A$502,0)),"Not Found"))'
-    ws_top.Range("D8:G8").HorizontalAlignment = -4131
-    ws_top.Range("D8:G8").WrapText = True
-    ws_top.Range("D8").IndentLevel = 1
-
-    ws_top.Range("H8").Value = "Year:"
-    ws_top.Range("H8").HorizontalAlignment = -4152
-    ws_top.Range("I8").NumberFormat = "0"
-    ws_top.Range("I8").Value = 2026
-    ws_top.Range("I8").HorizontalAlignment = -4108
-    val_ti8 = ws_top.Range("I8").Validation
-    val_ti8.Delete()
-    val_ti8.Add(Type=3, AlertStyle=1, Operator=1, Formula1=",".join(str(y) for y in range(2025, 2046)))
-    val_ti8.IgnoreBlank = True
-    val_ti8.InCellDropdown = True
-
-    ws_top.Range("J8").Value = "Month:"
-    ws_top.Range("J8").HorizontalAlignment = -4152
-    ws_top.Range("K8").NumberFormat = "@"
-    ws_top.Range("K8").Value = "July"
-    ws_top.Range("K8").HorizontalAlignment = -4108
-    val_tk8 = ws_top.Range("K8").Validation
-    val_tk8.Delete()
-    val_tk8.Add(
-        Type=3, AlertStyle=1, Operator=1,
-        Formula1="January,February,March,April,May,June,July,August,September,October,November,December",
-    )
-    val_tk8.IgnoreBlank = True
-    val_tk8.InCellDropdown = True
-
-    for addr, sz, bld, col_hex in (
-        ("A8", 9, True, PRINT_GRAY_600),
-        ("B8", 10, True, PURE_BLACK),
-        ("C8", 9, True, PRINT_GRAY_600),
-        ("D8:G8", 10, True, PURE_BLACK),
-        ("H8", 9, True, PRINT_GRAY_600),
-        ("I8", 10, True, PURE_BLACK),
-        ("J8", 9, True, PRINT_GRAY_600),
-        ("K8", 10, True, PURE_BLACK),
-    ):
-        r = ws_top.Range(addr)
-        r.Font.Size = sz
-        r.Font.Bold = bld
-        r.Font.Color = bgr(col_hex)
-        r.VerticalAlignment = -4108
-    set_edge(ws_top.Range("A8:K8"), 8, BORDER_SLATE, line_style=1, weight=2)
-    set_edge(ws_top.Range("A8:K8"), 9, BORDER_SLATE, line_style=1, weight=2)
-
-    ws_cust_id = wb.Worksheets("08_Customer_Master")
-    ws_cust_id.Range("A8").NumberFormat = "0"
-    ws_cust_id.Range("A11:A502").NumberFormat = "0"
-
-
-def apply_action_buttons(wb) -> None:
-    """Style and wire 3D tactile action buttons across 03_Credit_Memo, Customer/Vehicle Masters, Topsheet & Settings."""
-    ws_memo = wb.Worksheets("03_Credit_Memo")
-    remove_shapes_by_prefix(
-        ws_memo,
-        ("btnOpenItemEntry", "btnSearchMemoCustomer", "btnPickMemoDate", "btnGenMonthlyBill", "btnSaveUpdateBill", "btnPrintCreditMemo", "btnNewClearBill", "btnLoadBillByMemo", "btnExportMemoPDF", "btnSelectAccount", "btnOpenMonthlyBills", "btnOpenTopsheetFromMemo", "btnQuickAddVehicle"),
-    )
-    add_button_over_range(
-        ws_memo, "L15", "btnQuickAddVehicle", "Add Vehicle", "QuickAddMemoVehicle",
-        fill_hex=EMERALD_TEXT, text_hex=PURE_WHITE, border_hex=EMERALD_DARK, border_pt=1.0,
-        font_size=8.0, print_object=False,
-    )
-
-    panel_left = float(ws_memo.Range("M8").Left) + 2.0
-    panel_width = float(ws_memo.Range("M8:P8").Width) - 4.0
-    top_start = float(ws_memo.Range("M8").Top) + 2.0
-    bot_end = float(ws_memo.Range("M18").Top) + float(ws_memo.Range("M18").Height) - 2.0
-    btn_h = 20.5
-    gap = max(2.5, (bot_end - top_start - 7 * btn_h) / 6.0)
-    half_gap = 4.0
-    half_w = (panel_width - half_gap) / 2.0
-    search_w = panel_width * 0.57
-    date_w = panel_width - search_w - half_gap
-
-    memo_btn_rows = [
-        [(0.0, panel_width, "btnOpenItemEntry", "+ Open Item Entry", "OpenItemEntryBox", BUILDX_ORANGE, PURE_WHITE, BUILDX_ORANGE_DARK, 1.25)],
-        [
-            (0.0, search_w, "btnSearchMemoCustomer", "Search Customer", "OpenMemoCustomerSearch", EMERALD_TEXT, PURE_WHITE, EMERALD_DARK, 1.15),
-            (search_w + half_gap, date_w, "btnPickMemoDate", "Pick Date", "PickMemoBillDate", BTN_INACTIVE_BG, SLATE_800, BORDER_SLATE, 0.9),
-        ],
-        [(0.0, panel_width, "btnGenMonthlyBill", "Gen. Monthly Bill", "OpenMonthlyBillGenerator", BUILDX_ORANGE_SOFT, BUILDX_ORANGE, BUILDX_ORANGE, 1.0)],
-        [(0.0, panel_width, "btnSaveUpdateBill", "Save / Update Bill", "SaveOrUpdateBill", BUILDX_ORANGE, PURE_WHITE, BUILDX_ORANGE_DARK, 1.25)],
-        [
-            (0.0, half_w, "btnPrintCreditMemo", "Print Bill", "PrintCreditMemo", DEEP_SLATE, PURE_WHITE, "#020617", 1.25),
-            (half_w + half_gap, half_w, "btnExportMemoPDF", "Export PDF", "ExportMemoPDF", EMERALD_TEXT, PURE_WHITE, EMERALD_DARK, 1.25),
-        ],
-        [
-            (0.0, half_w, "btnNewClearBill", "New / Clear", "NewClearBill", BTN_INACTIVE_BG, SLATE_800, BORDER_SLATE, 0.9),
-            (half_w + half_gap, half_w, "btnLoadBillByMemo", "Load Bill", "LoadBillByMemo", BTN_INACTIVE_BG, SLATE_800, BORDER_SLATE, 0.9),
-        ],
-        [
-            (0.0, half_w, "btnOpenMonthlyBills", "Monthly Bills", "OpenMonthlyBillsFromMemo", BUILDX_ORANGE_SOFT, BUILDX_ORANGE, BUILDX_ORANGE, 1.0),
-            (half_w + half_gap, half_w, "btnOpenTopsheetFromMemo", "Topsheet", "OpenTopsheetFromMemo", DEEP_SLATE, PURE_WHITE, "#020617", 1.15),
-        ],
-    ]
-    for r_idx, row_specs in enumerate(memo_btn_rows):
-        y_pos = top_start + r_idx * (btn_h + gap)
-        for x_off, b_w, shp_name, caption, macro, fill_h, txt_h, bdr_h, bdr_pt in row_specs:
-            create_styled_button(
-                ws=ws_memo,
-                shape_name=shp_name,
-                caption=caption,
-                macro_name=macro,
-                left=panel_left + x_off,
-                top=y_pos,
-                width=b_w,
-                height=btn_h,
-                fill_hex=fill_h,
-                text_hex=txt_h,
-                border_hex=bdr_h,
-                border_pt=bdr_pt,
-                font_size=9.0 if b_w < panel_width * 0.7 else 9.5,
-                bold=True,
-                align=2,
-                corner_radius=0.22,
-                placement=2,
-                print_object=False,
-            )
-
-    remove_shapes_by_prefix(ws_memo, ("btnSelectAccount", "btnSelectOwnerAccount", "btnMemoItem_"))
-    add_button_over_range(
-        ws_memo, "M36:P36", "btnSelectOwnerAccount", "Select Owner Account", "SelectBillOwnerAccount",
-        fill_hex=BUILDX_ORANGE_SOFT, text_hex=BUILDX_ORANGE, border_hex=BUILDX_ORANGE, border_pt=1.0,
-        print_object=False,
-    )
-
-    le_left = float(ws_memo.Range("O20").Left) + 4.0
-    le_w = float(ws_memo.Range("O20:P20").Width) - 8.0
-    le_top = float(ws_memo.Range("O20").Top) + 6.0
-    for l_idx, (sn, cap, mac, fh, th, bh) in enumerate((
-        ("btnMemoItem_Edit", "Edit Item", "EditSelectedMemoItem", BUILDX_ORANGE, PURE_WHITE, BUILDX_ORANGE_DARK),
-        ("btnMemoItem_Delete", "Delete Item", "DeleteSelectedMemoItem", CRIMSON_BG, CRIMSON_TEXT, CRIMSON_TEXT),
-        ("btnMemoItem_MoveUp", "Move Up", "MoveMemoItemUp", BTN_INACTIVE_BG, SLATE_800, BORDER_SLATE),
-        ("btnMemoItem_MoveDown", "Move Down", "MoveMemoItemDown", BTN_INACTIVE_BG, SLATE_800, BORDER_SLATE),
-    )):
-        create_styled_button(
-            ws=ws_memo,
-            shape_name=sn,
-            caption=cap,
-            macro_name=mac,
-            left=le_left,
-            top=le_top + l_idx * 34.0,
-            width=le_w,
-            height=26.0,
-            fill_hex=fh,
-            text_hex=th,
-            border_hex=bh,
-            border_pt=1.0,
-            font_size=8.8,
-            bold=True,
-            align=2,
-            corner_radius=0.22,
-            placement=2,
-            print_object=False,
-        )
-
-    ws_cust = wb.Worksheets("08_Customer_Master")
-    remove_shapes_by_prefix(ws_cust, ("btnAddNewCustomer", "btnImportCustomersVehicles", "btnDownloadCustSample"))
-    add_button_over_range(
-        ws_cust, "L5:M5", "btnDownloadCustSample", "Download Sample CSV", "DownloadCustomerSampleTemplate",
-        fill_hex=DEEP_SLATE, text_hex=PURE_WHITE, border_hex="#020617", border_pt=1.25,
-        print_object=False,
-    )
-    add_button_over_range(
-        ws_cust, "L8", "btnAddNewCustomer", "+ Add Customer", "AddNewCustomer",
-        fill_hex=BUILDX_ORANGE, text_hex=PURE_WHITE, border_hex=BUILDX_ORANGE_DARK, border_pt=1.25,
-        print_object=True,
-    )
-    add_button_over_range(
-        ws_cust, "M8", "btnImportCustomersVehicles", "Import Customers", "ImportCustomersAndVehicles",
-        fill_hex=EMERALD_TEXT, text_hex=PURE_WHITE, border_hex=EMERALD_DARK, border_pt=1.25,
-        print_object=False,
-    )
-
-    ws_pay = wb.Worksheets("11_Payment_Register")
-    remove_shapes_by_prefix(ws_pay, ("btnOpenPaymentEntry",))
-    add_button_over_range(
-        ws_pay, "A5:B5", "btnOpenPaymentEntry", "+ Receive Payment", "OpenPaymentEntryBox",
-        fill_hex=BUILDX_ORANGE, text_hex=PURE_WHITE, border_hex=BUILDX_ORANGE_DARK, border_pt=1.25,
-        print_object=False,
-    )
-
-    ws_led = wb.Worksheets("12_Customer_Ledger")
-    remove_shapes_by_prefix(ws_led, ("btnLed_Load", "btnLed_Pay", "btnLed_PDF"))
-    led_left = float(ws_led.Range("K6").Left) + 2.0
-    led_w = float(ws_led.Range("K6:L6").Width) - 4.0
-    led_top = float(ws_led.Range("K6").Top) + 2.0
-    for idx, (sn, cap, mac, fh, th, bh) in enumerate((
-        ("btnLed_Load", "Load Ledger", "LoadLedgerFromSheet", BUILDX_ORANGE, PURE_WHITE, BUILDX_ORANGE_DARK),
-        ("btnLed_Pay", "+ Receive Payment", "OpenPaymentEntryBox", EMERALD_TEXT, PURE_WHITE, EMERALD_DARK),
-        ("btnLed_PDF", "Export Ledger PDF", "ExportLedgerPDF", DEEP_SLATE, PURE_WHITE, "#020617"),
-    )):
-        create_styled_button(
-            ws=ws_led, shape_name=sn, caption=cap, macro_name=mac,
-            left=led_left, top=led_top + idx * 30.0, width=led_w, height=24.0,
-            fill_hex=fh, text_hex=th, border_hex=bh, border_pt=1.25,
-            font_size=9.5, bold=True, align=2, corner_radius=0.22, placement=2, print_object=False,
-        )
-
-    ws_due = wb.Worksheets("13_Due_Report")
-    remove_shapes_by_prefix(ws_due, ("btnDue_",))
-    due_btns = (
-        ("btnDue_AZ", "Sort A–Z", "SortDueReportAZ", BTN_INACTIVE_BG, SLATE_800, BORDER_SLATE, 92.0),
-        ("btnDue_High", "Due: High -> Low", "SortDueReportHigh", BUILDX_ORANGE, PURE_WHITE, BUILDX_ORANGE_DARK, 118.0),
-        ("btnDue_Low", "Due: Low -> High", "SortDueReportLow", BTN_INACTIVE_BG, SLATE_800, BORDER_SLATE, 115.0),
-        ("btnDue_Only", "Due Only (>0)", "FilterDueOnly", BUILDX_ORANGE_SOFT, BUILDX_ORANGE, BUILDX_ORANGE, 102.0),
-        ("btnDue_All", "Show All", "ShowAllDueReport", BTN_INACTIVE_BG, SLATE_800, BORDER_SLATE, 84.0),
-        ("btnDue_PDF", "Export Due PDF", "ExportDueReportPDF", EMERALD_TEXT, PURE_WHITE, EMERALD_DARK, 110.0),
-    )
-    dx = float(ws_due.Range("A9").Left) + 2.0
-    dy = float(ws_due.Range("A9").Top) + 2.0
-    for sn, cap, mac, fh, th, bh, bw in due_btns:
-        create_styled_button(
-            ws=ws_due, shape_name=sn, caption=cap, macro_name=mac,
-            left=dx, top=dy, width=bw, height=23.0,
-            fill_hex=fh, text_hex=th, border_hex=bh, border_pt=1.0,
-            font_size=9.0, bold=True, align=2, corner_radius=0.22, placement=3, print_object=False,
-        )
-        dx += bw + 8.0
-
-    ws_veh = wb.Worksheets("10_Vehicle_Master")
-    remove_shapes_by_prefix(ws_veh, ("btnAddNewVehicle", "btnDownloadVehSample"))
-    add_button_over_range(
-        ws_veh, "E5:F5", "btnDownloadVehSample", "Download Vehicle Sample", "DownloadVehicleSampleTemplate",
-        fill_hex=DEEP_SLATE, text_hex=PURE_WHITE, border_hex="#020617", border_pt=1.25,
-        print_object=False,
-    )
-    add_button_over_range(
-        ws_veh, "F8", "btnAddNewVehicle", "+ Add Vehicle", "AddNewVehicle",
-        fill_hex=BUILDX_ORANGE, text_hex=PURE_WHITE, border_hex=BUILDX_ORANGE_DARK, border_pt=1.25,
-        print_object=True,
-    )
-
-    ws_top = wb.Worksheets("04_Topsheet")
-    remove_shapes_by_prefix(ws_top, ("btnGenerateTopsheet", "btnPrintTopsheet"))
-    top_btn_x = float(ws_top.Columns("L").Left) + 10.0
-    create_styled_button(
-        ws=ws_top,
-        shape_name="btnGenerateTopsheet",
-        caption="Generate Topsheet",
-        macro_name="GenerateDynamicTopsheet",
-        left=top_btn_x,
-        top=float(ws_top.Rows(8).Top) + 0.5,
-        width=132.0,
-        height=23.0,
-        fill_hex=BUILDX_ORANGE,
-        text_hex=PURE_WHITE,
-        border_hex=BUILDX_ORANGE_DARK,
-        border_pt=1.25,
-        font_size=9.5,
-        bold=True,
-        align=2,
-        margin_left=4.0,
-        margin_right=4.0,
-        corner_radius=0.22,
-        placement=3,
-        print_object=False,
-    )
-    create_styled_button(
-        ws=ws_top,
-        shape_name="btnPrintTopsheet",
-        caption="Print Preview",
-        macro_name="PrintTopsheetPreview",
-        left=top_btn_x,
-        top=float(ws_top.Rows(10).Top) + 2.0,
-        width=132.0,
-        height=24.0,
-        fill_hex=DEEP_SLATE,
-        text_hex=PURE_WHITE,
-        border_hex="#020617",
-        border_pt=1.25,
-        font_size=9.5,
-        bold=True,
-        align=2,
-        margin_left=4.0,
-        margin_right=4.0,
-        corner_radius=0.22,
-        placement=3,
-        print_object=False,
-    )
-
-    # Settings sheet Dual-Logo, Update Checker, Migration & Backup action buttons
-    ws_set = wb.Worksheets("Settings")
-    remove_shapes_by_prefix(ws_set, ("btnUploadLeftLogo", "btnRemoveLeftLogo", "btnUploadRightLogo", "btnRemoveRightLogo", "btnSettings_BackupNow", "btnSettings_PickGDrive", "btnImportOldData", "btnSettings_ImportCustVeh", "btnCheckUpdate"))
-    add_button_over_range(
-        ws_set, "H14:I14", "btnUploadLeftLogo", "Upload Left Logo", "UploadLeftLogo",
-        fill_hex=BUILDX_ORANGE, text_hex=PURE_WHITE, border_hex=BUILDX_ORANGE_DARK, border_pt=1.25,
-        print_object=False,
-    )
-    add_button_over_range(
-        ws_set, "J14", "btnRemoveLeftLogo", "Remove", "RemoveLeftLogo",
-        fill_hex=BTN_INACTIVE_BG, text_hex=SLATE_800, border_hex=BORDER_SLATE, border_pt=0.75,
-        print_object=False,
-    )
-    add_button_over_range(
-        ws_set, "L14:M14", "btnUploadRightLogo", "Upload Right Logo", "UploadRightLogo",
-        fill_hex=BUILDX_ORANGE, text_hex=PURE_WHITE, border_hex=BUILDX_ORANGE_DARK, border_pt=1.25,
-        print_object=False,
-    )
-    add_button_over_range(
-        ws_set, "N14", "btnRemoveRightLogo", "Remove", "RemoveRightLogo",
-        fill_hex=BTN_INACTIVE_BG, text_hex=SLATE_800, border_hex=BORDER_SLATE, border_pt=0.75,
-        print_object=False,
-    )
-    add_button_over_range(
-        ws_set, "F25", "btnSettings_PickGDrive", "Browse...", "PickGoogleDriveBackupFolder",
-        fill_hex=BTN_INACTIVE_BG, text_hex=SLATE_800, border_hex=BORDER_SLATE, border_pt=0.9,
-        print_object=False,
-    )
-    add_button_over_range(
-        ws_set, "F27", "btnCheckUpdate", "Check Update", "CheckForAppUpdate",
-        fill_hex=BUILDX_ORANGE, text_hex=PURE_WHITE, border_hex=BUILDX_ORANGE_DARK, border_pt=1.0,
-        print_object=False,
-    )
-    add_button_over_range(
-        ws_set, "B39:C39", "btnImportOldData", "Import Old Data", "MigrateFromOldWorkbook",
-        fill_hex=DEEP_SLATE, text_hex=PURE_WHITE, border_hex="#020617", border_pt=1.25,
-        print_object=False,
-    )
-    add_button_over_range(
-        ws_set, "D39:E39", "btnSettings_ImportCustVeh", "Import Cust / Veh", "ImportCustomersAndVehicles",
-        fill_hex=BUILDX_ORANGE, text_hex=PURE_WHITE, border_hex=BUILDX_ORANGE_DARK, border_pt=1.25,
-        print_object=False,
-    )
-    add_button_over_range(
-        ws_set, "H39:J39", "btnSettings_BackupNow", "Backup Now", "CreateManualBackup",
-        fill_hex=EMERALD_TEXT, text_hex=PURE_WHITE, border_hex=EMERALD_DARK, border_pt=1.25,
-        print_object=False,
-    )
-
-    ws_daily = wb.Worksheets("17_Daily_Sales_Log")
-    remove_shapes_by_prefix(ws_daily, ("btnDaily_", "btnNewDailySalePopup", "btnEditDailySalePopup"))
-    dx_s = float(ws_daily.Range("A5").Left) + 2.0
-    dy_s = float(ws_daily.Range("A5").Top) + 2.5
-    for sn, cap, mac, fh, th, bh, bw in (
-        ("btnNewDailySalePopup", "+ New Daily Entry", "OpenDailySaleEntryPopup", BUILDX_ORANGE, PURE_WHITE, BUILDX_ORANGE_DARK, 104.0),
-        ("btnEditDailySalePopup", "Modify Entry", "EditSelectedDailySalePopup", EMERALD_TEXT, PURE_WHITE, EMERALD_DARK, 86.0),
-        ("btnDaily_GenMonthly", "Sync to Monthly Bill", "GenerateMonthlyBillFromDailyLog", DEEP_SLATE, PURE_WHITE, "#020617", 114.0),
-        ("btnDaily_OpenExplorer", "Open Bill Explorer", "Nav_BillExplorer", BUILDX_ORANGE_SOFT, BUILDX_ORANGE, BUILDX_ORANGE, 98.0),
-        ("btnDaily_OpenReport", "Daily Report", "Nav_DailySummaryReport", EMERALD_TEXT, PURE_WHITE, EMERALD_DARK, 88.0),
-        ("btnDaily_PreviewReport", "Preview Report", "PrintDailyCustomerReport", DEEP_SLATE, PURE_WHITE, "#020617", 94.0),
-    ):
-        create_styled_button(
-            ws=ws_daily, shape_name=sn, caption=cap, macro_name=mac,
-            left=dx_s, top=dy_s, width=bw, height=23.0,
-            fill_hex=fh, text_hex=th, border_hex=bh, border_pt=1.0,
-            font_size=8.5, bold=True, align=2, corner_radius=0.22, placement=3, print_object=False,
-        )
-        dx_s += bw + 5.0
-
-    ws_daily_rpt = wb.Worksheets("18_Daily_Summary_Report")
-    remove_shapes_by_prefix(ws_daily_rpt, ("btnDailyRpt_",))
-    rx_s = float(ws_daily_rpt.Range("A9").Left) + 2.0
-    ry_s = float(ws_daily_rpt.Range("A9").Top) + 2.0
-    for sn, cap, mac, fh, th, bh, bw in (
-        ("btnDailyRpt_PickDate", "Pick Date", "PickDailyReportDate", BUILDX_ORANGE_SOFT, BUILDX_ORANGE, BUILDX_ORANGE, 78.0),
-        ("btnDailyRpt_Refresh", "Refresh Report", "RefreshDailyCustomerReport", BUILDX_ORANGE, PURE_WHITE, BUILDX_ORANGE_DARK, 98.0),
-        ("btnDailyRpt_Preview", "Preview Report", "PrintDailyCustomerReport", DEEP_SLATE, PURE_WHITE, "#020617", 98.0),
-        ("btnDailyRpt_BackLog", "Daily Sales Log", "Nav_DailySales", EMERALD_TEXT, PURE_WHITE, EMERALD_DARK, 96.0),
-    ):
-        create_styled_button(
-            ws=ws_daily_rpt, shape_name=sn, caption=cap, macro_name=mac,
-            left=rx_s, top=ry_s, width=bw, height=22.0,
-            fill_hex=fh, text_hex=th, border_hex=bh, border_pt=1.0,
-            font_size=8.6, bold=True, align=2, corner_radius=0.22, placement=3, print_object=False,
-        )
-        rx_s += bw + 6.0
-
-    ws_uadmin = wb.Worksheets("14_User_Admin")
-    remove_shapes_by_prefix(ws_uadmin, ("btnUser_",))
-    ua_x = float(ws_uadmin.Range("A5").Left) + 2.0
-    ua_y = float(ws_uadmin.Range("A5").Top) + 3.0
-    for sn, cap, mac, fh, th, bh, bw in (
-        ("btnUser_Add", "+ Add User", "OpenAddUserForm", BUILDX_ORANGE, PURE_WHITE, BUILDX_ORANGE_DARK, 92.0),
-        ("btnUser_ChgPass", "Change Password", "OpenChangePasswordForm", BTN_INACTIVE_BG, SLATE_800, BORDER_SLATE, 108.0),
-        ("btnUser_ResetPass", "Reset Password", "ResetUserPassword", DEEP_SLATE, PURE_WHITE, "#020617", 100.0),
-        ("btnUser_Backup", "Backup Now", "CreateManualBackup", EMERALD_TEXT, PURE_WHITE, EMERALD_DARK, 88.0),
-        ("btnUser_ImportOld", "Import Old Data", "MigrateFromOldWorkbook", BUILDX_ORANGE_SOFT, BUILDX_ORANGE, BUILDX_ORANGE, 106.0),
-    ):
-        create_styled_button(
-            ws=ws_uadmin, shape_name=sn, caption=cap, macro_name=mac,
-            left=ua_x, top=ua_y, width=bw, height=23.0,
-            fill_hex=fh, text_hex=th, border_hex=bh, border_pt=1.0,
-            font_size=8.8, bold=True, align=2, corner_radius=0.22, placement=3, print_object=False,
-        )
-        ua_x += bw + 6.0
-
-
-def apply_semantic_conditional_formatting(wb) -> None:
-    """Replace conditional formatting status rules with BuildX semantic tokens (+2 shifted & scaled)."""
-    status_targets = [
-        (wb.Worksheets("06_Bill_Register"), "N7:N5002"),
-        (wb.Worksheets("05_Bill_Explorer"), "K11:K45"),
-    ]
-    for ws, addr in status_targets:
-        rng = ws.Range(addr)
-        rng.FormatConditions.Delete()
-        for status_txt, txt_hex, bg_hex in (
-            ('"Paid"', EMERALD_TEXT, EMERALD_BG),
-            ('"Saved"', AMBER_TEXT, AMBER_BG),
-            ('"Due"', CRIMSON_TEXT, CRIMSON_BG),
-        ):
-            fc = rng.FormatConditions.Add(Type=1, Operator=3, Formula1=status_txt)
-            fc.Font.Bold = True
-            fc.Font.Color = bgr(txt_hex)
-            fc.Interior.Color = bgr(bg_hex)
-
-    # 10_Vehicle_Master status highlight (F11:F1000)
-    ws_veh = wb.Worksheets("10_Vehicle_Master")
-    veh_rng = ws_veh.Range("F11:F1000")
-    veh_rng.FormatConditions.Delete()
-    for status_txt, txt_hex, bg_hex in (
-        ('"Active"', EMERALD_TEXT, EMERALD_BG),
-        ('"Inactive"', CRIMSON_TEXT, CRIMSON_BG),
-    ):
-        fc = veh_rng.FormatConditions.Add(Type=1, Operator=3, Formula1=status_txt)
-        fc.Font.Bold = True
-        fc.Font.Color = bgr(txt_hex)
-        fc.Interior.Color = bgr(bg_hex)
-
-    # 05_Bill_Explorer active month selector highlight (A11:C22) -> Solid #FF5507 + White Bold text
-    ws_exp = wb.Worksheets("05_Bill_Explorer")
-    ws_exp.Activate()
-    exp_months = ws_exp.Range("A11:C22")
-    exp_months.FormatConditions.Delete()
-    fc_m = exp_months.FormatConditions.Add(2, None, '=$A11&" "&$B$7=$C$7')
-    fc_m.Font.Bold = True
-    fc_m.Font.Color = bgr(PURE_WHITE)
-    fc_m.Interior.Color = bgr(BUILDX_ORANGE)
-
-    # 03_Credit_Memo Mode Indicator (O5:P5)
-    ws_memo = wb.Worksheets("03_Credit_Memo")
-    ws_memo.Activate()
-    mode_rng = ws_memo.Range("O5:P5")
-    mode_rng.FormatConditions.Delete()
-    fc_edit = mode_rng.FormatConditions.Add(2, None, '=LEFT(O5,4)="EDIT"')
-    fc_edit.Font.Bold = True
-    fc_edit.Font.Color = bgr(AMBER_TEXT)
-    fc_edit.Interior.Color = bgr(AMBER_BG)
-
-    fc_new = mode_rng.FormatConditions.Add(2, None, '=LEFT(O5,3)="NEW"')
-    fc_new.Font.Bold = True
-    fc_new.Font.Color = bgr(EMERALD_TEXT)
-    fc_new.Interior.Color = bgr(EMERALD_BG)
-
-    # 14_User_Admin Status & Yes/No Permission Matrix formatting
-    ws_ua = wb.Worksheets("14_User_Admin")
-    ua_stat = ws_ua.Range("E7:E100")
-    ua_stat.FormatConditions.Delete()
-    for st_txt, tx_h, bg_h in (('"Active"', EMERALD_TEXT, EMERALD_BG), ('"Disabled"', CRIMSON_TEXT, CRIMSON_BG)):
-        fc = ua_stat.FormatConditions.Add(Type=1, Operator=3, Formula1=st_txt)
-        fc.Font.Bold = True
-        fc.Font.Color = bgr(tx_h)
-        fc.Interior.Color = bgr(bg_h)
-
-    ua_perm = ws_ua.Range("I7:R100")
-    ua_perm.FormatConditions.Delete()
-    for yn_txt, tx_h, bg_h in (('"Yes"', EMERALD_TEXT, EMERALD_BG), ('"No"', CRIMSON_TEXT, CRIMSON_BG)):
-        fc = ua_perm.FormatConditions.Add(Type=1, Operator=3, Formula1=yn_txt)
-        fc.Font.Bold = True
-        fc.Font.Color = bgr(tx_h)
-        fc.Interior.Color = bgr(bg_h)
-
-    # 17_Daily_Sales_Log Status highlight (L11:L5000)
-    ws_ds = wb.Worksheets("17_Daily_Sales_Log")
-    ds_rng = ws_ds.Range("L11:L5000")
-    ds_rng.FormatConditions.Delete()
-    for ds_txt, tx_h, bg_h in (('"Billed"', EMERALD_TEXT, EMERALD_BG), ('"Pending Monthly"', AMBER_TEXT, AMBER_BG)):
-        fc = ds_rng.FormatConditions.Add(Type=1, Operator=3, Formula1=ds_txt)
-        fc.Font.Bold = True
-        fc.Font.Color = bgr(tx_h)
-        fc.Interior.Color = bgr(bg_h)
-
-
-def _shift_addr_rows(addr: str, shift: int) -> str:
-    return re.sub(r"([A-Z]+)(\d+)", lambda m: f"{m.group(1)}{int(m.group(2)) + shift}", addr)
-
-
-def collect_taka_ranges(src_path: Path, shift: int = ROW_SHIFT) -> list[tuple[str, str, str]]:
-    """Pre-scan source workbook with openpyxl to find all contiguous ranges containing ৳, shifted by +2."""
-    wb_ox = openpyxl.load_workbook(src_path, data_only=False)
-    out: list[tuple[str, str, str]] = []
-    for name in wb_ox.sheetnames:
-        if name == "02_Dashboard":
-            continue
-        ws = wb_ox[name]
-        by_col: dict[tuple[str, str], list[int]] = {}
-        for row in ws.iter_rows():
-            for c in row:
-                nf = c.number_format
-                if nf and "৳" in nf:
-                    new_nf = nf.replace("\\৳", "").replace('"৳"', "").replace("৳", "")
-                    by_col.setdefault((c.column_letter, new_nf), []).append(c.row)
-        for (col, new_nf), rows in sorted(by_col.items()):
-            rows.sort()
-            s = e = rows[0]
-            for r in rows[1:]:
-                if r == e + 1:
-                    e = r
-                else:
-                    addr = f"{col}{s}:{col}{e}" if s != e else f"{col}{s}"
-                    out.append((name, _shift_addr_rows(addr, shift), new_nf))
-                    s = e = r
-            addr = f"{col}{s}:{col}{e}" if s != e else f"{col}{s}"
-            out.append((name, _shift_addr_rows(addr, shift), new_nf))
-    wb_ox.close()
-    return out
-
-
-def enforce_tabular_alignment_and_strip_taka(wb, taka_ranges: list[tuple[str, str, str]]) -> int:
-    """Apply plain comma NumberFormats to all shifted ৳ ranges and enforce right-aligned tabular layout."""
-    for sname, addr, new_nf in taka_ranges:
-        wb.Worksheets(sname).Range(addr).NumberFormat = new_nf
-
-    numeric_cols = [
-        ("03_Credit_Memo", "H20:K34"),
-        ("03_Credit_Memo", "M20:N34"),
-        ("03_Credit_Memo", "J35:K38"),
-        ("05_Bill_Explorer", "B11:C22"),
-        ("05_Bill_Explorer", "J11:J45"),
-        ("06_Bill_Register", "G7:M5002"),
-        ("07_Bill_Items_DB", "F7:H21"),
-        ("08_Customer_Master", "G11:G134"),
-        ("09_Product_Master", "E8:E58"),
-        ("09_Product_Master", "G8:G58"),
-    ]
-    for sname, addr in numeric_cols:
-        wb.Worksheets(sname).Range(addr).HorizontalAlignment = -4152
-
-    return len(taka_ranges)
-
-
-def apply_formula_locking_yellow_inputs_and_protection(excel, wb) -> None:
-    """Lock & hide formulas globally, highlight screen-only manual inputs in Soft Yellow #FEF9C3,
-    and protect every worksheet with UserInterfaceOnly=True."""
-    sheet_names = {ws.Name for ws in wb.Worksheets}
-
-    # 1. Default: lock & hide formulas across every sheet
-    for ws in wb.Worksheets:
-        if ws.ProtectContents:
-            ws.Unprotect(SHEET_PASS)
-        ws.Cells.Locked = True
-        ws.Cells.FormulaHidden = True
-
-    def mark_manual_input(ws, addr: str, add_recessed_border: bool = False) -> None:
-        rng = ws.Range(addr)
-        rng.Locked = False
-        rng.FormulaHidden = False
-        rng.Interior.Color = bgr(INPUT_YELLOW)
-        if add_recessed_border:
-            for edge in (7, 8, 9, 10):
-                b = rng.Borders(edge)
-                b.LineStyle = 1
-                b.Weight = 2
-                b.Color = bgr(INPUT_YELLOW_BORDER)
-
-    # 2. Designate manual input cells per sheet
-    if "03_Credit_Memo" in sheet_names:
-        ws_m = wb.Worksheets("03_Credit_Memo")
-        mark_manual_input(ws_m, "J15:K15", add_recessed_border=True)
-        for addr in ("C35:D35", "I36:I37", "M20:M34"):
-            mark_manual_input(ws_m, addr, add_recessed_border=False)
-        mark_manual_input(ws_m, "O37:P37", add_recessed_border=True)
-        # Item table manual columns (keep RefreshMemoItemBorders clean horizontal hairlines, no vertical cages)
-        mark_manual_input(ws_m, "B20:H34", add_recessed_border=False)
-        # Lock auto-generated Customer ID, Memo No., Bill Date, and Bill Month in non-input Pearl Slate
-        ws_m.Range("J11:K13").Locked = True
-        ws_m.Range("J11:K13").FormulaHidden = False
-        ws_m.Range("J11:K13").Interior.Color = bgr(PEARL_SLATE)
-        ws_m.Range("J14:K14").Locked = True
-        ws_m.Range("J14:K14").FormulaHidden = True
-        ws_m.Range("J14:K14").Interior.Color = bgr(PEARL_SLATE)
-        # Ensure formula & auto-sync cells remain Locked & Hidden (keep GRAND TOTAL H38:K38 subtle #F3F4F6)
-        for lock_addr in ("C3:I6", "C11:F15", "C17:K17", "A20:A34", "I20:K34", "G35", "C36:G38", "J35:K37", "C41:G44", "A46:K48"):
-            lr = ws_m.Range(lock_addr)
-            lr.Locked = True
-            lr.FormulaHidden = True
-            lr.Interior.Color = bgr(PURE_WHITE)
-        gt_lock = ws_m.Range("J38:K38")
-        gt_lock.Locked = True
-        gt_lock.FormulaHidden = True
-        gt_lock.Interior.Color = bgr("#F3F4F6")
-        # Re-apply continuous Totals & IT % monochrome borders after manual highlights
-        _apply_memo_totals_borders(ws_m)
-
-    if "04_Topsheet" in sheet_names:
-        ws_t = wb.Worksheets("04_Topsheet")
-        mark_manual_input(ws_t, "B8", add_recessed_border=True)
-        mark_manual_input(ws_t, "I8", add_recessed_border=True)
-        mark_manual_input(ws_t, "K8", add_recessed_border=True)
-
-    if "05_Bill_Explorer" in sheet_names:
-        ws_e = wb.Worksheets("05_Bill_Explorer")
-        mark_manual_input(ws_e, "B7", add_recessed_border=False)
-        ws_e.Range("C7:D7").Locked = False
-        ws_e.Range("C7:D7").FormulaHidden = False
-
-    if "08_Customer_Master" in sheet_names:
-        ws_c = wb.Worksheets("08_Customer_Master")
-        mark_manual_input(ws_c, "B8:F8", add_recessed_border=True)
-        mark_manual_input(ws_c, "H8:K8", add_recessed_border=True)
-        ws_c.Range("B11:F502").Locked = False
-        ws_c.Range("B11:F502").FormulaHidden = False
-        ws_c.Range("H11:M502").Locked = False
-        ws_c.Range("H11:M502").FormulaHidden = False
-        tbl_c = ws_c.ListObjects("tblCustomers")
-        if tbl_c.DataBodyRange is not None:
-            n_c = tbl_c.DataBodyRange.Rows.Count
-            ws_c.Range(f"B11:F{10 + n_c}").Interior.Color = bgr(INPUT_YELLOW)
-            ws_c.Range(f"H11:M{10 + n_c}").Interior.Color = bgr(INPUT_YELLOW)
-
-    if "12_Customer_Ledger" in sheet_names:
-        ws_l = wb.Worksheets("12_Customer_Ledger")
-        mark_manual_input(ws_l, "B7", add_recessed_border=True)
-        mark_manual_input(ws_l, "H7:I7", add_recessed_border=True)
-
-    if "13_Due_Report" in sheet_names:
-        ws_d = wb.Worksheets("13_Due_Report")
-        mark_manual_input(ws_d, "B10", add_recessed_border=True)
-        mark_manual_input(ws_d, "D10", add_recessed_border=True)
-
-    if "09_Product_Master" in sheet_names:
-        ws_p = wb.Worksheets("09_Product_Master")
-        ws_p.Range("B8:F202").Locked = False
-        ws_p.Range("B8:F202").FormulaHidden = False
-        tbl_p = ws_p.ListObjects("tblProducts")
-        if tbl_p.DataBodyRange is not None:
-            n_p = tbl_p.DataBodyRange.Rows.Count
-            ws_p.Range(f"B8:F{7 + n_p}").Interior.Color = bgr(INPUT_YELLOW)
-
-    if "10_Vehicle_Master" in sheet_names:
-        ws_v = wb.Worksheets("10_Vehicle_Master")
-        mark_manual_input(ws_v, "A8", add_recessed_border=True)
-        mark_manual_input(ws_v, "C8:E8", add_recessed_border=True)
-        ws_v.Range("B8").Locked = True
-        ws_v.Range("B8").FormulaHidden = True
-        ws_v.Range("B8").Interior.Color = bgr(PURE_WHITE)
-
-    if "Settings" in sheet_names:
-        ws_s = wb.Worksheets("Settings")
-        mark_manual_input(ws_s, "C6:F19", add_recessed_border=True)
-        mark_manual_input(ws_s, "C25:E25", add_recessed_border=True)
-        ws_s.Range("C27:E27").Locked = True
-        ws_s.Range("C27:E27").FormulaHidden = False
-        ws_s.Range("C27:E27").Interior.Color = bgr(PEARL_SLATE)
-        ws_s.Range("C27:E27").Font.Color = bgr(SLATE_700)
-        # Row 43 (ACC-01) auto-syncs C43:J43 directly from Settings Business Setup (locked formulas)
-        ws_s.Range("B43").Locked = False
-        ws_s.Range("B43").FormulaHidden = False
-        ws_s.Range("B43").Interior.Color = bgr(INPUT_YELLOW)
-        ws_s.Range("C43:J43").Locked = True
-        ws_s.Range("C43:J43").FormulaHidden = True
-        ws_s.Range("C43:J43").Interior.Color = bgr(PURE_WHITE)
-        ws_s.Range("B44:J50").Locked = False
-        ws_s.Range("B44:J50").FormulaHidden = False
-        tbl_own = ws_s.ListObjects("tblOwnerAccounts")
-        if tbl_own.DataBodyRange is not None:
-            n_own = tbl_own.DataBodyRange.Rows.Count
-            if n_own > 1:
-                ws_s.Range(f"B44:J{42 + n_own}").Interior.Color = bgr(INPUT_YELLOW)
-
-    if "14_User_Admin" in sheet_names:
-        ws_ua = wb.Worksheets("14_User_Admin")
-        ws_ua.Range("B7:C48").Locked = False
-        ws_ua.Range("B7:C48").FormulaHidden = False
-        ws_ua.Range("E7:E48").Locked = False
-        ws_ua.Range("E7:E48").FormulaHidden = False
-        ws_ua.Range("I7:R48").Locked = False
-        ws_ua.Range("I7:R48").FormulaHidden = False
-        tbl_u = ws_ua.ListObjects("tblUsers")
-        if tbl_u.DataBodyRange is not None:
-            n_u = tbl_u.DataBodyRange.Rows.Count
-            ws_ua.Range(f"B7:C{6 + n_u}").Interior.Color = bgr(INPUT_YELLOW)
-            ws_ua.Range(f"E7:E{6 + n_u}").Interior.Color = bgr(INPUT_YELLOW)
-            ws_ua.Range(f"I7:R{6 + n_u}").Interior.Color = bgr(INPUT_YELLOW)
-        # Ensure Password Code (Col D) & Audit Log remain strictly Locked + Hidden
-        ws_ua.Range("D7:D48").Locked = True
-        ws_ua.Range("D7:D48").FormulaHidden = True
-        ws_ua.Range("D7:D48").Interior.Color = bgr(PURE_WHITE)
-
-    if "17_Daily_Sales_Log" in sheet_names:
-        ws_ds = wb.Worksheets("17_Daily_Sales_Log")
-        mark_manual_input(ws_ds, "B7:C7", add_recessed_border=True)
-        mark_manual_input(ws_ds, "E7:I7", add_recessed_border=True)
-        mark_manual_input(ws_ds, "D8", add_recessed_border=True)
-        mark_manual_input(ws_ds, "F8", add_recessed_border=True)
-        mark_manual_input(ws_ds, "H8", add_recessed_border=True)
-        for lock_addr in ("A7", "D7", "J7:L7"):
-            lr = ws_ds.Range(lock_addr)
-            lr.Locked = True
-            lr.FormulaHidden = True
-            lr.Interior.Color = bgr(PURE_WHITE)
-
-    if "18_Daily_Summary_Report" in sheet_names:
-        ws_dr = wb.Worksheets("18_Daily_Summary_Report")
-        mark_manual_input(ws_dr, "C8", add_recessed_border=True)
-
-    # 3. Apply Tamper-Proof Protection + Software View across EVERY sheet
-    for ws in wb.Worksheets:
-        ws.Activate()
-        excel.ActiveWindow.DisplayHeadings = False
-        excel.ActiveWindow.DisplayGridlines = False
-        ws.Protect(
-            Password=SHEET_PASS,
-            DrawingObjects=True,
-            Contents=True,
-            Scenarios=True,
-            UserInterfaceOnly=True,
-            AllowFiltering=True,
-            AllowSorting=True,
-        )
-
-
-def check_all_sheet_errors(wb) -> list[tuple[str, str, str]]:
-    """Scan used ranges of all worksheets for Excel formula errors."""
-    error_tokens = ("#REF!", "#NAME?", "#VALUE!", "#DIV/0!", "#N/A", "#NUM!", "#NULL!")
-    found: list[tuple[str, str, str]] = []
-    for ws in wb.Worksheets:
-        used = ws.UsedRange
-        vals = used.Value
-        if vals is None:
-            continue
-        start_row = used.Row
-        start_col = used.Column
-        if not isinstance(vals, tuple):
-            vals = ((vals,),)
-        for r_idx, row in enumerate(vals):
-            if not isinstance(row, tuple):
-                row = (row,)
-            for c_idx, cell_val in enumerate(row):
-                if isinstance(cell_val, int) and cell_val in (
-                    -2146826281, -2146826246, -2146826259, -2146826288,
-                    -2146826252, -2146826265, -2146826273,
-                ):
-                    cell = ws.Cells(start_row + r_idx, start_col + c_idx)
-                    found.append((ws.Name, str(cell.Address), str(cell.Text)))
-                elif isinstance(cell_val, str) and any(cell_val.strip().upper() == err for err in error_tokens):
-                    cell = ws.Cells(start_row + r_idx, start_col + c_idx)
-                    found.append((ws.Name, str(cell.Address), cell_val))
-    return found
-
-
-def create_pre_update_backup(base_dir: Path, dst_path: Path) -> Optional[Path]:
-    """Create timestamped + rolling pre-update backup in Backups\\ before overwriting FINAL.xlsm."""
-    if not dst_path.exists():
-        return None
-
-    backup_dir = base_dir / "Backups"
-    backup_dir.mkdir(parents=True, exist_ok=True)
-
-    ver_tag = APP_VERSION.lstrip("v")
-    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    snap_path = backup_dir / f"BuildX_Pump_Manager_v{ver_tag}_{ts}.xlsm"
-    latest_path = backup_dir / "BuildX_Pump_Manager_LATEST_BACKUP.xlsm"
-
-    shutil.copy2(dst_path, snap_path)
-    shutil.copy2(dst_path, latest_path)
-
-    # Retain only the newest 15 timestamped snapshots
-    snapshots = sorted(
-        backup_dir.glob("BuildX_Pump_Manager_v*.xlsm"),
-        key=lambda p: p.stat().st_mtime,
-        reverse=True,
-    )
-    for stale in snapshots[15:]:
-        try:
-            stale.unlink()
-        except Exception:
-            pass
-
-    return snap_path
-
-
-def export_release_package(base_dir: Path, src_final_path: Path) -> Path:
-    """Export clean Release\\BuildX_Pump_Manager_<ver>_RELEASE.xlsm (demo transactions/vehicles cleared; masters/accounts/roles preserved), latest.json & README_RELEASE.md."""
-    release_dir = base_dir / "Release"
-    release_dir.mkdir(parents=True, exist_ok=True)
-    rel_xlsm = release_dir / f"BuildX_Pump_Manager_{APP_VERSION}_RELEASE.xlsm"
-    if rel_xlsm.exists():
-        os.remove(rel_xlsm)
-    shutil.copy2(src_final_path, rel_xlsm)
-
-    pythoncom.CoInitialize()
-    excel = None
-    wb = None
-    try:
-        excel = win32com.client.DispatchEx("Excel.Application")
-        excel.Visible = False
-        excel.DisplayAlerts = False
-        excel.ScreenUpdating = False
-        excel.EnableEvents = False
-        excel.AskToUpdateLinks = False
-        excel.AutomationSecurity = 1  # EnableEvents=False suppresses Workbook_Open while allowing macro Run()
-
-        wb = excel.Workbooks.Open(str(rel_xlsm), UpdateLinks=0, ReadOnly=False)
-        excel.Calculation = -4135  # xlCalculationManual
-
-        for i in range(1, wb.Worksheets.Count + 1):
-            ws_u = wb.Worksheets(i)
-            if ws_u.ProtectContents:
-                ws_u.Unprotect(SHEET_PASS)
-
-        # 1. Clear demo bills on 06_Bill_Register (preserve C,E,H,J,K,M,O,P formulas)
-        ws_reg = wb.Worksheets("06_Bill_Register")
-        last_reg = max(7, ws_reg.Cells(ws_reg.Rows.Count, "A").End(-4162).Row)
-        for col_l in ("A", "B", "D", "F", "G", "I", "L", "N"):
-            ws_reg.Range(f"{col_l}7:{col_l}{last_reg}").ClearContents()
-
-        # 2. Clear demo items on 07_Bill_Items_DB (preserve Col H formula)
-        ws_itm = wb.Worksheets("07_Bill_Items_DB")
-        last_itm = max(7, ws_itm.Cells(ws_itm.Rows.Count, "B").End(-4162).Row, ws_itm.Cells(ws_itm.Rows.Count, "A").End(-4162).Row)
-        for col_l in ("A", "B", "C", "D", "E", "F", "G", "I"):
-            ws_itm.Range(f"{col_l}7:{col_l}{last_itm}").ClearContents()
-
-        # 3. Clear demo payments on 11_Payment_Register (keep tblPayments & Col 4 formula)
-        ws_pay = wb.Worksheets("11_Payment_Register")
-        tbl_pay = ws_pay.ListObjects("tblPayments")
-        while tbl_pay.ListRows.Count > 1:
-            tbl_pay.ListRows(tbl_pay.ListRows.Count).Delete()
-        if not (tbl_pay.DataBodyRange is None):
-            for c_idx in (1, 2, 3, 5, 6, 7, 8, 9, 10, 11):
-                tbl_pay.DataBodyRange.Cells(1, c_idx).ClearContents()
-
-        # 4. Clear demo daily entries on 17_Daily_Sales_Log (keep tblDailySales & Cols 3, 5, 11 formulas)
-        ws_ds = wb.Worksheets("17_Daily_Sales_Log")
-        tbl_ds = ws_ds.ListObjects("tblDailySales")
-        while tbl_ds.ListRows.Count > 1:
-            tbl_ds.ListRows(tbl_ds.ListRows.Count).Delete()
-        if not (tbl_ds.DataBodyRange is None):
-            for c_idx in (1, 2, 4, 6, 7, 8, 9, 10, 12):
-                tbl_ds.DataBodyRange.Cells(1, c_idx).ClearContents()
-
-        # 5. Clear demo-bill vehicles on 10_Vehicle_Master (keep tblVehicles & Cols 1, 3 formulas)
-        ws_veh = wb.Worksheets("10_Vehicle_Master")
-        tbl_veh = ws_veh.ListObjects("tblVehicles")
-        while tbl_veh.ListRows.Count > 1:
-            tbl_veh.ListRows(tbl_veh.ListRows.Count).Delete()
-        if not (tbl_veh.DataBodyRange is None):
-            for c_idx in (2, 4, 5, 6):
-                tbl_veh.DataBodyRange.Cells(1, c_idx).ClearContents()
-
-        # 5b. Clear preloaded customers on 08_Customer_Master (keep tblCustomers & Col 7 SUMIFS formula)
-        ws_cm = wb.Worksheets("08_Customer_Master")
-        tbl_cm = ws_cm.ListObjects("tblCustomers")
-        while tbl_cm.ListRows.Count > 1:
-            tbl_cm.ListRows(tbl_cm.ListRows.Count).Delete()
-        if not (tbl_cm.DataBodyRange is None):
-            for c_idx in (1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13):
-                tbl_cm.DataBodyRange.Cells(1, c_idx).ClearContents()
-
-        # 5c. Reset station/bank PII in Settings & strip ACC-02/ACC-03 (keep ACC-01 live linked formulas)
-        ws_set = wb.Worksheets("Settings")
-        clean_profile = {
-            6: "YOUR FILLING STATION NAME",
-            7: "Station Address, City - Postcode",
-            8: "01XXXXXXXXX",
-            9: "billing@yourstation.com",
-            10: "",
-            11: "",
-            12: "Manager",
-            13: "YOUR STATION ACCOUNT NAME",
-            14: "",
-            15: "",
-            16: "",
-            18: "",
-            19: "",
-        }
-        for r_idx, p_val in clean_profile.items():
-            ws_set.Range(f"C{r_idx}").Value = p_val
-
-        tbl_own = ws_set.ListObjects("tblOwnerAccounts")
-        while tbl_own.ListRows.Count > 1:
-            tbl_own.ListRows(tbl_own.ListRows.Count).Delete()
-        wb.Worksheets("03_Credit_Memo").Range("O37").Value = "ACC-01"
-
-        # 6. Clear demo pre-selected customer on Topsheet & Ledger, reset 03_Credit_Memo cleanly & refresh dependent reports
-        wb.Worksheets("04_Topsheet").Range("B8").ClearContents()
-        wb.Worksheets("12_Customer_Ledger").Range("B7").ClearContents()
-        excel.Calculation = -4105  # xlCalculationAutomatic
-        excel.Run("NewClearBill")
-        excel.Run("GenerateDynamicTopsheet")
-        excel.Run("GenerateCustomerLedger")
-        excel.Run("RefreshDueReport", "HIGH")
-        wb.Worksheets("18_Daily_Summary_Report").Activate()
-        excel.Run("RefreshDailyCustomerReport")
-        excel.Run("SyncMemoVehicleDropdown")
-        excel.Run("RefreshMemoItemBorders")
-        excel.Run("RefreshMemoOwnerInspector")
-
-        # 7. Clear 15_Audit_Log to 0 rows AFTER refresh macros (zero operational/PII rows in clean client release)
-        ws_aud = wb.Worksheets("15_Audit_Log")
-        tbl_aud = ws_aud.ListObjects("tblAuditLog")
-        while tbl_aud.ListRows.Count > 1:
-            tbl_aud.ListRows(tbl_aud.ListRows.Count).Delete()
-        if not (tbl_aud.DataBodyRange is None):
-            tbl_aud.DataBodyRange.Rows(1).ClearContents()
-
-        apply_formula_locking_yellow_inputs_and_protection(excel, wb)
-        excel.CalculateFull()
-
-        errors = check_all_sheet_errors(wb)
-        if errors:
-            raise RuntimeError(f"Release workbook formula errors: {errors}")
-
-        ws_dash = wb.Worksheets("02_Dashboard")
-        ws_dash.Activate()
-        ws_dash.Range("A1").Select()
-        excel.ActiveWindow.ScrollRow = 1
-        excel.ActiveWindow.ScrollColumn = 1
-        excel.ActiveWindow.DisplayHeadings = False
-        excel.ActiveWindow.DisplayGridlines = False
-        excel.ActiveWindow.DisplayWorkbookTabs = False
-
-        # Compile entire VBAProject to catch any syntax/compile errors and persist compiled p-code
-        vbe = excel.VBE
-        vbe.MainWindow.Visible = True
-        vbe.ActiveVBProject = wb.VBProject
-        comp_ctrl = None
-        for ctrl in vbe.CommandBars("Menu Bar").Controls("&Debug").Controls:
-            if ctrl.Id == 578:
-                comp_ctrl = ctrl
-                break
-        if comp_ctrl is not None and comp_ctrl.Enabled:
-            comp_ctrl.Execute()
-            time.sleep(0.5)
-        if comp_ctrl is not None and comp_ctrl.Enabled:
-            raise RuntimeError("VBE Compile VBAProject did not complete cleanly (Id=578 still enabled).")
-        vbe.MainWindow.Visible = False
-        print("Verification: VBE Compile VBAProject passed (0 syntax/compile errors)!", flush=True)
-
-        excel.ScreenUpdating = True
-        excel.EnableEvents = True
-        wb.Save()
-    finally:
-        if wb is not None:
-            try:
-                wb.Close(SaveChanges=False)
-            except Exception:
-                pass
-        if excel is not None:
-            try:
-                excel.Quit()
-            except Exception:
-                pass
-        pythoncom.CoUninitialize()
-
-    sha256_hex = hashlib.sha256(rel_xlsm.read_bytes()).hexdigest()
-
-    manifest = {
-        "version": APP_VERSION,
-        "filename": rel_xlsm.name,
-        "released_at": RELEASE_DATE,
-        "product": SOFTWARE_NAME,
-        "tagline": SOFTWARE_TAGLINE,
-        "subtitle": SOFTWARE_SUBTITLE,
-        "station": "M/S. SARKER BROTHERS FILLING STATION",
-        "download_url": f"https://github.com/buildxit/buildx-pump-billing/releases/download/{APP_VERSION}/{rel_xlsm.name}",
-        "sha256": sha256_hex,
-        "changelog": [
-            "v2.4.5 official BuildX Pump Manager file naming (BuildX_Pump_Manager_FINAL.xlsm, BuildX_Pump_Manager_v2.4.5_RELEASE.xlsm, BuildX_Customer/Vehicle_Import_Sample.csv)",
-            "Official BuildX Pump Manager branding & taglines + Buildx Logo.png embedded on frmLogin",
-            "Auto-Save (SafeAutoSaveWorkbook) after completed entry saves + 30-file rolling AutoBackup_*.xlsm on close",
-            "Security & financial integrity fixes: % CSV rate normalization, 15-item save/daily-merge guards, VAT/IT [0%-50%] & inactive/zero-rate guards, Payment due preview + duplicate cheque + Can_Payments guard, GitHub URL allowlist + SHA-256 updater verification",
-            "Clean client release workbook: zero demo bills/items/payments/daily sales/vehicles/customers/audit rows & anonymized template station setup (19/19 sheets protected, VBE pre-compiled)",
-        ],
-        "migration_notes": (
-            "Never overwrite your active workbook in place. Keep your existing file closed during launch, "
-            "open the downloaded release from Updates\\, log in, and use Settings -> Import Old Data "
-            "(ImportDataFromPreviousVersion) to safely transfer historical bills, items, customers, payments, daily sales, and owner accounts."
-        ),
-        "support": {
-            "developer": "Md. Sohel Rana",
-            "company": "BuildX Engineering Ltd.",
-            "whatsapp": "01711-370852",
-            "email": "buildxengineeringltd@gmail.com",
-        },
-    }
-    latest_json_path = release_dir / "latest.json"
-    latest_json_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-
-    readme_txt = (
-        f"# {SOFTWARE_NAME} — Release {APP_VERSION}\n\n"
-        f"> **{SOFTWARE_TAGLINE}**  \n"
-        f"> *{SOFTWARE_SUBTITLE}*\n\n"
-        f"- **Station / Business:** M/S. SARKER BROTHERS FILLING STATION (Kalikapur, Chowrasta, Patuakhali Sadar - 8600)\n"
-        f"- **Released:** {RELEASE_DATE}\n"
-        f"- **Release File:** `{rel_xlsm.name}`\n"
-        f"- **Primary Workbook Name:** `BuildX_Pump_Manager_FINAL.xlsm` *(legacy name: `Sarker_Brothers_Auto_Bill_System_FINAL.xlsm`)*\n"
-        f"- **Sample CSV Templates:** `Release/BuildX_Customer_Import_Sample.csv`, `Release/BuildX_Vehicle_Import_Sample.csv`\n"
-        f"- **SHA-256:** `{sha256_hex}`\n"
-        f"- **Support:** Md. Sohel Rana | WhatsApp: `01711-370852` | Email: `buildxengineeringltd@gmail.com`\n\n"
-        "## Fresh Installation\n"
-        f"1. Copy `{rel_xlsm.name}` into a dedicated local folder (e.g., `D:\\BuildX_Billing\\`).\n"
-        "2. Enable Macros when Excel opens and sign in with default Admin (`buildx` / `123456` — change password in `Users` right away).\n"
-        "3. The Update Manifest URL (`Settings!C27`) is pre-configured & locked by BuildX to `https://raw.githubusercontent.com/buildxit/buildx-pump-billing/main/Release/latest.json`.\n\n"
-        "## Data-Safe Upgrade from an Earlier Version\n"
-        "1. Open your existing workbook (including legacy `Sarker_Brothers_Auto_Bill_System_*.xlsm`) and click `Settings -> Backup Now` (or `Check Update -> Backup & Download Update`, which saves the new release inside `Updates\\` and generates `Updates\\Update_Runner.vbs`).\n"
-        f"2. Open `{rel_xlsm.name}` from `Updates\\` and log in as `Admin` or `Manager`.\n"
-        "3. Open `Settings -> Import Old Data` (runs `ImportDataFromPreviousVersion`), select your previous `.xlsm` file, and confirm — all historical bills, line items, customers & Opening B/F, products, vehicles, payment receipts, daily sales, owner accounts, users, and audit logs transfer safely without overwriting formulas or VBA.\n"
-    )
-    (release_dir / "README_RELEASE.md").write_text(readme_txt, encoding="utf-8")
-    print(f"Exported clean release package: {rel_xlsm} (SHA256={sha256_hex})", flush=True)
-    return rel_xlsm
-
-
-def build_final_workbook(base_dir: Path) -> int:
-    src_path = base_dir / "Sarker_Brothers_Auto_Bill_System_v1.xlsx"
-    dst_path = base_dir / "BuildX_Pump_Manager_FINAL.xlsm"
-
-    if not src_path.exists():
-        print(f"ERROR: Source workbook not found: {src_path}", file=sys.stderr)
-        return 1
-
-    logo_src = dst_path if dst_path.exists() else (base_dir / "Sarker_Brothers_Auto_Bill_System_FINAL.xlsm")
-    preserved_right_logo = _extract_named_picture_bytes(logo_src, "Logo_Right")
-    backup_src = dst_path if dst_path.exists() else (base_dir / "Sarker_Brothers_Auto_Bill_System_FINAL.xlsm")
-    backup_path = create_pre_update_backup(base_dir, backup_src)
-    if backup_path is not None:
-        print(f"[0/7] Pre-update backup saved: {backup_path}", flush=True)
-
-    taka_ranges = collect_taka_ranges(src_path, shift=ROW_SHIFT)
-
-    pythoncom.CoInitialize()
-    excel = None
-    wb = None
-    try:
-        excel = win32com.client.DispatchEx("Excel.Application")
-        excel.Visible = False
-        excel.DisplayAlerts = False
-        excel.ScreenUpdating = False
-        excel.EnableEvents = False
-        excel.AskToUpdateLinks = False
-        excel.AutomationSecurity = 1  # EnableEvents=False suppresses Workbook_Open while allowing macro Run()
-
-        print(f"[1/7] Loading workbook {src_path.name}...", flush=True)
-        wb = excel.Workbooks.Open(str(src_path), UpdateLinks=0, ReadOnly=False)
-        excel.Calculation = -4135  # xlCalculationManual
-
-        if dst_path.exists():
-            os.remove(dst_path)
-        wb.SaveAs(str(dst_path), FileFormat=52)
-        print(f"[2/7] Saved macro-enabled base: {dst_path.name}", flush=True)
-
-        # Insert 2 rows at top of all 8 original non-dashboard sheets
-        insert_top_nav_rows_on_all_sheets(excel, wb)
-        scale_workbook_ranges_and_explorer(wb)
-        expand_customer_master_tax_columns(wb)
-        create_settings_sheet(wb)
-        create_vehicle_master_sheet(wb)
-        create_payment_register_sheet(wb)
-        create_customer_ledger_sheet(wb)
-        create_due_report_sheet(wb)
-        create_user_admin_sheet(wb)
-        create_audit_log_sheet(wb)
-        has_dev_img, has_logo_img, dev_img_name, logo_img_name = create_developer_info_sheet(wb, base_dir)
-        create_daily_sales_log_sheet(wb)
-        create_daily_summary_report_sheet(wb)
-        print(
-            f"[3/7] Created Settings, Vehicles, Payments, Ledger, Due Report, User Admin, Audit Log, Developer Info & Daily Sales Log "
-            f"(DevPhoto={dev_img_name or 'MISSING'}, BuildXLogo={logo_img_name or 'MISSING'})",
-            flush=True,
-        )
-
-        # Inject VBA modules, events & UserForms
-        vb_proj = wb.VBProject
-        inject_or_replace_module(vb_proj, "modAutoBill", MOD_AUTO_BILL_VBA)
-        inject_or_replace_module(vb_proj, "modNavigation", MOD_NAVIGATION_VBA)
-        inject_or_replace_module(vb_proj, "modSettings", MOD_SETTINGS_VBA)
-        inject_or_replace_module(vb_proj, "modAccounting", MOD_ACCOUNTING_VBA)
-        inject_or_replace_module(vb_proj, "modSecurity", MOD_SECURITY_VBA)
-        inject_or_replace_module(vb_proj, "modBackupVersion", MOD_BACKUP_VERSION_VBA)
-        inject_or_replace_module(vb_proj, "modDailySales", MOD_DAILY_SALES_VBA)
-        inject_code_into_component(vb_proj, "ThisWorkbook", THIS_WORKBOOK_VBA)
-        build_item_entry_form(vb_proj)
-        build_payment_entry_form(vb_proj)
-        build_login_form(vb_proj, base_dir, excel)
-        build_change_password_form(vb_proj)
-        build_add_user_form(vb_proj)
-        build_monthly_gen_form(vb_proj)
-        build_select_owner_account_form(vb_proj)
-        build_daily_sale_entry_form(vb_proj)
-        build_date_picker_form(vb_proj)
-        build_customer_search_form(vb_proj)
-        build_same_month_choice_form(vb_proj)
-        build_memo_item_edit_form(vb_proj)
-        build_update_center_form(vb_proj)
-
-        ws_explorer = wb.Worksheets("05_Bill_Explorer")
-        ws_explorer.Range("C7").NumberFormat = "@"
-        inject_code_into_component(vb_proj, ws_explorer.CodeName, EXPLORER_EVENTS_VBA)
-
-        ws_memo_ev = wb.Worksheets("03_Credit_Memo")
-        inject_code_into_component(vb_proj, ws_memo_ev.CodeName, MEMO_EVENTS_VBA)
-
-        ws_top_ev = wb.Worksheets("04_Topsheet")
-        inject_code_into_component(vb_proj, ws_top_ev.CodeName, TOPSHEET_EVENTS_VBA)
-
-        ws_pay_ev = wb.Worksheets("11_Payment_Register")
-        inject_code_into_component(vb_proj, ws_pay_ev.CodeName, PAYMENT_EVENTS_VBA)
-
-        ws_led_ev = wb.Worksheets("12_Customer_Ledger")
-        inject_code_into_component(vb_proj, ws_led_ev.CodeName, LEDGER_EVENTS_VBA)
-
-        ws_due_ev = wb.Worksheets("13_Due_Report")
-        inject_code_into_component(vb_proj, ws_due_ev.CodeName, DUE_REPORT_EVENTS_VBA)
-
-        ws_set_ev = wb.Worksheets("Settings")
-        inject_code_into_component(vb_proj, ws_set_ev.CodeName, SETTINGS_EVENTS_VBA)
-
-        ws_ua_ev = wb.Worksheets("14_User_Admin")
-        inject_code_into_component(vb_proj, ws_ua_ev.CodeName, USER_ADMIN_EVENTS_VBA)
-
-        ws_daily_ev = wb.Worksheets("17_Daily_Sales_Log")
-        inject_code_into_component(vb_proj, ws_daily_ev.CodeName, DAILY_SALES_EVENTS_VBA)
-
-        ws_daily_rpt_ev = wb.Worksheets("18_Daily_Summary_Report")
-        inject_code_into_component(vb_proj, ws_daily_rpt_ev.CodeName, DAILY_SUMMARY_EVENTS_VBA)
-        print(
-            "[4/7] Injected VBA modules (incl. modSecurity & modDailySales), 6 UserForms, and sheet events",
-            flush=True,
-        )
-
-        # Rebuild 02_Dashboard (NO row shift, references shifted sheets)
-        redesign_dashboard(excel, wb)
-        print("[5/7] Built 02_Dashboard (sidebar w/ Security & Dev links, session controls, KPI cards, charts, tables)", flush=True)
-
-        # Apply Top Nav Bar + Freeze Panes, Light Banners, Monochrome Print, Action Buttons, CF, Footers & NumberFormats
-        print("  -> [6.1] style_sheet_banners_and_tables", flush=True)
-        style_sheet_banners_and_tables(wb)
-        print("  -> [6.2] polish_printable_sheets", flush=True)
-        polish_printable_sheets(wb)
-        print("  -> [6.3] build_top_nav_bars_and_freeze_panes", flush=True)
-        build_top_nav_bars_and_freeze_panes(excel, wb)
-        print("  -> [6.4] apply_action_buttons", flush=True)
-        apply_action_buttons(wb)
-        print("  -> [6.5] apply_semantic_conditional_formatting", flush=True)
-        apply_semantic_conditional_formatting(wb)
-        print("  -> [6.6] apply_software_footers", flush=True)
-        apply_software_footers(wb)
-        print("  -> [6.7] enforce_tabular_alignment_and_strip_taka", flush=True)
-        extra_cleaned = enforce_tabular_alignment_and_strip_taka(wb, taka_ranges)
-        print(f"[6/7] Built Top Nav Bars, Freeze Panes, Monochrome Print, Action Buttons, CF, and stripped Taka ({extra_cleaned} ranges)", flush=True)
-
-        # Restore automatic calculation, embed logos, generate live Topsheet/Ledger/DueReport, protect & calculate
-        excel.Calculation = -4105  # xlCalculationAutomatic
-        excel.CalculateFull()
-        embed_default_sbfs_logos(wb, src_path, preserved_right_logo)
-        excel.Run("GenerateDynamicTopsheet")
-        excel.Run("GenerateCustomerLedger", 1001)
-        excel.Run("RefreshDueReport", "HIGH")
-        wb.Worksheets("18_Daily_Summary_Report").Activate()
-        excel.Run("RefreshDailyCustomerReport")
-        excel.Run("SyncMemoVehicleDropdown")
-        excel.Run("RefreshMemoItemBorders")
-        excel.Run("RefreshMemoOwnerInspector")
-        apply_formula_locking_yellow_inputs_and_protection(excel, wb)
-        excel.CalculateFull()
-        print("DailyRpt PrintArea:", repr(wb.Worksheets("18_Daily_Summary_Report").PageSetup.PrintArea), flush=True)
-
-        ws_memo = wb.Worksheets("03_Credit_Memo")
-        c36_val = str(ws_memo.Range("C36").Value)
-        j38_val = ws_memo.Range("J38").Value
-        print(f"[7/7] Recalculated & Protected: 03_Credit_Memo!J38 = {j38_val} | C36 = {c36_val!r}", flush=True)
-
-        errors = check_all_sheet_errors(wb)
-        if errors:
-            print("FORMULA ERRORS FOUND:", errors, file=sys.stderr, flush=True)
-        else:
-            print("Verification: 0 formula errors across all worksheets!", flush=True)
-
-        # Software / App Mode: Hide Formula Bar, Headings, Gridlines & Bottom Sheet Tabs, land on 02_Dashboard!A1
-        ws_dash = wb.Worksheets("02_Dashboard")
-        ws_dash.Activate()
-        ws_dash.Range("A1").Select()
-        excel.ActiveWindow.ScrollRow = 1
-        excel.ActiveWindow.ScrollColumn = 1
-        excel.ActiveWindow.DisplayHeadings = False
-        excel.ActiveWindow.DisplayGridlines = False
-        excel.ActiveWindow.DisplayWorkbookTabs = False
-
-        # Compile entire VBAProject to catch any syntax/compile errors and persist compiled p-code
-        vbe = excel.VBE
-        vbe.MainWindow.Visible = True
-        vbe.ActiveVBProject = vb_proj
-        comp_ctrl = None
-        for ctrl in vbe.CommandBars("Menu Bar").Controls("&Debug").Controls:
-            if ctrl.Id == 578:
-                comp_ctrl = ctrl
-                break
-        if comp_ctrl is not None and comp_ctrl.Enabled:
-            comp_ctrl.Execute()
-            time.sleep(0.5)
-        if comp_ctrl is not None and comp_ctrl.Enabled:
-            raise RuntimeError("VBE Compile VBAProject did not complete cleanly (Id=578 still enabled).")
-        vbe.MainWindow.Visible = False
-        print("Verification: VBE Compile VBAProject passed (0 syntax/compile errors)!", flush=True)
-
-        excel.ScreenUpdating = True
-        excel.EnableEvents = True
-        wb.Save()
-        wb.Close(SaveChanges=False)
-        wb = None
-        excel.Quit()
-        excel = None
-        pythoncom.CoUninitialize()
-        print(f"Successfully saved final workbook (Software Mode + Protected): {dst_path}", flush=True)
-        if not errors:
-            export_release_package(base_dir, dst_path)
-        return 0 if not errors else 2
-
-    finally:
-        if wb is not None:
-            try:
-                wb.Close(SaveChanges=False)
-            except Exception:
-                pass
-        if excel is not None:
-            try:
-                excel.Quit()
-            except Exception:
-                pass
-        try:
-            pythoncom.CoUninitialize()
-        except Exception:
-            pass
-
-
-if __name__ == "__main__":
-    raise SystemExit(build_final_workbook(Path(__file__).resolve().parent))
+... [truncated for diff preview]

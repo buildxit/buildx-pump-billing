@@ -7,7 +7,7 @@
   "subtitle": "Complete Filling Station Management.",
   "station": "M/S. SARKER BROTHERS FILLING STATION",
   "download_url": "https://github.com/buildxit/buildx-pump-billing/releases/download/v2.4.5/BuildX_Pump_Manager_v2.4.5_RELEASE.xlsm",
-  "sha256": "125c2e7288ac22c888b7445b855276d8da4dac049323dc64bbdb6e8a94ba1ac0",
+  "sha256": "24d3ce8c5b8b25065b1c1ecfa06143d852b6c79eae69f8648cf29f2c1f6df8b3",
   "changelog": [
     "v2.4.5 official BuildX Pump Manager file naming (BuildX_Pump_Manager_FINAL.xlsm, BuildX_Pump_Manager_v2.4.5_RELEASE.xlsm, BuildX_Customer/Vehicle_Import_Sample.csv)",
     "Official BuildX Pump Manager branding & taglines + Buildx Logo.png embedded on frmLogin",

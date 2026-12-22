@@ -38,10 +38,11 @@ from PIL import Image
 SOFTWARE_NAME = "BuildX Pump Manager"
 SOFTWARE_TAGLINE = "The Smarter Way to Manage Your Fuel Business."
 SOFTWARE_SUBTITLE = "Complete Filling Station Management."
-APP_VERSION = "v2.4.5"
-RELEASE_DATE = "2026-12-20"
+APP_VERSION = "v2.4.6"
+RELEASE_DATE = "2026-12-21"
 BUILD_CHANNEL = "Production / Neumorphic 3D"
 VERSION_HISTORY = (
+    ("v2.4.6", "2026-12-21", "Locked Customer-wise Auto VAT% & IT% on Credit Memo, added 1-click 'Add VAT & IT' toggle/re-apply button beside VAT row, and added non-print Target-Selectable Discount/Less control (Subtotal | VAT | IT | Grand Total) synced with 06_Bill_Register & Audit Log."),
     ("v2.4.5", "2026-12-20", "BuildX Pump Manager v2.4.5 brand release naming (BuildX_Pump_Manager_FINAL.xlsm, BuildX_Pump_Manager_v2.4.5_RELEASE.xlsm, BuildX_Customer/Vehicle_Import_Sample.csv), login logo branding, Auto-Save & 30-file rolling AutoBackup, and zero-demo release export."),
     ("v2.4.4", "2026-12-19", "Locked Billing Details (Customer ID, Memo No., Bill Date/Month), dynamic Customer Vehicle dropdown + Credit Memo Add Vehicle button, uniform Totals/IT% borders, and centralized Business Setup (Dealer Line & Trade License) synced to all headers."),
     ("v2.4.3", "2026-12-19", "Added 1-click Sample CSV template downloaders & sheet buttons on Customer Master (DownloadCustomerSampleTemplate) and Vehicle Master (DownloadVehicleSampleTemplate) with GitHub raw download + offline fallback."),
@@ -230,6 +231,8 @@ Public Sub SaveOrUpdateBill()
     Dim totalIndent As Double
     Dim vatPct As Double
     Dim itPct As Double
+    Dim discAmt As Double
+    Dim discTarget As String
 
     custIdVal = wsMemo.Range("J11").Value
     custNameCheck = Trim(CStr(wsMemo.Range("C12").Value & ""))
@@ -300,6 +303,40 @@ Public Sub SaveOrUpdateBill()
         wsMemo.Activate
         wsMemo.Range("I37").Select
         Exit Sub
+    End If
+
+    If Trim(CStr(wsMemo.Range("O43").Value & "")) = "" Then
+        discAmt = 0#
+    ElseIf IsNumeric(wsMemo.Range("O43").Value) Then
+        discAmt = Round(CDbl(wsMemo.Range("O43").Value), 2)
+    Else
+        MsgBox "Discount / Less Amount in O43 must be numeric (>= 0).", vbExclamation, "Invalid Discount"
+        wsMemo.Activate
+        wsMemo.Range("O43").Select
+        Exit Sub
+    End If
+    If discAmt < 0# Then
+        MsgBox "Discount / Less Amount cannot be negative.", vbExclamation, "Invalid Discount"
+        wsMemo.Activate
+        wsMemo.Range("O43").Select
+        Exit Sub
+    End If
+
+    discTarget = Trim(CStr(wsMemo.Range("O44").Value & ""))
+    If discAmt > 0# Then
+        Select Case LCase(discTarget)
+            Case "subtotal": discTarget = "Subtotal"
+            Case "vat": discTarget = "VAT"
+            Case "it": discTarget = "IT"
+            Case "grand total": discTarget = "Grand Total"
+            Case Else
+                MsgBox "Please select a valid Discount Target in O44: Subtotal, VAT, IT, or Grand Total.", vbExclamation, "Invalid Discount Target"
+                wsMemo.Activate
+                wsMemo.Range("O44").Select
+                Exit Sub
+        End Select
+    ElseIf discTarget = "" Then
+        discTarget = "Subtotal"
     End If
 
     ' Verify Customer Status in 08_Customer_Master (block Inactive customers)
@@ -519,7 +556,7 @@ Public Sub SaveOrUpdateBill()
         SyncVehicleToMaster custIdVal, vehicleNo
     End If
 
-    ' Update only non-formula header columns (A, B, D, F, G, I, L, N)
+    ' Update non-formula header & outside discount columns (A, B, D, F, G, I, L, N, Q, R)
     wsReg.Cells(targetRegRow, "A").Value = memoNo
     wsReg.Cells(targetRegRow, "B").Value = billDate
     wsReg.Cells(targetRegRow, "D").Value = custIdVal
@@ -528,6 +565,11 @@ Public Sub SaveOrUpdateBill()
     wsReg.Cells(targetRegRow, "I").Value = vatPct
     wsReg.Cells(targetRegRow, "L").Value = itPct
     wsReg.Cells(targetRegRow, "N").Value = statusVal
+    wsReg.Cells(targetRegRow, "Q").NumberFormat = "#,##0.00"
+    wsReg.Cells(targetRegRow, "Q").HorizontalAlignment = xlRight
+    wsReg.Cells(targetRegRow, "Q").Value = discAmt
+    wsReg.Cells(targetRegRow, "R").NumberFormat = "@"
+    wsReg.Cells(targetRegRow, "R").Value = IIf(discAmt > 0#, discTarget, "")
 
     ' Delete old line items for this Memo No in 07_Bill_Items_DB (Col B, from row 7)
     Dim lastItemRow As Long
@@ -592,9 +634,15 @@ Public Sub SaveOrUpdateBill()
     Application.Calculate
     Application.ScreenUpdating = prevScreen
 
-    Dim actionLabel As String
+    Dim actionLabel As String, lessAuditTag As String
     actionLabel = IIf(isUpdate, "updated", "saved")
-    modSecurity.LogAudit "CreditMemo", IIf(isUpdate, "BILL_UPDATED", "BILL_SAVED"), memoNo & " | Cust:" & CStr(custIdVal) & " | Total:" & Format(Val(wsMemo.Range("J38").Value), "#,##0.00")
+    If discAmt > 0# Then
+        lessAuditTag = " | Less:" & Format(discAmt, "#,##0.00") & " (" & discTarget & ")"
+    Else
+        lessAuditTag = ""
+    End If
+    modSecurity.LogAudit "CreditMemo", IIf(isUpdate, "BILL_UPDATED", "BILL_SAVED"), _
+        memoNo & " | Cust:" & CStr(custIdVal) & lessAuditTag & " | Total:" & Format(Val(wsMemo.Range("J38").Value), "#,##0.00")
     modBackupVersion.SafeAutoSaveWorkbook
     MsgBox "Bill '" & memoNo & "' " & actionLabel & " successfully!" & vbCrLf & _
            "Line Items: " & itemSeq & vbCrLf & _
@@ -685,6 +733,19 @@ Public Sub LoadBillByMemo(Optional ByVal targetMemo As String = "")
         wsMemo.Range("I37").Value = 0
     End If
 
+    If IsNumeric(wsReg.Cells(regRow, "Q").Value) And Trim(CStr(wsReg.Cells(regRow, "Q").Value & "")) <> "" Then
+        wsMemo.Range("O43").Value = Round(Application.WorksheetFunction.Max(0, CDbl(wsReg.Cells(regRow, "Q").Value)), 2)
+    Else
+        wsMemo.Range("O43").Value = 0
+    End If
+    Dim savedDiscTgt As String
+    savedDiscTgt = Trim(CStr(wsReg.Cells(regRow, "R").Value & ""))
+    If savedDiscTgt <> "" Then
+        wsMemo.Range("O44").Value = savedDiscTgt
+    Else
+        wsMemo.Range("O44").Value = "Subtotal"
+    End If
+
     Dim lastItemRow As Long
     Dim memoRow As Long
     Dim savedPrice As Double
@@ -729,6 +790,7 @@ Public Sub LoadBillByMemo(Optional ByVal targetMemo As String = "")
         wsMemo.Range("O37").Value = "ACC-01"
     End If
     RefreshMemoOwnerInspector
+    RefreshMemoTaxButtonStyle
     gIsLoadingBill = False
     If wasProtMemo Then
         modSecurity.ProtectSheetUIOnly wsMemo
@@ -784,6 +846,7 @@ Public Sub NewClearBill()
         wsMemo.Range("O37").Value = "ACC-01"
     End If
     RefreshMemoOwnerInspector
+    RefreshMemoTaxButtonStyle
     Application.Calculate
     If wasProtMemo Then
         modSecurity.ProtectSheetUIOnly wsMemo
@@ -1039,8 +1102,8 @@ Public Sub SyncCustomerTaxRates()
 
     Dim vatRate As Double
     Dim itRate As Double
-    vatRate = 0
-    itRate = 0
+    vatRate = 0#
+    itRate = 0#
 
     Dim tbl As ListObject
     Set tbl = wsCust.ListObjects("tblCustomers")
@@ -1050,12 +1113,13 @@ Public Sub SyncCustomerTaxRates()
             Dim rowCid As String
             rowCid = Trim(CStr(tbl.DataBodyRange.Cells(rIdx, 1).Value & ""))
             If rowCid <> "" And StrComp(rowCid, "Customer ID", vbTextCompare) <> 0 Then
-                If StrComp(rowCid, custStr, vbTextCompare) = 0 Then
+                If StrComp(rowCid, custStr, vbTextCompare) = 0 Or _
+                   (IsNumeric(rowCid) And IsNumeric(custStr) And CLng(Val(rowCid)) = CLng(Val(custStr))) Then
                     If IsNumeric(tbl.DataBodyRange.Cells(rIdx, 8).Value) Then
-                        vatRate = Val(tbl.DataBodyRange.Cells(rIdx, 8).Value)
+                        vatRate = CDbl(tbl.DataBodyRange.Cells(rIdx, 8).Value)
                     End If
                     If IsNumeric(tbl.DataBodyRange.Cells(rIdx, 9).Value) Then
-                        itRate = Val(tbl.DataBodyRange.Cells(rIdx, 9).Value)
+                        itRate = CDbl(tbl.DataBodyRange.Cells(rIdx, 9).Value)
                     End If
                     Exit For
                 End If
@@ -1063,12 +1127,140 @@ Public Sub SyncCustomerTaxRates()
         Next rIdx
     End If
 
-    wsMemo.Range("I36").NumberFormat = "0.0%"
+    Dim wasProtMemo As Boolean
+    wasProtMemo = modSecurity.UnprotectSheetTemp(wsMemo)
+    wsMemo.Range("I36:I37").NumberFormat = "0.0%"
     wsMemo.Range("I36").Value = vatRate
-    wsMemo.Range("I37").NumberFormat = "0.0%"
     wsMemo.Range("I37").Value = itRate
+    wsMemo.Range("I36:I37").Locked = True
+    wsMemo.Range("I36:I37").FormulaHidden = False
+    modSecurity.RestoreSheetUIOnly wsMemo, wasProtMemo
+    RefreshMemoTaxButtonStyle
+    Exit Sub
 ErrHandler:
-    ' Non-fatal tax sync guard
+    On Error Resume Next
+    If Not wsMemo Is Nothing Then modSecurity.RestoreSheetUIOnly wsMemo, wasProtMemo
+End Sub
+
+Public Sub RefreshMemoTaxButtonStyle()
+    On Error Resume Next
+    Dim wsMemo As Worksheet
+    Set wsMemo = ThisWorkbook.Worksheets("03_Credit_Memo")
+    Dim shp As Shape
+    Set shp = wsMemo.Shapes("btnAddVatIt")
+    If shp Is Nothing Then Exit Sub
+    Dim hasTax As Boolean
+    hasTax = (Val(wsMemo.Range("I36").Value) > 0# Or Val(wsMemo.Range("I37").Value) > 0#)
+    shp.Fill.Visible = -1
+    shp.Fill.Solid
+    If hasTax Then
+        shp.Fill.ForeColor.RGB = RGB(255, 85, 7)
+        shp.Line.ForeColor.RGB = RGB(224, 72, 0)
+        shp.TextFrame2.TextRange.Font.Fill.ForeColor.RGB = RGB(255, 255, 255)
+    Else
+        shp.Fill.ForeColor.RGB = RGB(238, 242, 246)
+        shp.Line.ForeColor.RGB = RGB(203, 213, 225)
+        shp.TextFrame2.TextRange.Font.Fill.ForeColor.RGB = RGB(30, 41, 59)
+    End If
+End Sub
+
+Public Sub ToggleOrApplyCustomerVatIt()
+    On Error GoTo ErrHandler
+    If Not modSecurity.HasPermission("Can_Create_Bill", False) And Not modSecurity.HasPermission("Can_Edit_Bill", True) Then Exit Sub
+
+    Dim wsMemo As Worksheet, wsCust As Worksheet
+    Set wsMemo = ThisWorkbook.Worksheets("03_Credit_Memo")
+    Set wsCust = ThisWorkbook.Worksheets("08_Customer_Master")
+
+    Dim custStr As String
+    custStr = Trim(CStr(wsMemo.Range("J11").Value & ""))
+    If custStr = "" Then
+        MsgBox "Please select a Customer first before applying VAT & IT.", vbExclamation, "Customer Required"
+        Exit Sub
+    End If
+
+    Dim tbl As ListObject
+    Set tbl = wsCust.ListObjects("tblCustomers")
+    Dim foundCust As Boolean, custVat As Double, custIt As Double
+    foundCust = False: custVat = 0#: custIt = 0#
+    If Not tbl.DataBodyRange Is Nothing Then
+        Dim rIdx As Long
+        For rIdx = 1 To tbl.DataBodyRange.Rows.Count
+            Dim rowCid As String
+            rowCid = Trim(CStr(tbl.DataBodyRange.Cells(rIdx, 1).Value & ""))
+            If rowCid <> "" Then
+                If StrComp(rowCid, custStr, vbTextCompare) = 0 Or _
+                   (IsNumeric(rowCid) And IsNumeric(custStr) And CLng(Val(rowCid)) = CLng(Val(custStr))) Then
+                    foundCust = True
+                    If IsNumeric(tbl.DataBodyRange.Cells(rIdx, 8).Value) Then custVat = CDbl(tbl.DataBodyRange.Cells(rIdx, 8).Value)
+                    If IsNumeric(tbl.DataBodyRange.Cells(rIdx, 9).Value) Then custIt = CDbl(tbl.DataBodyRange.Cells(rIdx, 9).Value)
+                    Exit For
+                End If
+            End If
+        Next rIdx
+    End If
+    If Not foundCust Then
+        MsgBox "Customer ID '" & custStr & "' was not found in 08_Customer_Master.", vbExclamation, "Invalid Customer ID"
+        Exit Sub
+    End If
+
+    Dim curVat As Double, curIt As Double
+    curVat = IIf(IsNumeric(wsMemo.Range("I36").Value), CDbl(wsMemo.Range("I36").Value), 0#)
+    curIt = IIf(IsNumeric(wsMemo.Range("I37").Value), CDbl(wsMemo.Range("I37").Value), 0#)
+
+    Dim targetVat As Double, targetIt As Double, actTag As String
+    If custVat <= 0# And custIt <= 0# Then
+        If curVat = 0# And curIt = 0# Then
+            MsgBox "Customer ID '" & custStr & "' has Default VAT % = 0.0% and IT % = 0.0% in 08_Customer_Master.", vbInformation, "Customer Tax Rates"
+            Exit Sub
+        End If
+        targetVat = 0#: targetIt = 0#: actTag = "VAT_IT_CLEARED_TO_CUSTOMER_DEFAULT"
+    ElseIf Abs(curVat - custVat) <= 0.0001 And Abs(curIt - custIt) <= 0.0001 Then
+        targetVat = 0#: targetIt = 0#: actTag = "VAT_IT_TOGGLED_OFF"
+    Else
+        targetVat = custVat: targetIt = custIt: actTag = "VAT_IT_APPLIED"
+    End If
+
+    Dim prevEvents As Boolean, wasProtMemo As Boolean
+    prevEvents = Application.EnableEvents
+    Application.EnableEvents = False
+    wasProtMemo = modSecurity.UnprotectSheetTemp(wsMemo)
+
+    wsMemo.Range("I36:I37").NumberFormat = "0.0%"
+    wsMemo.Range("I36").Value = targetVat
+    wsMemo.Range("I37").Value = targetIt
+    wsMemo.Range("I36:I37").Locked = True
+    wsMemo.Range("I36:I37").FormulaHidden = False
+
+    modSecurity.RestoreSheetUIOnly wsMemo, wasProtMemo
+    Application.Calculate
+    RefreshMemoTaxButtonStyle
+    Application.EnableEvents = prevEvents
+
+    modSecurity.LogAudit "CreditMemo", actTag, "Cust:" & custStr & " | VAT:" & Format(targetVat, "0.0%") & " | IT:" & Format(targetIt, "0.0%") & " | GrandTotal:" & Format(Val(wsMemo.Range("J38").Value), "#,##0.00")
+    Exit Sub
+ErrHandler:
+    On Error Resume Next
+    If Not wsMemo Is Nothing Then modSecurity.RestoreSheetUIOnly wsMemo, wasProtMemo
+    Application.EnableEvents = prevEvents
+    MsgBox "Error updating VAT & IT (" & Err.Number & "): " & Err.Description, vbCritical, "Add VAT & IT"
+End Sub
+
+Public Sub ResetMemoDiscount()
+    On Error GoTo ErrHandler
+    Dim wsMemo As Worksheet
+    Set wsMemo = ThisWorkbook.Worksheets("03_Credit_Memo")
+    Dim prevEvents As Boolean
+    prevEvents = Application.EnableEvents
+    Application.EnableEvents = False
+    wsMemo.Range("O43").Value = 0#
+    wsMemo.Range("O44").Value = "Subtotal"
+    Application.Calculate
+    Application.EnableEvents = prevEvents
+    modSecurity.LogAudit "CreditMemo", "DISCOUNT_RESET", "Outside discount cleared to 0.00"
+    Exit Sub
+ErrHandler:
+    Application.EnableEvents = prevEvents
 End Sub
 
 
@@ -1097,7 +1289,7 @@ Public Sub RefreshMemoOwnerInspector()
     End If
 
     Dim r As Long
-    For r = 39 To 46
+    For r = 39 To 41
         wsMemo.Cells(r, "M").MergeArea.ClearContents
     Next r
 
@@ -1122,7 +1314,7 @@ Public Sub RefreshMemoOwnerInspector()
         bankName = Trim(CStr(tbl.DataBodyRange.Cells(r, 7).Value & ""))
         If accId <> "" And bizName <> "" And StrComp(accId, "Account ID", vbTextCompare) <> 0 Then
             totalCount = totalCount + 1
-            If outLineRow <= 46 Then
+            If outLineRow <= 41 Then
                 Dim tagTxt As String
                 If StrComp(accId, activeAcc, vbTextCompare) = 0 Then
                     tagTxt = "[ACTIVE] "
@@ -2313,7 +2505,7 @@ Public Sub PrepareForCleanPrint(ByVal ws As Worksheet)
     ApplyBrandPrintFooter ws
     If ws.Name = "03_Credit_Memo" Then
         AdjustMemoWrapRowHeights ws
-        ws.Range("J11:K15,B20:H34,C35:D35,I36:I37").Interior.Color = RGB(255, 255, 255)
+        ws.Range("J11:K15,B20:H34,C35:D35").Interior.Color = RGB(255, 255, 255)
         ws.PageSetup.BlackAndWhite = True
     ElseIf ws.Name = "04_Topsheet" Then
         ws.Range("B8,I8,K8").Interior.Color = RGB(255, 255, 255)
@@ -2339,7 +2531,8 @@ Public Sub RestoreInputHighlights(ByVal ws As Worksheet)
     yellowCol = RGB(254, 249, 195) ' #FEF9C3
     If ws.Name = "03_Credit_Memo" Then
         ws.Range("J11:K14").Interior.Color = RGB(232, 238, 245) ' Locked non-input Pearl Slate
-        ws.Range("J15:K15,B20:H34,M20:M34,C35:D35,I36:I37").Interior.Color = yellowCol
+        ws.Range("I36:I37").Interior.Color = RGB(255, 255, 255)
+        ws.Range("J15:K15,B20:H34,M20:M34,C35:D35,O43:P44").Interior.Color = yellowCol
     ElseIf ws.Name = "04_Topsheet" Then
         ws.Range("B8,I8,K8").Interior.Color = yellowCol
     ElseIf ws.Name = "12_Customer_Ledger" Then
@@ -2561,6 +2754,8 @@ Private Sub ClearMemoInputs(ByVal wsMemo As Worksheet)
     wsMemo.Range("H20:H34").ClearContents
     wsMemo.Range("M20:M34").ClearContents
     wsMemo.Range("I36:I37").Value = 0
+    wsMemo.Range("O43").Value = 0
+    wsMemo.Range("O44").Value = "Subtotal"
     wsMemo.Range("O7").MergeArea.ClearContents
     If Trim(CStr(wsMemo.Range("O37").Value & "")) = "" Then
         wsMemo.Range("O37").Value = "ACC-01"
@@ -4684,8 +4879,8 @@ End Sub
 
 MOD_BACKUP_VERSION_VBA = r'''Option Explicit
 
-Public Const APP_VERSION As String = "v2.4.5"
-Public Const RELEASE_DATE As String = "2026-12-20"
+Public Const APP_VERSION As String = "v2.4.6"
+Public Const RELEASE_DATE As String = "2026-12-21"
 Public Const BUILD_CHANNEL As String = "Production / Neumorphic 3D"
 Public Const SUPPORT_WHATSAPP As String = "01711-370852"
 Private Const DEFAULT_MANIFEST_URL As String = "https://raw.githubusercontent.com/buildxit/buildx-pump-billing/main/Release/latest.json"
@@ -8862,6 +9057,8 @@ Public Sub GenerateMonthlyBillFromDailyLog(Optional ByVal targetCID As Variant, 
     wsMemo.Range("J15").Value = singleVeh
     wsMemo.Range("C35").Value = entryCount
     wsMemo.Range("O7").Value = idCsv
+    wsMemo.Range("O43").Value = 0
+    wsMemo.Range("O44").Value = "Subtotal"
 
     modAutoBill.gIsLoadingBill = False
     modAutoBill.SyncCustomerTaxRates
@@ -8894,6 +9091,7 @@ Public Sub GenerateMonthlyBillFromDailyLog(Optional ByVal targetCID As Variant, 
     modAutoBill.RefreshMemoItemBorders
     modAutoBill.SyncMemoVehicleDropdown
     modAutoBill.RefreshMemoOwnerInspector
+    modAutoBill.RefreshMemoTaxButtonStyle
     Application.Calculate
 
     wsMemo.Activate
@@ -10472,6 +10670,19 @@ Private Sub Worksheet_Change(ByVal Target As Range)
         modAutoBill.RefreshMemoOwnerInspector
         Application.Calculate
         modSecurity.LogAudit "CreditMemo", "OWNER_ACCOUNT_SELECTED", "OwnerAccount=" & Trim(CStr(Me.Range("O37").Value & ""))
+        Application.EnableEvents = True
+    End If
+    If Not Intersect(Target, Me.Range("O43:P44")) Is Nothing Then
+        Application.EnableEvents = False
+        If Trim(CStr(Me.Range("O43").Value & "")) = "" Then
+            Me.Range("O43").Value = 0#
+        ElseIf IsNumeric(Me.Range("O43").Value) Then
+            If CDbl(Me.Range("O43").Value) < 0# Then Me.Range("O43").Value = 0#
+        End If
+        If Trim(CStr(Me.Range("O44").Value & "")) = "" Then
+            Me.Range("O44").Value = "Subtotal"
+        End If
+        Application.Calculate
         Application.EnableEvents = True
     End If
     Exit Sub
@@ -12599,279 +12810,6 @@ Private Sub UpdatePreviewFromSelection()
             Me.lblCustDetails.Caption = "Addr: " & IIf(mAddrs(i) <> "", mAddrs(i), "-") & _
                 "  |  VAT: " & Format(mVats(i) * 100, "0.0") & "%  •  IT: " & Format(mITs(i) * 100, "0.0") & "%  •  Due: " & Format(mDues(i), "#,##0.00")
             Exit For
-        End If
-    Next i
-End Sub
-
-Private Sub txtQuery_Change()
-    RefreshMatches Me.txtQuery.Text
-End Sub
-
-Private Sub lstCustomers_Click()
-    UpdatePreviewFromSelection
-End Sub
-
-Private Sub lstCustomers_DblClick(ByVal Cancel As MSForms.ReturnBoolean)
-    btnApplyCust_Click
-End Sub
-
-Private Sub btnApplyCust_Click()
-    On Error GoTo ErrHandler
-    Dim idx As Long
-    idx = Me.lstCustomers.ListIndex
-    If idx < 0 Then
-        Me.lblCustErr.Caption = "Please select a customer from the list."
-        Exit Sub
-    End If
-    Dim selId As String
-    selId = Trim(CStr(Me.lstCustomers.List(idx, 0)))
-    Unload Me
-    modAutoBill.ApplyCustomerToCreditMemo selId
-    Exit Sub
-ErrHandler:
-    Me.lblCustErr.Caption = "Apply error: " & Err.Description
-End Sub
-
-Private Sub btnCloseCust_Click()
-    Unload Me
-End Sub
-'''
-
-FRM_SAME_MONTH_CHOICE_VBA = r'''Option Explicit
-
-Private Sub UserForm_Initialize()
-    On Error GoTo ErrHandler
-    Me.lblSameSub.Caption = "Customer: " & modAutoBill.gSameMonthCustLabel & "   |   Bill Month: " & modAutoBill.gSameMonthLabel
-    Me.lstExistingBills.Clear
-    If IsArray(modAutoBill.gSameMonthMemoList) Then
-        Dim r As Long, rIdx As Long
-        For r = LBound(modAutoBill.gSameMonthMemoList, 1) To UBound(modAutoBill.gSameMonthMemoList, 1)
-            Me.lstExistingBills.AddItem CStr(modAutoBill.gSameMonthMemoList(r, 0))
-            rIdx = Me.lstExistingBills.ListCount - 1
-            Me.lstExistingBills.List(rIdx, 1) = CStr(modAutoBill.gSameMonthMemoList(r, 1))
-            Me.lstExistingBills.List(rIdx, 2) = CStr(modAutoBill.gSameMonthMemoList(r, 2))
-            Me.lstExistingBills.List(rIdx, 3) = CStr(modAutoBill.gSameMonthMemoList(r, 3))
-            Me.lstExistingBills.List(rIdx, 4) = CStr(modAutoBill.gSameMonthMemoList(r, 4))
-        Next r
-        If Me.lstExistingBills.ListCount > 0 Then
-            Me.lstExistingBills.ListIndex = Me.lstExistingBills.ListCount - 1
-        End If
-    End If
-    Exit Sub
-ErrHandler:
-End Sub
-
-Private Sub btnMergeExisting_Click()
-    Dim idx As Long
-    idx = Me.lstExistingBills.ListIndex
-    If idx < 0 Then
-        MsgBox "Please select an existing bill from the list to merge into.", vbExclamation, "Select Existing Bill"
-        Exit Sub
-    End If
-    modAutoBill.gSameMonthSelectedMemo = Trim(CStr(Me.lstExistingBills.List(idx, 0)))
-    modAutoBill.gSameMonthAction = "MERGE"
-    Unload Me
-End Sub
-
-Private Sub lstExistingBills_DblClick(ByVal Cancel As MSForms.ReturnBoolean)
-    btnMergeExisting_Click
-End Sub
-
-Private Sub btnCreateNew_Click()
-    modAutoBill.gSameMonthSelectedMemo = ""
-    modAutoBill.gSameMonthAction = "NEW"
-    Unload Me
-End Sub
-
-Private Sub btnChoiceCancel_Click()
-    modAutoBill.gSameMonthSelectedMemo = ""
-    modAutoBill.gSameMonthAction = "CANCEL"
-    Unload Me
-End Sub
-'''
-
-PAYMENT_EVENTS_VBA = r'''Option Explicit
-
-Private Sub Worksheet_BeforeDoubleClick(ByVal Target As Range, Cancel As Boolean)
-    On Error GoTo ErrHandler
-    If Target.CountLarge > 1 Then Exit Sub
-    If Target.Row >= 7 And Target.Column = 2 Then
-        If Not modSecurity.HasPermission("Can_Payments") Then
-            Cancel = True
-            Exit Sub
-        End If
-        Cancel = True
-        If Trim(CStr(Me.Cells(Target.Row, 1).Value & "")) <> "" Then
-            modAutoBill.PickDateForCell Target
-        Else
-            modAccounting.OpenPaymentEntryBox
-        End If
-    End If
-    Exit Sub
-ErrHandler:
-    MsgBox "Error in Payment Date Picker: " & Err.Description, vbExclamation, "Payment Register"
-End Sub
-'''
-
-FRM_PAYMENT_ENTRY_VBA = r'''Option Explicit
-
-Private Sub UserForm_Initialize()
-    On Error GoTo ErrHandler
-    Me.txtPayDate.Text = Format(Date, "dd-mmm-yyyy")
-    Me.txtITDed.Text = "0"
-
-    Dim wsCust As Worksheet
-    Set wsCust = ThisWorkbook.Worksheets("08_Customer_Master")
-    Dim tbl As ListObject
-    Set tbl = wsCust.ListObjects("tblCustomers")
-
-    Me.cboCustomer.Clear
-    If Not tbl.DataBodyRange Is Nothing Then
-        Dim r As Long
-        For r = 1 To tbl.DataBodyRange.Rows.Count
-            Dim cId As String, cNm As String
-            cId = Trim(CStr(tbl.DataBodyRange.Cells(r, 1).Value & ""))
-            cNm = Trim(CStr(tbl.DataBodyRange.Cells(r, 3).Value & ""))
-            If cId <> "" And cNm <> "" Then
-                Me.cboCustomer.AddItem cId & " - " & cNm
-            End If
-        Next r
-    End If
-
-    With Me.cboMode
-        .Clear
-        .AddItem "Cash"
-        .AddItem "Cheque"
-        .AddItem "Bank Transfer"
-        .Value = "Cash"
-    End With
-    UpdateChequeState
-    UpdateCustomerDuePreview
-    Exit Sub
-ErrHandler:
-    ' Non-fatal init guard
-End Sub
-
-Private Sub cboCustomer_Change()
-    UpdateCustomerDuePreview
-End Sub
-
-Private Sub cboCustomer_Click()
-    UpdateCustomerDuePreview
-End Sub
-
-Private Sub UpdateCustomerDuePreview()
-    On Error Resume Next
-    Dim custPick As String, custIdStr As String
-    custPick = Trim(CStr(Me.cboCustomer.Value & ""))
-    If custPick = "" Then
-        Me.lblCustDue.ForeColor = RGB(71, 85, 105)
-        Me.lblCustDue.Caption = "Current Customer Due: (select customer)"
-        Exit Sub
-    End If
-    If InStr(custPick, " - ") > 0 Then
-        custIdStr = Trim(Left(custPick, InStr(custPick, " - ") - 1))
-    Else
-        custIdStr = custPick
-    End If
-    Dim cNm As String, cSt As String
-    If Not modAccounting.GetCustomerMasterInfo(custIdStr, cNm, cSt) Then
-        Me.lblCustDue.ForeColor = RGB(185, 28, 28)
-        Me.lblCustDue.Caption = "Customer ID not found in Customer Master"
-        Exit Sub
-    End If
-    Dim curDue As Double
-    curDue = modAccounting.GetCustomerCurrentDue(custIdStr)
-    If curDue > 0.01 Then
-        Me.lblCustDue.ForeColor = RGB(180, 83, 9)
-        Me.lblCustDue.Caption = "Current Due: " & Format(curDue, "#,##0.00") & IIf(StrComp(cSt, "Inactive", vbTextCompare) = 0, "  [INACTIVE]", "")
-    ElseIf curDue < -0.01 Then
-        Me.lblCustDue.ForeColor = RGB(5, 150, 105)
-        Me.lblCustDue.Caption = "Advance Balance: " & Format(Abs(curDue), "#,##0.00") & IIf(StrComp(cSt, "Inactive", vbTextCompare) = 0, "  [INACTIVE]", "")
-    Else
-        Me.lblCustDue.ForeColor = RGB(5, 150, 105)
-        Me.lblCustDue.Caption = "Current Due: 0.00 (Settled)" & IIf(StrComp(cSt, "Inactive", vbTextCompare) = 0, "  [INACTIVE]", "")
-    End If
-End Sub
-
-Private Sub cboMode_Change()
-    UpdateChequeState
-End Sub
-
-Private Sub UpdateChequeState()
-    Dim m As String
-    m = LCase(Trim(CStr(Me.cboMode.Value & "")))
-    If m = "cheque" Or m = "bank transfer" Then
-        Me.txtChequeNo.Enabled = True
-        Me.txtChequeNo.BackColor = RGB(254, 249, 195)
-        Me.txtBankName.Enabled = True
-        Me.txtBankName.BackColor = RGB(254, 249, 195)
-    Else
-        Me.txtChequeNo.Enabled = False
-        Me.txtChequeNo.BackColor = RGB(238, 242, 246)
-        Me.txtChequeNo.Text = ""
-        Me.txtBankName.Enabled = True
-        Me.txtBankName.BackColor = RGB(255, 255, 255)
-    End If
-End Sub
-
-Private Sub btnPayDatePick_Click()
-    On Error Resume Next
-    Dim initDt As Variant, res As Variant
-    If IsDate(Me.txtPayDate.Text) Then initDt = CDate(Me.txtPayDate.Text) Else initDt = Date
-    res = modAutoBill.PickDateValue(initDt)
-    If Not IsEmpty(res) And IsDate(res) Then
-        Me.txtPayDate.Text = Format(CDate(res), "dd-mmm-yyyy")
-    End If
-End Sub
-
-Private Sub btnSavePay_Click()
-    On Error GoTo ErrHandler
-    If Not modSecurity.HasPermission("Can_Payments") Then Exit Sub
-
-    Dim dtStr As String
-    dtStr = Trim(Me.txtPayDate.Text)
-    If Not IsDate(dtStr) Then
-        MsgBox "Please enter a valid Payment Date (e.g. 16-Dec-2026).", vbExclamation, "Validation"
-        Me.txtPayDate.SetFocus
-        Exit Sub
-    End If
-    Dim payDt As Date
-    payDt = CDate(dtStr)
-
-    Dim custPick As String, custIdStr As String
-    custPick = Trim(CStr(Me.cboCustomer.Value & ""))
-    If custPick = "" Then
-        MsgBox "Please select a Customer.", vbExclamation, "Validation"
-        Me.cboCustomer.SetFocus
-        Exit Sub
-    End If
-    If InStr(custPick, " - ") > 0 Then
-        custIdStr = Trim(Left(custPick, InStr(custPick, " - ") - 1))
-    Else
-        custIdStr = custPick
-    End If
-    If Not IsNumeric(custIdStr) Then
-        MsgBox "Invalid Customer ID '" & custIdStr & "'. Please select from the list.", vbExclamation, "Validation"
-        Me.cboCustomer.SetFocus
-        Exit Sub
-    End If
-
-    Dim cNameCheck As String, cStatCheck As String
-    If Not modAccounting.GetCustomerMasterInfo(custIdStr, cNameCheck, cStatCheck) Then
-        MsgBox "Customer ID '" & custIdStr & "' does not exist in 08_Customer_Master." & vbCrLf & _
-               "Please add the customer first before posting a payment.", vbExclamation, "Unknown Customer"
-        Me.cboCustomer.SetFocus
-        Exit Sub
-    End If
-    If StrComp(cStatCheck, "Inactive", vbTextCompare) = 0 Then
-        If MsgBox("Customer '" & cNameCheck & "' (ID: " & custIdStr & ") is marked Inactive." & vbCrLf & _
-                  "Do you still want to record this payment?", vbYesNo + vbExclamation + vbDefaultButton2, "Inactive Customer") <> vbYes Then
-            Exit Sub
-        End If
-    End If
-
-    Dim payMode As String
     payMode = Trim(CStr(Me.cboMode.Value & ""))
     If payMode = "" Then payMode = "Cash"
 
@@ -16132,12 +16070,16 @@ def redesign_dashboard(excel, wb, base_dir: Optional[Path] = None) -> None:
 def scale_workbook_ranges_and_explorer(wb) -> None:
     """Scale 06_Bill_Register (rows 7..5002) & formulas (to 15002 items) and upgrade 05_Bill_Explorer (2025-2045)."""
     ws_reg = wb.Worksheets("06_Bill_Register")
+    ws_reg.Range("Q6").Value = "Less Amt"
+    ws_reg.Range("R6").Value = "Less Target"
+    ws_reg.Columns("Q").ColumnWidth = 11.5
+    ws_reg.Columns("R").ColumnWidth = 13.0
     ws_reg.Range("C7").Formula = '=IF(B7="","",TEXT(B7,"mmmm yyyy"))'
     ws_reg.Range("E7").Formula = '=IF(D7="","",IFERROR(INDEX(\'08_Customer_Master\'!$C$11:$C$502,MATCH(D7,\'08_Customer_Master\'!$A$11:$A$502,0)),"Unknown"))'
-    ws_reg.Range("H7").Formula = '=IF(A7="","",SUMIFS(\'07_Bill_Items_DB\'!$H$7:$H$15002,\'07_Bill_Items_DB\'!$B$7:$B$15002,A7))'
-    ws_reg.Range("J7").Formula = '=IF(A7="","",ROUND(H7*I7,2))'
-    ws_reg.Range("K7").Formula = '=IF(A7="","",ROUND(H7+J7+M7,2))'
-    ws_reg.Range("M7").Formula = '=IF(A7="","",ROUND(H7*L7,2))'
+    ws_reg.Range("H7").Formula = '=IF(A7="","",ROUND(MAX(0,SUMIFS(\'07_Bill_Items_DB\'!$H$7:$H$15002,\'07_Bill_Items_DB\'!$B$7:$B$15002,A7)-IF(UPPER(TRIM(R7))="SUBTOTAL",MAX(0,N(Q7)),0)),2))'
+    ws_reg.Range("J7").Formula = '=IF(A7="","",ROUND(MAX(0,ROUND(H7*I7,2)-IF(UPPER(TRIM(R7))="VAT",MAX(0,N(Q7)),0)),2))'
+    ws_reg.Range("K7").Formula = '=IF(A7="","",ROUND(MAX(0,H7+J7+M7-IF(UPPER(TRIM(R7))="GRAND TOTAL",MAX(0,N(Q7)),0)),2))'
+    ws_reg.Range("M7").Formula = '=IF(A7="","",ROUND(MAX(0,ROUND(H7*L7,2)-IF(UPPER(TRIM(R7))="IT",MAX(0,N(Q7)),0)),2))'
     ws_reg.Range("O7").Formula = '=IF(A7="","",UPPER(E7)&"|"&UPPER(F7)&"|"&A7)'
     ws_reg.Range("P7").Formula = '=IF(AND(A7<>"",C7=\'05_Bill_Explorer\'!$C$7),COUNTIFS($C$7:$C$5002,\'05_Bill_Explorer\'!$C$7,$O$7:$O$5002,"<"&O7)+1,"")'
 
@@ -16149,6 +16091,9 @@ def scale_workbook_ranges_and_explorer(wb) -> None:
     ws_reg.Range("H7:H5002").NumberFormat = "#,##0.00"
     ws_reg.Range("J7:K5002").NumberFormat = "#,##0.00"
     ws_reg.Range("M7:M5002").NumberFormat = "#,##0.00"
+    ws_reg.Range("Q7:Q5002").NumberFormat = "#,##0.00"
+    ws_reg.Range("Q7:Q5002").HorizontalAlignment = -4152
+    ws_reg.Range("R7:R5002").NumberFormat = "@"
 
     ws_cust = wb.Worksheets("08_Customer_Master")
     ws_cust.Range("A8").Formula = "=IF(COUNTA(A11:A5002)=0,1001,MAX(A11:A5002)+1)"
@@ -18310,7 +18255,7 @@ def style_sheet_banners_and_tables(wb) -> None:
     banner_sheets = {
         "01_ReadMe_Setup": ("A3:G4", None, [(6, "A6:G6"), (16, "A16:G16")], "A6:G25"),
         "05_Bill_Explorer": ("A3:K4", "A5:K5", [(10, "A10:C10"), (10, "E10:K10")], "A10:K45"),
-        "06_Bill_Register": ("A3:P4", None, [(6, "A6:P6")], "A6:P252"),
+        "06_Bill_Register": ("A3:R4", None, [(6, "A6:R6")], "A6:R252"),
         "07_Bill_Items_DB": ("A3:I4", None, [(6, "A6:I6")], "A6:I21"),
         "08_Customer_Master": ("A3:M4", None, [(7, "A7:M7"), (10, "A10:M10")], "A10:M134"),
         "09_Product_Master": ("A3:G4", "A5:G5", [(7, "A7:G7")], "A7:G58"),
@@ -18431,7 +18376,7 @@ def polish_printable_sheets(wb) -> None:
 
     memo_col_widths = {
         "A": 6.5, "B": 12.0, "C": 9.5, "D": 9.5, "E": 12.0, "F": 8.5,
-        "G": 8.5, "H": 8.5, "I": 11.5, "J": 12.0, "K": 10.0, "L": 11.0,
+        "G": 8.5, "H": 8.5, "I": 11.5, "J": 12.0, "K": 10.0, "L": 13.0,
     }
     for col_l, col_w in memo_col_widths.items():
         ws_memo.Columns(col_l).ColumnWidth = col_w
@@ -18762,6 +18707,10 @@ def polish_printable_sheets(wb) -> None:
     ws_memo.Range("H37").Value = "IT %:"
     ws_memo.Range("I36:I37").NumberFormat = "0.0%"
     ws_memo.Range("H38").Value = "GRAND TOTAL:"
+    ws_memo.Range("J35").Formula = '=ROUND(MAX(0,SUM(J20:J34)-IF(UPPER(TRIM(O44))="SUBTOTAL",MAX(0,N(O43)),0)),2)'
+    ws_memo.Range("J36").Formula = '=ROUND(MAX(0,ROUND(J35*I36,2)-IF(UPPER(TRIM(O44))="VAT",MAX(0,N(O43)),0)),2)'
+    ws_memo.Range("J37").Formula = '=ROUND(MAX(0,ROUND(J35*I37,2)-IF(UPPER(TRIM(O44))="IT",MAX(0,N(O43)),0)),2)'
+    ws_memo.Range("J38").Formula = '=ROUND(MAX(0,J35+J36+J37-IF(UPPER(TRIM(O44))="GRAND TOTAL",MAX(0,N(O43)),0)),2)'
 
     gt_rng = ws_memo.Range("H38:K38")
     gt_rng.Interior.Color = bgr("#F3F4F6")
@@ -18962,13 +18911,13 @@ def polish_printable_sheets(wb) -> None:
     ws_memo.Range("O30").HorizontalAlignment = -4108
     ws_memo.Range("O30").VerticalAlignment = -4108
 
-    # Non-Print Business Owner Multi-Account Selector Panel (M35:P46 — strictly outside A3:K48)
-    acc_panel = ws_memo.Range("M35:P46")
+    # Non-Print Business Owner Multi-Account Selector Panel (M35:P41 — strictly outside A3:K48)
+    acc_panel = ws_memo.Range("M35:P48")
     acc_panel.UnMerge()
     acc_panel.ClearContents()
     clear_borders(acc_panel)
-    acc_panel.Interior.Color = bgr(PURE_WHITE)
-    set_neumorphic_card_borders(acc_panel)
+    ws_memo.Range("M35:P41").Interior.Color = bgr(PURE_WHITE)
+    set_neumorphic_card_borders(ws_memo.Range("M35:P41"))
 
     ws_memo.Range("M35:P35").Merge()
     ws_memo.Range("M35").Value = "BILL OWNER ACCOUNT"
@@ -19018,7 +18967,7 @@ def polish_printable_sheets(wb) -> None:
     ws_memo.Range("O38:P38").Interior.Color = bgr(BUILDX_ORANGE_SOFT)
     set_grid_borders(ws_memo.Range("M38:P38"), BUILDX_ORANGE_BORDER, weight=2)
 
-    for ar in range(39, 47):
+    for ar in range(39, 42):
         ws_memo.Range(f"M{ar}:P{ar}").Merge()
         ws_memo.Range(f"M{ar}").Font.Size = 7.5
         ws_memo.Range(f"M{ar}").Font.Color = bgr(SLATE_700)
@@ -19026,6 +18975,75 @@ def polish_printable_sheets(wb) -> None:
         ws_memo.Range(f"M{ar}").VerticalAlignment = -4108
         ws_memo.Range(f"M{ar}:P{ar}").Interior.Color = bgr(PURE_WHITE if ar % 2 == 1 else BTN_INACTIVE_BG)
         set_grid_borders(ws_memo.Range(f"M{ar}:P{ar}"), BORDER_HAIRLINE, weight=2)
+
+    # Non-Print Target-Selectable Less / Discount Control (M42:P48 — strictly outside A3:K48 PrintArea)
+    disc_card = ws_memo.Range("M42:P44")
+    disc_card.Interior.Color = bgr(PURE_WHITE)
+    set_neumorphic_card_borders(disc_card)
+    ws_memo.Range("M46:P48").Interior.Color = bgr(PURE_WHITE)
+    set_neumorphic_card_borders(ws_memo.Range("M46:P48"))
+
+    ws_memo.Range("M42:P42").Merge()
+    ws_memo.Range("M42").Value = "LESS / DISCOUNT (NON-PRINT)"
+    ws_memo.Range("M42").Font.Size = 8.5
+    ws_memo.Range("M42").Font.Bold = True
+    ws_memo.Range("M42").Font.Color = bgr(DEEP_SLATE)
+    ws_memo.Range("M42").HorizontalAlignment = -4108
+    ws_memo.Range("M42").VerticalAlignment = -4108
+    ws_memo.Range("M42:P42").Interior.Color = bgr(COOL_SLATE)
+    set_edge(ws_memo.Range("M42:P42"), 9, BUILDX_ORANGE, line_style=1, weight=-4138)
+
+    ws_memo.Range("M43:N43").Merge()
+    ws_memo.Range("M43").Value = "Less Amount:"
+    ws_memo.Range("M43").Font.Size = 8.0
+    ws_memo.Range("M43").Font.Bold = True
+    ws_memo.Range("M43").Font.Color = bgr(SLATE_700)
+    ws_memo.Range("M43:N43").Interior.Color = bgr(PEARL_SLATE)
+    ws_memo.Range("M43:N43").VerticalAlignment = -4108
+    ws_memo.Range("O43:P43").Merge()
+    ws_memo.Range("O43").NumberFormat = "#,##0.00"
+    ws_memo.Range("O43").Value = 0.0
+    ws_memo.Range("O43").Font.Size = 9.0
+    ws_memo.Range("O43").Font.Bold = True
+    ws_memo.Range("O43").Font.Color = bgr(DEEP_SLATE)
+    ws_memo.Range("O43").HorizontalAlignment = -4152
+    ws_memo.Range("O43").VerticalAlignment = -4108
+    set_grid_borders(ws_memo.Range("M43:P43"), BORDER_SLATE, weight=2)
+
+    ws_memo.Range("M44:N44").Merge()
+    ws_memo.Range("M44").Value = "Apply Less To:"
+    ws_memo.Range("M44").Font.Size = 8.0
+    ws_memo.Range("M44").Font.Bold = True
+    ws_memo.Range("M44").Font.Color = bgr(SLATE_700)
+    ws_memo.Range("M44:N44").Interior.Color = bgr(PEARL_SLATE)
+    ws_memo.Range("M44:N44").VerticalAlignment = -4108
+    ws_memo.Range("O44:P44").Merge()
+    ws_memo.Range("O44").NumberFormat = "@"
+    ws_memo.Range("O44").Value = "Subtotal"
+    ws_memo.Range("O44").Font.Size = 8.5
+    ws_memo.Range("O44").Font.Bold = True
+    ws_memo.Range("O44").Font.Color = bgr(DEEP_SLATE)
+    ws_memo.Range("O44").HorizontalAlignment = -4108
+    ws_memo.Range("O44").VerticalAlignment = -4108
+    val_o44 = ws_memo.Range("O44").Validation
+    val_o44.Delete()
+    val_o44.Add(Type=3, AlertStyle=1, Operator=1, Formula1="Subtotal,VAT,IT,Grand Total")
+    val_o44.IgnoreBlank = False
+    val_o44.InCellDropdown = True
+    set_grid_borders(ws_memo.Range("M44:P44"), BORDER_SLATE, weight=2)
+
+    ws_memo.Range("M46:P47").Merge()
+    ws_memo.Range("M46").Formula = '=IF(N(O43)<=0,"No discount applied (0.00)","Active Less: "&TEXT(MAX(0,N(O43)),"#,##0.00")&" from "&IF(TRIM(O44)="","Subtotal",TRIM(O44)))'
+    ws_memo.Range("M46").Font.Size = 8.0
+    ws_memo.Range("M46").Font.Bold = True
+    ws_memo.Range("M46").Font.Color = bgr(EMERALD_DARK)
+    ws_memo.Range("M46").HorizontalAlignment = -4108
+    ws_memo.Range("M46").VerticalAlignment = -4108
+    ws_memo.Range("M46").WrapText = True
+    ws_memo.Range("M46:P47").Interior.Color = bgr(EMERALD_BG)
+    set_grid_borders(ws_memo.Range("M46:P47"), BORDER_HAIRLINE, weight=2)
+
+    ws_memo.Range("M48:P48").Interior.Color = bgr(PEARL_SLATE)
 
     # -----------------------------------------------------------------------
     # 2. 04_Topsheet — Setup Filter Bar Row 8 (Matrix body built by GenerateDynamicTopsheet)
@@ -19129,12 +19147,17 @@ def apply_action_buttons(wb) -> None:
     ws_memo = wb.Worksheets("03_Credit_Memo")
     remove_shapes_by_prefix(
         ws_memo,
-        ("btnOpenItemEntry", "btnSearchMemoCustomer", "btnPickMemoDate", "btnGenMonthlyBill", "btnSaveUpdateBill", "btnPrintCreditMemo", "btnNewClearBill", "btnLoadBillByMemo", "btnExportMemoPDF", "btnSelectAccount", "btnOpenMonthlyBills", "btnOpenTopsheetFromMemo", "btnQuickAddVehicle"),
+        ("btnOpenItemEntry", "btnSearchMemoCustomer", "btnPickMemoDate", "btnGenMonthlyBill", "btnSaveUpdateBill", "btnPrintCreditMemo", "btnNewClearBill", "btnLoadBillByMemo", "btnExportMemoPDF", "btnSelectAccount", "btnOpenMonthlyBills", "btnOpenTopsheetFromMemo", "btnQuickAddVehicle", "btnAddVatIt", "btnResetMemoDiscount"),
     )
     add_button_over_range(
         ws_memo, "L15", "btnQuickAddVehicle", "Add Vehicle", "QuickAddMemoVehicle",
         fill_hex=EMERALD_TEXT, text_hex=PURE_WHITE, border_hex=EMERALD_DARK, border_pt=1.0,
         font_size=8.0, print_object=False,
+    )
+    add_button_over_range(
+        ws_memo, "L36", "btnAddVatIt", "Add VAT & IT", "ToggleOrApplyCustomerVatIt",
+        fill_hex=BUILDX_ORANGE, text_hex=PURE_WHITE, border_hex=BUILDX_ORANGE_DARK, border_pt=1.0,
+        font_size=7.8, print_object=False,
     )
 
     panel_left = float(ws_memo.Range("M8").Left) + 2.0
@@ -19193,11 +19216,16 @@ def apply_action_buttons(wb) -> None:
                 print_object=False,
             )
 
-    remove_shapes_by_prefix(ws_memo, ("btnSelectAccount", "btnSelectOwnerAccount", "btnMemoItem_"))
+    remove_shapes_by_prefix(ws_memo, ("btnSelectAccount", "btnSelectOwnerAccount", "btnResetMemoDiscount", "btnMemoItem_"))
     add_button_over_range(
         ws_memo, "M36:P36", "btnSelectOwnerAccount", "Select Owner Account", "SelectBillOwnerAccount",
         fill_hex=BUILDX_ORANGE_SOFT, text_hex=BUILDX_ORANGE, border_hex=BUILDX_ORANGE, border_pt=1.0,
         print_object=False,
+    )
+    add_button_over_range(
+        ws_memo, "M48:P48", "btnResetMemoDiscount", "Reset Less (0.00)", "ResetMemoDiscount",
+        fill_hex=BTN_INACTIVE_BG, text_hex=SLATE_800, border_hex=BORDER_SLATE, border_pt=1.0,
+        font_size=8.2, print_object=False,
     )
 
     le_left = float(ws_memo.Range("O20").Left) + 4.0
@@ -19636,9 +19664,10 @@ def apply_formula_locking_yellow_inputs_and_protection(excel, wb, sheet_pass: st
     if "03_Credit_Memo" in sheet_names:
         ws_m = wb.Worksheets("03_Credit_Memo")
         mark_manual_input(ws_m, "J15:K15", add_recessed_border=True)
-        for addr in ("C35:D35", "I36:I37", "M20:M34"):
+        for addr in ("C35:D35", "M20:M34"):
             mark_manual_input(ws_m, addr, add_recessed_border=False)
         mark_manual_input(ws_m, "O37:P37", add_recessed_border=True)
+        mark_manual_input(ws_m, "O43:P44", add_recessed_border=True)
         # Item table manual columns (keep RefreshMemoItemBorders clean horizontal hairlines, no vertical cages)
         mark_manual_input(ws_m, "B20:H34", add_recessed_border=False)
         # Lock auto-generated Customer ID, Memo No., Bill Date, and Bill Month in non-input Pearl Slate
@@ -19648,6 +19677,10 @@ def apply_formula_locking_yellow_inputs_and_protection(excel, wb, sheet_pass: st
         ws_m.Range("J14:K14").Locked = True
         ws_m.Range("J14:K14").FormulaHidden = True
         ws_m.Range("J14:K14").Interior.Color = bgr(PEARL_SLATE)
+        # Lock VAT % & IT % cells (I36:I37) against manual/paisa overrides; synced strictly from Customer Master & Add VAT & IT button
+        ws_m.Range("I36:I37").Locked = True
+        ws_m.Range("I36:I37").FormulaHidden = False
+        ws_m.Range("I36:I37").Interior.Color = bgr(PURE_WHITE)
         # Ensure formula & auto-sync cells remain Locked & Hidden (keep GRAND TOTAL H38:K38 subtle #F3F4F6)
         for lock_addr in ("C3:I6", "C11:F15", "C17:K17", "A20:A34", "I20:K34", "G35", "C36:G38", "J35:K37", "C41:G44", "A46:K48"):
             lr = ws_m.Range(lock_addr)
@@ -19880,10 +19913,10 @@ def export_release_package(base_dir: Path, src_final_path: Path, sheet_pass: str
             if ws_u.ProtectContents:
                 ws_u.Unprotect(sheet_pass)
 
-        # 1. Clear demo bills on 06_Bill_Register (preserve C,E,H,J,K,M,O,P formulas)
+        # 1. Clear demo bills on 06_Bill_Register (preserve C,E,H,J,K,M,O,P formulas; reset Q,R less fields)
         ws_reg = wb.Worksheets("06_Bill_Register")
         last_reg = max(7, ws_reg.Cells(ws_reg.Rows.Count, "A").End(-4162).Row)
-        for col_l in ("A", "B", "D", "F", "G", "I", "L", "N"):
+        for col_l in ("A", "B", "D", "F", "G", "I", "L", "N", "Q", "R"):
             ws_reg.Range(f"{col_l}7:{col_l}{last_reg}").ClearContents()
 
         # 2. Clear demo items on 07_Bill_Items_DB (preserve Col H formula)
@@ -19966,6 +19999,8 @@ def export_release_package(base_dir: Path, src_final_path: Path, sheet_pass: str
         excel.Run("SyncMemoVehicleDropdown")
         excel.Run("RefreshMemoItemBorders")
         excel.Run("RefreshMemoOwnerInspector")
+        excel.Run("SyncCustomerTaxRates")
+        excel.Run("RefreshMemoTaxButtonStyle")
 
         # 7. Clear 15_Audit_Log to 0 rows AFTER refresh macros (zero operational/PII rows in clean client release)
         ws_aud = wb.Worksheets("15_Audit_Log")
@@ -20037,10 +20072,10 @@ def export_release_package(base_dir: Path, src_final_path: Path, sheet_pass: str
         "download_url": f"https://github.com/buildxit/buildx-pump-billing/releases/download/{APP_VERSION}/{rel_xlsm.name}",
         "sha256": sha256_hex,
         "changelog": [
-            "v2.4.5 official BuildX Pump Manager file naming (BuildX_Pump_Manager_FINAL.xlsm, BuildX_Pump_Manager_v2.4.5_RELEASE.xlsm, BuildX_Customer/Vehicle_Import_Sample.csv)",
-            "Official BuildX Pump Manager branding & taglines + Buildx Logo.png embedded on frmLogin",
-            "Auto-Save (SafeAutoSaveWorkbook) after completed entry saves + 30-file rolling AutoBackup_*.xlsm on close",
-            "Security & financial integrity fixes: % CSV rate normalization, 15-item save/daily-merge guards, VAT/IT [0%-50%] & inactive/zero-rate guards, Payment due preview + duplicate cheque + Can_Payments guard, GitHub URL allowlist + SHA-256 updater verification",
+            "v2.4.6 Credit Memo Tax & Flexible Discount upgrade: Customer Master auto-populated VAT% & IT% (locked I36:I37 against manual/paisa overrides)",
+            "Added 1-click 'Add VAT & IT' button beside VAT row (L36) to toggle/re-apply Customer Master tax rates safely under UserInterfaceOnly protection",
+            "Added non-print Outside-of-Memo Discount Control (M42:P48: Less Amount O43 + Target selector O44 = Subtotal | VAT | IT | Grand Total) with 2-decimal rounding, 0 floor, 06_Bill_Register Q:R sync & Audit Log",
+            "Hardened worksheet protection via BUILDX_SHEET_PASS env var, obfuscated modSecurity.SHEET_PASS() getter & fixed official GitHub update manifest URL allowlist",
             "Clean client release workbook: zero demo bills/items/payments/daily sales/vehicles/customers/audit rows & anonymized template station setup (19/19 sheets protected, VBE pre-compiled)",
         ],
         "migration_notes": (
@@ -20078,8 +20113,31 @@ def export_release_package(base_dir: Path, src_final_path: Path, sheet_pass: str
         f"2. Open `{rel_xlsm.name}` from `Updates\\` and log in as `Admin` or `Manager`.\n"
         "3. Open `Settings -> Import Old Data` (runs `ImportDataFromPreviousVersion`), select your previous `.xlsm` file, and confirm — all historical bills, line items, customers & Opening B/F, products, vehicles, payment receipts, daily sales, owner accounts, users, and audit logs transfer safely without overwriting formulas or VBA.\n"
     )
-    (release_dir / "README_RELEASE.md").write_text(readme_txt, encoding="utf-8")
+    readme_path = release_dir / "README_RELEASE.md"
+    readme_path.write_text(readme_txt, encoding="utf-8")
+
+    # Populate versioned release bundle directory (Releases/<version>/) with clean artifacts & SHA256SUMS.txt
+    ver_release_dir = base_dir / "Releases" / APP_VERSION
+    ver_release_dir.mkdir(parents=True, exist_ok=True)
+    bundle_files = [
+        rel_xlsm,
+        latest_json_path,
+        readme_path,
+        release_dir / "BuildX_Customer_Import_Sample.csv",
+        release_dir / "BuildX_Vehicle_Import_Sample.csv",
+    ]
+    sha_lines: list[str] = []
+    for src_art in bundle_files:
+        if src_art.exists():
+            dst_art = ver_release_dir / src_art.name
+            if src_art.resolve() != dst_art.resolve():
+                shutil.copy2(src_art, dst_art)
+            art_sha = hashlib.sha256(dst_art.read_bytes()).hexdigest()
+            sha_lines.append(f"{art_sha}  {dst_art.name}")
+    (ver_release_dir / "SHA256SUMS.txt").write_text("\n".join(sha_lines) + "\n", encoding="utf-8")
+
     print(f"Exported clean release package: {rel_xlsm} (SHA256={sha256_hex})", flush=True)
+    print(f"Archived release bundle + SHA256SUMS.txt: {ver_release_dir}", flush=True)
     return rel_xlsm
 
 
@@ -20235,6 +20293,8 @@ def build_final_workbook(base_dir: Path) -> int:
         excel.Run("SyncMemoVehicleDropdown")
         excel.Run("RefreshMemoItemBorders")
         excel.Run("RefreshMemoOwnerInspector")
+        excel.Run("SyncCustomerTaxRates")
+        excel.Run("RefreshMemoTaxButtonStyle")
         apply_formula_locking_yellow_inputs_and_protection(excel, wb, sheet_pass)
         excel.CalculateFull()
         print("DailyRpt PrintArea:", repr(wb.Worksheets("18_Daily_Summary_Report").PageSetup.PrintArea), flush=True)

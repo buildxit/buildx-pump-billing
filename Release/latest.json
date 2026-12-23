@@ -1,18 +1,17 @@
 {
-  "version": "v2.4.7",
-  "filename": "BuildX_Pump_Manager_v2.4.7_RELEASE.xlsm",
+  "version": "v2.4.8",
+  "filename": "BuildX_Pump_Manager_v2.4.8_RELEASE.xlsm",
   "released_at": "2026-12-22",
   "product": "BuildX Pump Manager",
   "tagline": "The Smarter Way to Manage Your Fuel Business.",
   "subtitle": "Complete Filling Station Management.",
   "station": "M/S. SARKER BROTHERS FILLING STATION",
-  "download_url": "https://github.com/buildxit/buildx-pump-billing/releases/download/v2.4.7/BuildX_Pump_Manager_v2.4.7_RELEASE.xlsm",
-  "sha256": "7eda8e1b35c95a8a3ccae72c3dc7203886f45364408b1ccd625a28af36e67d75",
+  "download_url": "https://github.com/buildxit/buildx-pump-billing/releases/download/v2.4.8/BuildX_Pump_Manager_v2.4.8_RELEASE.xlsm",
+  "sha256": "39055eed35f91923e49ceb8f99ec56d635f9ae0bc27d1d4e96c707f019949c8c",
   "changelog": [
-    "v2.4.7 Transparent Memo Discount & Month-Wise Discount Ledger: Added dedicated Less / Discount row (Row 38) inside Credit Memo printable summary (auto-hides on Print/PDF when 0.00) with J39 = MAX(0, Subtotal + VAT + IT - Less) & live SpellTaka sync",
-    "Reconciled 06_Bill_Register columns: Subtotal (H) + VAT Amt (J) + IT Amt (M) = Gross Total (R), and Gross Total (R) - Less Amt (Q) = Net Grand Total (K), plus Dashboard TOTAL BILLED (NET) Gross & Discount breakdown",
-    "Added protected 19_Discount_Ledger sheet (20/20 sheets protected w/ UserInterfaceOnly) showing Gross/Discount/Net KPIs, Month-Wise Discount Summary table, and Click-to-Drilldown Customer Discount Breakdown (double-click opens Memo)",
-    "Retained locked Customer Master Auto VAT% & IT%, 1-click 'Add VAT & IT' button, BUILDX_SHEET_PASS protection & clean client release bundle in Releases/v2.4.7/"
+    "v2.4.8 UX, Data Model & 2-Way Topsheet Release: Refined unified Left Sidebar ('13  Product'), renamed Credit Memo 'Product Entry' button -> 'Bill Data Entry' UserForm (exact 1-6 TabIndex: Code, Searchable Product Name, Qty, Indent/Slip No., Description, Unit Price), added 'Keep same product for multi indent' & 'Keep each for separate row' checkboxes, added price-aware auto-merge on Credit Memo while preserving every granular indent row in protected 20_Indent_DB, upgraded 04_Topsheet with 2-way Mode 1 (Vehicle-Wise Summary) & Mode 2 (Vehicle & Indent-Wise Detail) reporting, and unlocked Credit Memo bill header/body editing under UserInterfaceOnly protection.",
+    "Retained v2.4.7 transparent Less / Discount Row 38 (auto-hides on Print/PDF when 0.00), K+M+P=U and U-T=N 06_Bill_Register reconciliation, and 19_Discount_Ledger click-to-drilldown.",
+    "Retained locked UserInterfaceOnly BUILDX_SHEET_PASS protection, Customer Master Auto VAT%/IT% & 'Add VAT & IT' helper, and clean zero-demo release bundle in Releases/v2.4.8/."
   ],
   "migration_notes": "Never overwrite your active workbook in place. Keep your existing file closed during launch, open the downloaded release from Updates\\, log in, and use Settings -> Import Old Data (ImportDataFromPreviousVersion) to safely transfer historical bills, items, customers, payments, daily sales, and owner accounts.",
   "support": {

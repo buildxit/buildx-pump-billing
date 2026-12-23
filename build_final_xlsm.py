@@ -38,10 +38,11 @@ from PIL import Image
 SOFTWARE_NAME = "BuildX Pump Manager"
 SOFTWARE_TAGLINE = "The Smarter Way to Manage Your Fuel Business."
 SOFTWARE_SUBTITLE = "Complete Filling Station Management."
-APP_VERSION = "v2.4.7"
+APP_VERSION = "v2.4.8"
 RELEASE_DATE = "2026-12-22"
 BUILD_CHANNEL = "Production / Neumorphic 3D"
 VERSION_HISTORY = (
+    ("v2.4.8", "2026-12-22", "Refined unified Left Sidebar spacing & 3-group rhythm across 20 visible sheets ('13  Product'), renamed Credit Memo 'Product Entry' -> 'Bill Data Entry' UserForm with exact 1-6 field order (Code, Searchable Name, Qty, Indent/Slip No., Description, Unit Price), added 'Keep same product for multi indent' & 'Keep each for separate row' toggles, price-aware auto-merge on Credit Memo while preserving all granular indents in hidden protected 20_Indent_DB, added 2-way 04_Topsheet (Vehicle-Wise Summary & Vehicle+Indent-Wise Detail), and unlocked Credit Memo bill body/header editing under UserInterfaceOnly protection."),
     ("v2.4.7", "2026-12-22", "Added transparent Less / Discount row inside Credit Memo summary block (auto-hides on Print/PDF when 0.00), Gross Total (Col R) - Less Amt (Col Q) = Net Grand Total (Col K) reconciliation in 06_Bill_Register, Dashboard Gross/Discount display, and new 19_Discount_Ledger sheet with month-wise summary & click-to-drilldown customer breakdown."),
     ("v2.4.6", "2026-12-21", "Locked Customer-wise Auto VAT% & IT% on Credit Memo, added 1-click 'Add VAT & IT' toggle/re-apply button beside VAT row, and added non-print Target-Selectable Discount/Less control (Subtotal | VAT | IT | Grand Total) synced with 06_Bill_Register & Audit Log."),
     ("v2.4.5", "2026-12-20", "BuildX Pump Manager v2.4.5 brand release naming (BuildX_Pump_Manager_FINAL.xlsm, BuildX_Pump_Manager_v2.4.5_RELEASE.xlsm, BuildX_Customer/Vehicle_Import_Sample.csv), login logo branding, Auto-Save & 30-file rolling AutoBackup, and zero-demo release export."),
@@ -214,7 +215,18 @@ Public gSameMonthSelectedMemo As String
 Public gMemoEditTargetRow As Long
 
 Public Sub SaveOrUpdateBill()
+    SaveOrUpdateBillCore False, False
+End Sub
+
+
+Public Function CommitRunningBillChanges(Optional ByVal silentSuccess As Boolean = False) As Boolean
+    CommitRunningBillChanges = SaveOrUpdateBillCore(True, silentSuccess)
+End Function
+
+
+Private Function SaveOrUpdateBillCore(ByVal skipUpdatePrompt As Boolean, ByVal silentSuccess As Boolean) As Boolean
     On Error GoTo ErrHandler
+    SaveOrUpdateBillCore = False
 
     Dim wsMemo As Worksheet
     Dim wsReg As Worksheet
@@ -245,34 +257,36 @@ Public Sub SaveOrUpdateBill()
         MsgBox "Please enter or select a Customer ID in cell M11.", vbExclamation, "Validation Error"
         wsMemo.Activate
         wsMemo.Range("M11").Select
-        Exit Sub
+        Exit Function
     End If
 
     If custNameCheck = "" Or StrComp(custNameCheck, "Not Found", vbTextCompare) = 0 Then
         MsgBox "Customer ID '" & CStr(custIdVal) & "' was not found in 08_Customer_Master.", vbExclamation, "Invalid Customer ID"
         wsMemo.Activate
         wsMemo.Range("M11").Select
-        Exit Sub
+        Exit Function
     End If
 
     If memoNo = "" Then
         MsgBox "Please enter a Memo No. in cell M12.", vbExclamation, "Validation Error"
         wsMemo.Activate
         wsMemo.Range("M12").Select
-        Exit Sub
+        Exit Function
     End If
 
     If IsEmpty(billDateVal) Or Not IsDate(billDateVal) Then
         MsgBox "Please enter a valid Bill Date in cell M13.", vbExclamation, "Validation Error"
         wsMemo.Activate
         wsMemo.Range("M13").Select
-        Exit Sub
+        Exit Function
     End If
 
     billDate = CDate(billDateVal)
     billMonth = Format(billDate, "mmmm yyyy")
 
-    If IsNumeric(wsMemo.Range("F35").Value) And Trim(CStr(wsMemo.Range("F35").Value & "")) <> "" Then
+    If StrComp(Trim(CStr(wsMemo.Range("T8").Value & "")), "HIDDEN", vbTextCompare) = 0 Then
+        totalIndent = Val(wsMemo.Range("T9").Value)
+    ElseIf IsNumeric(wsMemo.Range("F35").Value) And Trim(CStr(wsMemo.Range("F35").Value & "")) <> "" Then
         totalIndent = CDbl(wsMemo.Range("F35").Value)
     Else
         totalIndent = 0
@@ -295,7 +309,7 @@ Public Sub SaveOrUpdateBill()
                "Tip: Type '5%' or '0.05' for 5% (do not enter 5 without %).", vbExclamation, "Invalid VAT %"
         wsMemo.Activate
         wsMemo.Range("L36").Select
-        Exit Sub
+        Exit Function
     End If
 
     If itPct < 0# Or itPct > 0.5# Then
@@ -303,7 +317,7 @@ Public Sub SaveOrUpdateBill()
                "Tip: Type '1%' or '0.01' for 1% (do not enter 1 without %).", vbExclamation, "Invalid IT %"
         wsMemo.Activate
         wsMemo.Range("L37").Select
-        Exit Sub
+        Exit Function
     End If
 
     If Trim(CStr(wsMemo.Range("R43").Value & "")) = "" Then
@@ -314,13 +328,13 @@ Public Sub SaveOrUpdateBill()
         MsgBox "Discount / Less Amount in R43 must be numeric (>= 0).", vbExclamation, "Invalid Discount"
         wsMemo.Activate
         wsMemo.Range("R43").Select
-        Exit Sub
+        Exit Function
     End If
     If discAmt < 0# Then
         MsgBox "Discount / Less Amount cannot be negative.", vbExclamation, "Invalid Discount"
         wsMemo.Activate
         wsMemo.Range("R43").Select
-        Exit Sub
+        Exit Function
     End If
 
     ' Verify Customer Status in 08_Customer_Master (block Inactive customers)
@@ -344,13 +358,13 @@ Public Sub SaveOrUpdateBill()
         MsgBox "Customer ID '" & CStr(custIdVal) & "' was not found in 08_Customer_Master.", vbExclamation, "Invalid Customer ID"
         wsMemo.Activate
         wsMemo.Range("M11").Select
-        Exit Sub
+        Exit Function
     End If
     If StrComp(custStatusStr, "Inactive", vbTextCompare) = 0 Then
         MsgBox "Customer '" & custNameCheck & "' (ID: " & CStr(custIdVal) & ") is INACTIVE in 08_Customer_Master. Billing is blocked.", vbExclamation, "Inactive Customer"
         wsMemo.Activate
         wsMemo.Range("M11").Select
-        Exit Sub
+        Exit Function
     End If
 
     ' Quick lookahead for existing Memo No. so historical bill edits do not choke on archived/inactive products
@@ -412,7 +426,7 @@ Public Sub SaveOrUpdateBill()
                         MsgBox "Row " & r & ": Product '" & prodName & "' is marked INACTIVE in 09_Product_Master and cannot be added to new bills.", vbExclamation, "Inactive Product"
                         wsMemo.Activate
                         wsMemo.Cells(r, "E").Select
-                        Exit Sub
+                        Exit Function
                     End If
                 End If
             End If
@@ -420,24 +434,24 @@ Public Sub SaveOrUpdateBill()
                 MsgBox "Row " & r & ": Please enter a valid quantity (> 0) for '" & prodName & "'.", vbExclamation, "Validation Error"
                 wsMemo.Activate
                 wsMemo.Cells(r, "K").Select
-                Exit Sub
+                Exit Function
             End If
             If Not IsNumeric(priceVal) Or Trim(CStr(priceVal & "")) = "" Or Val(priceVal) < 0 Then
                 MsgBox "Row " & r & ": Invalid unit price for '" & prodName & "'.", vbExclamation, "Validation Error"
                 wsMemo.Activate
                 wsMemo.Cells(r, "L").Select
-                Exit Sub
+                Exit Function
             End If
             If Val(priceVal) <= 0# Then
                 If Not dictProdStat.Exists(prodName) Then
                     MsgBox "Row " & r & ": Product '" & prodName & "' is not in 09_Product_Master and has a 0.00 unit rate. Select a valid product or enter an override rate in column M.", vbExclamation, "Unknown Product / Zero Rate"
                     wsMemo.Activate
                     wsMemo.Cells(r, "E").Select
-                    Exit Sub
+                    Exit Function
                 ElseIf MsgBox("Row " & r & ": Unit Price for '" & prodName & "' is 0.00. Save this line item at zero rate?", vbExclamation + vbYesNo + vbDefaultButton2, "Confirm Zero Rate") <> vbYes Then
                     wsMemo.Activate
                     wsMemo.Cells(r, "P").Select
-                    Exit Sub
+                    Exit Function
                 End If
             End If
             itemCount = itemCount + 1
@@ -445,7 +459,7 @@ Public Sub SaveOrUpdateBill()
             MsgBox "Row " & r & ": Quantity is entered without a Product Name in column B.", vbExclamation, "Validation Error"
             wsMemo.Activate
             wsMemo.Cells(r, "E").Select
-            Exit Sub
+            Exit Function
         End If
     Next r
 
@@ -453,7 +467,7 @@ Public Sub SaveOrUpdateBill()
         MsgBox "Please add at least one line item (rows 20-34) before saving.", vbExclamation, "No Line Items"
         wsMemo.Activate
         wsMemo.Range("E20").Select
-        Exit Sub
+        Exit Function
     End If
 
     Dim lastRegRow As Long
@@ -488,46 +502,50 @@ Public Sub SaveOrUpdateBill()
     If dbExistingCnt > 15 Then
         MsgBox "Blocked: Memo No. '" & memoNo & "' currently has " & dbExistingCnt & " line items in 07_Bill_Items_DB, while 03_Credit_Memo holds at most 15 rows." & vbCrLf & _
                "Saving from 03_Credit_Memo is blocked so items 16+ are not deleted.", vbCritical, "Line Item Overflow Guard"
-        Exit Sub
+        Exit Function
     End If
 
     If existingRow > 0 Then
-        If Not modSecurity.HasPermission("Can_Edit_Bill") Then Exit Sub
-        resp = MsgBox("Memo No. '" & memoNo & "' already exists in 06_Bill_Register (Row " & existingRow & ")." & vbCrLf & vbCrLf & _
-                      "Do you want to UPDATE (overwrite) the existing bill?", vbQuestion + vbYesNo, "Confirm Update (Edit Mode)")
-        If resp <> vbYes Then Exit Sub
+        If Not modSecurity.HasPermission("Can_Edit_Bill") Then Exit Function
+        If Not skipUpdatePrompt Then
+            resp = MsgBox("Memo No. '" & memoNo & "' already exists in 06_Bill_Register (Row " & existingRow & ")." & vbCrLf & vbCrLf & _
+                          "Do you want to UPDATE (overwrite) the existing bill?", vbQuestion + vbYesNo, "Confirm Update (Edit Mode)")
+            If resp <> vbYes Then Exit Function
+        End If
         targetRegRow = existingRow
         isUpdate = True
         statusVal = Trim(CStr(wsReg.Cells(targetRegRow, "Q").Value & ""))
         If statusVal = "" Then statusVal = "Saved"
     Else
-        If Not modSecurity.HasPermission("Can_Create_Bill") Then Exit Sub
-        Dim smChoice As String
-        smChoice = PromptSameMonthBillChoice(custIdVal, billDate, memoNo)
-        If smChoice = "CANCEL" Then Exit Sub
-        If smChoice = "MERGE" And Trim(gSameMonthSelectedMemo) <> "" Then
-            If Not modSecurity.HasPermission("Can_Edit_Bill") Then Exit Sub
-            Dim mNames() As String, mDescs() As String, mQtys() As Double, mRates() As Double
-            Dim mCnt As Long
-            mCnt = 0
-            For r = 20 To 34
-                prodName = Trim(CStr(wsMemo.Cells(r, "E").Value & ""))
-                If prodName <> "" Then
-                    mCnt = mCnt + 1
-                    ReDim Preserve mNames(1 To mCnt)
-                    ReDim Preserve mDescs(1 To mCnt)
-                    ReDim Preserve mQtys(1 To mCnt)
-                    ReDim Preserve mRates(1 To mCnt)
-                    mNames(mCnt) = prodName
-                    mDescs(mCnt) = Trim(CStr(wsMemo.Cells(r, "H").Value & ""))
-                    mQtys(mCnt) = CDbl(wsMemo.Cells(r, "K").Value)
-                    mRates(mCnt) = CDbl(wsMemo.Cells(r, "L").Value)
-                End If
-            Next r
-            Dim dailyRefStr As String
-            dailyRefStr = Trim(CStr(wsMemo.Range("R7").Value & ""))
-            MergeItemsIntoExistingBill gSameMonthSelectedMemo, mNames, mDescs, mQtys, mRates, mCnt, totalIndent, dailyRefStr, vehicleNo
-            Exit Sub
+        If Not modSecurity.HasPermission("Can_Create_Bill") Then Exit Function
+        If Not skipUpdatePrompt Then
+            Dim smChoice As String
+            smChoice = PromptSameMonthBillChoice(custIdVal, billDate, memoNo)
+            If smChoice = "CANCEL" Then Exit Function
+            If smChoice = "MERGE" And Trim(gSameMonthSelectedMemo) <> "" Then
+                If Not modSecurity.HasPermission("Can_Edit_Bill") Then Exit Function
+                Dim mNames() As String, mDescs() As String, mQtys() As Double, mRates() As Double
+                Dim mCnt As Long
+                mCnt = 0
+                For r = 20 To 34
+                    prodName = Trim(CStr(wsMemo.Cells(r, "E").Value & ""))
+                    If prodName <> "" Then
+                        mCnt = mCnt + 1
+                        ReDim Preserve mNames(1 To mCnt)
+                        ReDim Preserve mDescs(1 To mCnt)
+                        ReDim Preserve mQtys(1 To mCnt)
+                        ReDim Preserve mRates(1 To mCnt)
+                        mNames(mCnt) = prodName
+                        mDescs(mCnt) = Trim(CStr(wsMemo.Cells(r, "H").Value & ""))
+                        mQtys(mCnt) = CDbl(wsMemo.Cells(r, "K").Value)
+                        mRates(mCnt) = CDbl(wsMemo.Cells(r, "L").Value)
+                    End If
+                Next r
+                Dim dailyRefStr As String
+                dailyRefStr = Trim(CStr(wsMemo.Range("R7").Value & ""))
+                SaveOrUpdateBillCore = MergeItemsIntoExistingBill(gSameMonthSelectedMemo, mNames, mDescs, mQtys, mRates, mCnt, totalIndent, dailyRefStr, vehicleNo)
+                Exit Function
+            End If
         End If
         targetRegRow = lastRegRow + 1
         If targetRegRow < 7 Then targetRegRow = 7
@@ -625,6 +643,8 @@ Public Sub SaveOrUpdateBill()
         End If
     Next r
 
+    CommitStagedIndentsToDB wsMemo, memoNo, billDate, custIdVal, vehicleNo, billMonth
+
     If wasProtReg Then
         modSecurity.ProtectSheetUIOnly wsReg
     End If
@@ -654,11 +674,14 @@ Public Sub SaveOrUpdateBill()
         memoNo & " | Cust:" & CStr(custIdVal) & lessAuditTag & " | Total:" & Format(Val(wsMemo.Range("M39").Value), "#,##0.00")
     SyncMemoDiscountRowVisibility wsMemo
     modBackupVersion.SafeAutoSaveWorkbook
-    MsgBox "Bill '" & memoNo & "' " & actionLabel & " successfully!" & vbCrLf & _
-           "Line Items: " & itemSeq & vbCrLf & _
-           "Grand Total: BDT " & Format(Val(wsMemo.Range("M39").Value), "#,##0.00"), _
-           vbInformation, "Sarker Brothers Auto Bill"
-    Exit Sub
+    SaveOrUpdateBillCore = True
+    If Not silentSuccess Then
+        MsgBox "Bill '" & memoNo & "' " & actionLabel & " successfully!" & vbCrLf & _
+               "Line Items: " & itemSeq & vbCrLf & _
+               "Grand Total: BDT " & Format(Val(wsMemo.Range("M39").Value), "#,##0.00"), _
+               vbInformation, "Sarker Brothers Auto Bill"
+    End If
+    Exit Function
 
 ErrHandler:
     On Error Resume Next
@@ -671,10 +694,10 @@ ErrHandler:
     Application.Calculation = xlCalculationAutomatic
     Application.ScreenUpdating = True
     MsgBox "Error in SaveOrUpdateBill (" & Err.Number & "): " & Err.Description, vbCritical, "Save Error"
-End Sub
+End Function
 
 
-Public Sub LoadBillByMemo(Optional ByVal targetMemo As String = "")
+Public Sub LoadBillByMemo(Optional ByVal targetMemo As String = "", Optional ByVal silentMode As Boolean = False)
     On Error GoTo ErrHandler
     If Not modSecurity.HasPermission("Can_Edit_Bill") Then Exit Sub
 
@@ -729,7 +752,11 @@ Public Sub LoadBillByMemo(Optional ByVal targetMemo As String = "")
     wsMemo.Range("M12").Value = wsReg.Cells(regRow, "D").Value
     wsMemo.Range("M13").Value = wsReg.Cells(regRow, "E").Value
     wsMemo.Range("M15").Value = wsReg.Cells(regRow, "I").Value
-    wsMemo.Range("F35").Value = wsReg.Cells(regRow, "J").Value
+    If StrComp(Trim(CStr(wsMemo.Range("T8").Value & "")), "HIDDEN", vbTextCompare) = 0 Then
+        wsMemo.Range("T9").Value = wsReg.Cells(regRow, "J").Value
+    Else
+        wsMemo.Range("F35").Value = wsReg.Cells(regRow, "J").Value
+    End If
 
     If IsNumeric(wsReg.Cells(regRow, "L").Value) And Trim(CStr(wsReg.Cells(regRow, "L").Value & "")) <> "" Then
         wsMemo.Range("L36").Value = CDbl(wsReg.Cells(regRow, "L").Value)
@@ -785,6 +812,8 @@ Public Sub LoadBillByMemo(Optional ByVal targetMemo As String = "")
         Next r
     End If
 
+    LoadIndentsFromDBToStage wsMemo, memoNo
+
     Application.Calculation = prevCalc
     Application.Calculate
     RefreshMemoItemBorders
@@ -808,7 +837,7 @@ Public Sub LoadBillByMemo(Optional ByVal targetMemo As String = "")
     End If
     Application.ScreenUpdating = prevScreen
 
-    If overflowWarned Then
+    If overflowWarned And Not silentMode Then
         MsgBox "Loaded '" & memoNo & "', but it has more than 15 line items. Only the first 15 rows are shown on 03_Credit_Memo.", vbExclamation, "Line Item Limit"
     End If
     Exit Sub
@@ -832,26 +861,32 @@ Public Sub NewClearBill()
     Set wsMemo = ThisWorkbook.Worksheets("03_Credit_Memo")
 
     Dim prevScreen As Boolean
+    Dim prevEvents As Boolean
+    Dim prevCalc As XlCalculation
     Dim wasProtMemo As Boolean
     prevScreen = Application.ScreenUpdating
+    prevEvents = Application.EnableEvents
+    prevCalc = Application.Calculation
     wasProtMemo = wsMemo.ProtectContents
     Application.ScreenUpdating = False
+    Application.EnableEvents = False
+    Application.Calculation = xlCalculationManual
     If wasProtMemo Then wsMemo.Unprotect Password:=modSecurity.SHEET_PASS()
 
     ClearMemoInputs wsMemo
 
-    Application.Calculate
+    wsMemo.Range("R6").Calculate
     wsMemo.Range("M12").Value = Trim(CStr(wsMemo.Range("R6").Value & ""))
     wsMemo.Range("M13").Value = Date
-
-    RefreshMemoItemBorders
-    SyncMemoVehicleDropdown
     If Trim(CStr(wsMemo.Range("R37").Value & "")) = "" Then
         wsMemo.Range("R37").Value = "ACC-01"
     End If
+
+    RefreshMemoItemBorders
+    SyncMemoVehicleDropdown
     RefreshMemoOwnerInspector
     RefreshMemoTaxButtonStyle
-    Application.Calculate
+    wsMemo.Calculate
     SyncMemoDiscountRowVisibility wsMemo
     If wasProtMemo Then
         modSecurity.ProtectSheetUIOnly wsMemo
@@ -862,6 +897,8 @@ Public Sub NewClearBill()
         ActiveWindow.ScrollRow = 1
         ActiveWindow.ScrollColumn = 1
     End If
+    Application.Calculation = prevCalc
+    Application.EnableEvents = prevEvents
     Application.ScreenUpdating = prevScreen
     Exit Sub
 
@@ -870,6 +907,11 @@ ErrHandler:
     If Not wsMemo Is Nothing And wasProtMemo And Not wsMemo.ProtectContents Then
         modSecurity.ProtectSheetUIOnly wsMemo
     End If
+    If prevCalc <> xlCalculationAutomatic And prevCalc <> xlCalculationManual And prevCalc <> xlCalculationSemiautomatic Then
+        prevCalc = xlCalculationAutomatic
+    End If
+    Application.Calculation = prevCalc
+    Application.EnableEvents = True
     Application.ScreenUpdating = True
     MsgBox "Error in NewClearBill (" & Err.Number & "): " & Err.Description, vbCritical, "Clear Bill Error"
 End Sub
@@ -895,7 +937,6 @@ Public Sub RefreshMemoItemBorders()
     wasProt = modSecurity.UnprotectSheetTemp(ws)
 
     Dim r As Long
-    Dim edge As Variant
     Dim hairColor As Long
     Dim blackColor As Long
     Dim boxColor As Long
@@ -908,11 +949,8 @@ Public Sub RefreshMemoItemBorders()
 
     With ws.Range("D20:N34")
         .Interior.Color = RGB(255, 255, 255)
-        For Each edge In Array(xlEdgeLeft, xlEdgeTop, xlEdgeBottom, xlEdgeRight, xlInsideVertical, xlInsideHorizontal)
-            .Borders(CLng(edge)).LineStyle = xlNone
-        Next edge
+        .Borders.LineStyle = xlNone
     End With
-    ws.Range("E20:K34").Interior.Color = yellowColor
     ws.Range("P20:P34").Interior.Color = yellowColor
 
     ' Header row top/bottom + item body outer box A19:K34 (continuous header -> row 34)
@@ -945,15 +983,17 @@ Public Sub RefreshMemoItemBorders()
         End With
     Next colDiv
 
-    For r = 20 To 33
-        If Trim(CStr(ws.Cells(r, "E").Value & "")) <> "" Then
-            With ws.Range("D" & r & ":N" & r).Borders(xlEdgeBottom)
-                .LineStyle = xlContinuous
-                .Weight = xlThin
-                .Color = hairColor
-            End With
-        End If
-    Next r
+    If Application.WorksheetFunction.CountA(ws.Range("E20:E33")) > 0 Then
+        For r = 20 To 33
+            If Trim(CStr(ws.Cells(r, "E").Value & "")) <> "" Then
+                With ws.Range("D" & r & ":N" & r).Borders(xlEdgeBottom)
+                    .LineStyle = xlContinuous
+                    .Weight = xlThin
+                    .Color = hairColor
+                End With
+            End If
+        Next r
+    End If
 
     With ws.Range("D34:N34").Borders(xlEdgeBottom)
         .LineStyle = xlContinuous
@@ -961,7 +1001,6 @@ Public Sub RefreshMemoItemBorders()
         .Color = blackColor
     End With
     AdjustMemoWrapRowHeights ws
-    ApplyBrandPrintFooter ws
     modSecurity.RestoreSheetUIOnly ws, wasProt
     Exit Sub
 
@@ -1345,8 +1384,8 @@ Public Sub RefreshMemoOwnerInspector()
 
     Dim totalCount As Long
     totalCount = 0
-    Dim outLineRow As Long
-    outLineRow = 39
+    Dim actBiz As String, actBankNo As String, actBankName As String
+    actBiz = "": actBankNo = "": actBankName = ""
 
     For r = 1 To tbl.DataBodyRange.Rows.Count
         Dim accId As String, bizName As String, bankNo As String, bankName As String
@@ -1356,15 +1395,10 @@ Public Sub RefreshMemoOwnerInspector()
         bankName = Trim(CStr(tbl.DataBodyRange.Cells(r, 7).Value & ""))
         If accId <> "" And bizName <> "" And StrComp(accId, "Account ID", vbTextCompare) <> 0 Then
             totalCount = totalCount + 1
-            If outLineRow <= 41 Then
-                Dim tagTxt As String
-                If StrComp(accId, activeAcc, vbTextCompare) = 0 Then
-                    tagTxt = "[ACTIVE] "
-                Else
-                    tagTxt = ""
-                End If
-                wsMemo.Cells(outLineRow, "P").Value = tagTxt & accId & " | " & Left(bizName, 25) & " | A/C:" & bankNo & " (" & Left(bankName, 14) & ")"
-                outLineRow = outLineRow + 1
+            If StrComp(accId, activeAcc, vbTextCompare) = 0 Then
+                actBiz = bizName
+                actBankNo = bankNo
+                actBankName = bankName
             End If
         End If
     Next r
@@ -1372,10 +1406,19 @@ Public Sub RefreshMemoOwnerInspector()
     If totalCount = 0 Then
         wsMemo.Range("R38").Value = "0 Accounts"
         wsMemo.Cells(39, "P").Value = "No active Owner Accounts configured in Settings."
-    ElseIf totalCount = 1 Then
-        wsMemo.Range("R38").Value = "1 Owner Account"
     Else
-        wsMemo.Range("R38").Value = CStr(totalCount) & " Owner Accounts"
+        If totalCount = 1 Then
+            wsMemo.Range("R38").Value = "1 Owner Account"
+        Else
+            wsMemo.Range("R38").Value = CStr(totalCount) & " Owner Accounts"
+        End If
+        If actBiz <> "" Then
+            wsMemo.Cells(39, "P").Value = "[ACTIVE] " & activeAcc & " | " & Left(actBiz, 36)
+            wsMemo.Cells(40, "P").Value = "Bank: " & IIf(actBankName <> "", Left(actBankName, 20), "-") & "  |  A/C: " & IIf(actBankNo <> "", actBankNo, "-")
+            wsMemo.Cells(41, "P").Value = IIf(totalCount > 1, "Use 'Select Owner Account' or R37 to switch.", "Active owner profile shown on printed bill.")
+        Else
+            wsMemo.Cells(39, "P").Value = "Owner ID '" & activeAcc & "' not found in Settings."
+        End If
     End If
 ErrHandler:
     ' Non-fatal owner inspector guard
@@ -1463,8 +1506,10 @@ Public Sub SyncMemoVehicleDropdown()
     wasProtMemo = wsMemo.ProtectContents
     If wasProtMemo Then wsMemo.Unprotect modSecurity.SHEET_PASS()
 
-    wsMemo.Range("AD100:AD350").ClearContents
-    wsMemo.Columns("AD").Hidden = True
+    If Application.WorksheetFunction.CountA(wsMemo.Range("AD100:AD350")) > 0 Then
+        wsMemo.Range("AD100:AD350").ClearContents
+    End If
+    If Not wsMemo.Columns("AD").Hidden Then wsMemo.Columns("AD").Hidden = True
 
     Dim matchCount As Long
     matchCount = 0
@@ -1546,13 +1591,93 @@ ErrHandler:
 End Sub
 
 
+Public Function UpsertCustomerVehicle(ByVal custIdVal As Variant, ByVal vehNo As String, _
+                                      Optional ByVal vehType As String = "", _
+                                      Optional ByRef outAlreadyExists As Boolean = False) As Boolean
+    On Error GoTo ErrHandler
+    UpsertCustomerVehicle = False
+    outAlreadyExists = False
+
+    Dim custStr As String
+    custStr = Trim(CStr(custIdVal & ""))
+    vehNo = Trim(vehNo)
+    vehType = Trim(vehType)
+    If custStr = "" Or vehNo = "" Then Exit Function
+
+    Dim wsVeh As Worksheet
+    Set wsVeh = ThisWorkbook.Worksheets("10_Vehicle_Master")
+    Dim tbl As ListObject
+    Set tbl = wsVeh.ListObjects("tblVehicles")
+
+    If Not tbl.DataBodyRange Is Nothing Then
+        Dim rIdx As Long
+        For rIdx = 1 To tbl.DataBodyRange.Rows.Count
+            If Trim(CStr(tbl.DataBodyRange.Cells(rIdx, 2).Value & "")) = custStr And _
+               StrComp(Trim(CStr(tbl.DataBodyRange.Cells(rIdx, 4).Value & "")), vehNo, vbTextCompare) = 0 Then
+                outAlreadyExists = True
+                UpsertCustomerVehicle = True
+                Exit Function
+            End If
+        Next rIdx
+    End If
+
+    Dim wasProtVeh As Boolean
+    wasProtVeh = wsVeh.ProtectContents
+    If wasProtVeh Then wsVeh.Unprotect modSecurity.SHEET_PASS()
+
+    Dim lr As ListRow
+    If Not tbl.DataBodyRange Is Nothing Then
+        If tbl.ListRows.Count = 1 And Trim(CStr(tbl.DataBodyRange.Cells(1, 2).Value & "")) = "" And Trim(CStr(tbl.DataBodyRange.Cells(1, 4).Value & "")) = "" Then
+            Set lr = tbl.ListRows(1)
+        Else
+            Set lr = tbl.ListRows.Add
+        End If
+    Else
+        Set lr = tbl.ListRows.Add
+    End If
+    Dim rowNum As Long
+    rowNum = lr.Range.Row
+    lr.Range.Cells(1, 1).Formula = "=IF(OR(E" & rowNum & "="""",G" & rowNum & "=""""),"""",E" & rowNum & "&""|""&UPPER(TRIM(G" & rowNum & ")))"
+    lr.Range.Cells(1, 1).Locked = True
+    lr.Range.Cells(1, 1).FormulaHidden = True
+    If IsNumeric(custStr) Then
+        lr.Range.Cells(1, 2).NumberFormat = "0"
+        lr.Range.Cells(1, 2).Value = CLng(Val(custStr))
+    Else
+        lr.Range.Cells(1, 2).NumberFormat = "@"
+        lr.Range.Cells(1, 2).Value = custStr
+    End If
+    lr.Range.Cells(1, 3).Formula = "=IF(E" & rowNum & "="""","""",IFERROR(INDEX('08_Customer_Master'!$F$11:$F$502,MATCH(E" & rowNum & ",'08_Customer_Master'!$D$11:$D$502,0)),""""))"
+    lr.Range.Cells(1, 3).Locked = True
+    lr.Range.Cells(1, 3).FormulaHidden = True
+    lr.Range.Cells(1, 4).NumberFormat = "@"
+    lr.Range.Cells(1, 4).Value = vehNo
+    lr.Range.Cells(1, 5).Value = vehType
+    lr.Range.Cells(1, 6).Value = "Active"
+    lr.Range.Cells(1, 2).Locked = False
+    lr.Range.Cells(1, 2).FormulaHidden = False
+    lr.Range.Range("D1:F1").Locked = False
+    lr.Range.Range("D1:F1").FormulaHidden = False
+    lr.Range.Cells(1, 2).Interior.Color = RGB(254, 249, 195)
+    lr.Range.Range("D1:F1").Interior.Color = RGB(254, 249, 195)
+
+    If wasProtVeh Then modSecurity.ProtectSheetUIOnly wsVeh
+    modSecurity.LogAudit "Vehicles", "VEHICLE_ADDED", "QuickAdd | Cust:" & custStr & " | Veh:" & vehNo
+    UpsertCustomerVehicle = True
+    Exit Function
+ErrHandler:
+    On Error Resume Next
+    If Not wsVeh Is Nothing And wasProtVeh And Not wsVeh.ProtectContents Then
+        modSecurity.ProtectSheetUIOnly wsVeh
+    End If
+End Function
+
 Public Sub QuickAddMemoVehicleDirect(ByVal vehNo As String, Optional ByVal vehType As String = "", Optional ByVal silentMode As Boolean = False)
     On Error GoTo ErrHandler
     If Not modSecurity.HasPermission("Can_Create_Bill", Not silentMode) Then Exit Sub
 
-    Dim wsMemo As Worksheet, wsVeh As Worksheet
+    Dim wsMemo As Worksheet
     Set wsMemo = ThisWorkbook.Worksheets("03_Credit_Memo")
-    Set wsVeh = ThisWorkbook.Worksheets("10_Vehicle_Master")
 
     Dim custStr As String
     custStr = Trim(CStr(wsMemo.Range("M11").Value & ""))
@@ -1560,64 +1685,11 @@ Public Sub QuickAddMemoVehicleDirect(ByVal vehNo As String, Optional ByVal vehTy
     vehType = Trim(vehType)
     If custStr = "" Or vehNo = "" Then Exit Sub
 
-    Dim tbl As ListObject
-    Set tbl = wsVeh.ListObjects("tblVehicles")
-
     Dim alreadyExists As Boolean
-    alreadyExists = False
-    If Not tbl.DataBodyRange Is Nothing Then
-        Dim rIdx As Long
-        For rIdx = 1 To tbl.DataBodyRange.Rows.Count
-            If Trim(CStr(tbl.DataBodyRange.Cells(rIdx, 2).Value & "")) = custStr And _
-               StrComp(Trim(CStr(tbl.DataBodyRange.Cells(rIdx, 4).Value & "")), vehNo, vbTextCompare) = 0 Then
-                alreadyExists = True
-                Exit For
-            End If
-        Next rIdx
-    End If
+    If Not UpsertCustomerVehicle(custStr, vehNo, vehType, alreadyExists) Then Exit Sub
 
-    Dim wasProtVeh As Boolean, wasProtMemo As Boolean
-    wasProtVeh = wsVeh.ProtectContents
+    Dim wasProtMemo As Boolean
     wasProtMemo = wsMemo.ProtectContents
-
-    If Not alreadyExists Then
-        If wasProtVeh Then wsVeh.Unprotect modSecurity.SHEET_PASS()
-        Dim lr As ListRow
-        If tbl.ListRows.Count = 1 And Trim(CStr(tbl.DataBodyRange.Cells(1, 2).Value & "")) = "" And Trim(CStr(tbl.DataBodyRange.Cells(1, 4).Value & "")) = "" Then
-            Set lr = tbl.ListRows(1)
-        Else
-            Set lr = tbl.ListRows.Add
-        End If
-        Dim rowNum As Long
-        rowNum = lr.Range.Row
-        lr.Range.Cells(1, 1).Formula = "=IF(OR(E" & rowNum & "="""",G" & rowNum & "=""""),"""",E" & rowNum & "&""|""&UPPER(TRIM(G" & rowNum & ")))"
-        lr.Range.Cells(1, 1).Locked = True
-        lr.Range.Cells(1, 1).FormulaHidden = True
-        If IsNumeric(custStr) Then
-            lr.Range.Cells(1, 2).NumberFormat = "0"
-            lr.Range.Cells(1, 2).Value = CLng(Val(custStr))
-        Else
-            lr.Range.Cells(1, 2).NumberFormat = "@"
-            lr.Range.Cells(1, 2).Value = custStr
-        End If
-        lr.Range.Cells(1, 3).Formula = "=IF(E" & rowNum & "="""","""",IFERROR(INDEX('08_Customer_Master'!$F$11:$F$502,MATCH(E" & rowNum & ",'08_Customer_Master'!$D$11:$D$502,0)),""""))"
-        lr.Range.Cells(1, 3).Locked = True
-        lr.Range.Cells(1, 3).FormulaHidden = True
-        lr.Range.Cells(1, 4).NumberFormat = "@"
-        lr.Range.Cells(1, 4).Value = vehNo
-        lr.Range.Cells(1, 5).Value = vehType
-        lr.Range.Cells(1, 6).Value = "Active"
-        lr.Range.Cells(1, 2).Locked = False
-        lr.Range.Cells(1, 2).FormulaHidden = False
-        lr.Range.Range("D1:F1").Locked = False
-        lr.Range.Range("D1:F1").FormulaHidden = False
-        lr.Range.Cells(1, 2).Interior.Color = RGB(254, 249, 195)
-        lr.Range.Range("D1:F1").Interior.Color = RGB(254, 249, 195)
-        If wasProtVeh Then
-            modSecurity.ProtectSheetUIOnly wsVeh
-        End If
-        modSecurity.LogAudit "Vehicles", "VEHICLE_ADDED", "QuickAdd CreditMemo | Cust:" & custStr & " | Veh:" & vehNo
-    End If
 
     SyncMemoVehicleDropdown
 
@@ -1644,9 +1716,6 @@ Public Sub QuickAddMemoVehicleDirect(ByVal vehNo As String, Optional ByVal vehTy
 
 ErrHandler:
     On Error Resume Next
-    If Not wsVeh Is Nothing And wasProtVeh And Not wsVeh.ProtectContents Then
-        modSecurity.ProtectSheetUIOnly wsVeh
-    End If
     If Not wsMemo Is Nothing And wasProtMemo And Not wsMemo.ProtectContents Then
         modSecurity.ProtectSheetUIOnly wsMemo
     End If
@@ -2368,6 +2437,49 @@ Private Function ColNumToLetter(ByVal colNum As Long) As String
 End Function
 
 
+Public Sub ToggleTopsheetMode()
+    On Error GoTo ErrHandler
+    If Not modSecurity.HasPermission("Can_Dashboard") Then Exit Sub
+    Dim wsTop As Worksheet
+    Set wsTop = ThisWorkbook.Worksheets("04_Topsheet")
+    Dim curMode As String, nextMode As String
+    curMode = UCase(Trim(CStr(wsTop.Range("AA8").Value & "")))
+    If curMode = "DETAIL" Then nextMode = "SUMMARY" Else nextMode = "DETAIL"
+    SetTopsheetMode nextMode
+    Exit Sub
+ErrHandler:
+    MsgBox "Error switching Topsheet mode (" & Err.Number & "): " & Err.Description, vbCritical, "Topsheet Mode"
+End Sub
+
+
+Public Sub SetTopsheetMode(ByVal modeVal As String)
+    On Error GoTo ErrHandler
+    If Not modSecurity.HasPermission("Can_Dashboard") Then Exit Sub
+    Dim wsTop As Worksheet
+    Set wsTop = ThisWorkbook.Worksheets("04_Topsheet")
+    Dim normM As String
+    normM = UCase(Trim(modeVal))
+    If InStr(1, normM, "DETAIL", vbTextCompare) > 0 Or InStr(1, normM, "MODE 2", vbTextCompare) > 0 Or normM = "2" Then
+        normM = "DETAIL"
+    Else
+        normM = "SUMMARY"
+    End If
+
+    Dim prevEvents As Boolean, wasProt As Boolean
+    prevEvents = Application.EnableEvents
+    Application.EnableEvents = False
+    wasProt = modSecurity.UnprotectSheetTemp(wsTop)
+    wsTop.Range("AA8").Value = normM
+    modSecurity.RestoreSheetUIOnly wsTop, wasProt
+    Application.EnableEvents = prevEvents
+    GenerateDynamicTopsheet
+    Exit Sub
+ErrHandler:
+    Application.EnableEvents = True
+    MsgBox "Error setting Topsheet mode (" & Err.Number & "): " & Err.Description, vbCritical, "Topsheet Mode"
+End Sub
+
+
 Public Sub GenerateDynamicTopsheet()
     On Error GoTo ErrHandler
 
@@ -2386,10 +2498,14 @@ Public Sub GenerateDynamicTopsheet()
     Dim wsReg As Worksheet
     Dim wsItems As Worksheet
     Dim wsProd As Worksheet
+    Dim wsInd As Worksheet
     Set wsTop = ThisWorkbook.Worksheets("04_Topsheet")
     Set wsReg = ThisWorkbook.Worksheets("06_Bill_Register")
     Set wsItems = ThisWorkbook.Worksheets("07_Bill_Items_DB")
     Set wsProd = ThisWorkbook.Worksheets("09_Product_Master")
+    On Error Resume Next
+    Set wsInd = ThisWorkbook.Worksheets("20_Indent_DB")
+    On Error GoTo ErrHandler
 
     Dim wasProtTop As Boolean
     wasProtTop = wsTop.ProtectContents
@@ -2399,16 +2515,24 @@ Public Sub GenerateDynamicTopsheet()
     Dim yrStr As String
     Dim moStr As String
     Dim targetMonth As String
+    Dim reportMode As String
 
     Const SB_OFF As Long = 3
     custStr = Trim(CStr(wsTop.Range("E8").Value & ""))
     yrStr = Trim(CStr(wsTop.Range("L8").Value & ""))
     moStr = Trim(CStr(wsTop.Range("N8").Value & ""))
     targetMonth = Trim(moStr & " " & yrStr)
+    reportMode = UCase(Trim(CStr(wsTop.Range("AA8").Value & "")))
+    If InStr(1, reportMode, "DETAIL", vbTextCompare) > 0 Or InStr(1, reportMode, "MODE 2", vbTextCompare) > 0 Or reportMode = "2" Then
+        reportMode = "DETAIL"
+    Else
+        reportMode = "SUMMARY"
+    End If
+    wsTop.Range("AA8").Value = reportMode
 
-    ' Reset output grid cleanly (Rows 10:150, Cols D:W; plus clear any stale formulas in R10:S260)
+    ' Reset output grid cleanly (Rows 10:600, Cols D:W; plus clear stale R10:S260)
     wsTop.Columns("D:W").Hidden = False
-    With wsTop.Range("D10:W150")
+    With wsTop.Range("D10:W600")
         .UnMerge
         .ClearContents
         .Interior.Color = RGB(255, 255, 255)
@@ -2425,148 +2549,206 @@ Public Sub GenerateDynamicTopsheet()
     End With
     wsTop.Range("R10:S260").ClearContents
 
-    ' Build Product Master lookup (name -> code)
     Dim lastProdMasterRow As Long
     lastProdMasterRow = wsProd.Cells(wsProd.Rows.Count, "E").End(xlUp).Row
 
-    ' Collect matching bills from 06_Bill_Register and aggregate by Vehicle / Gari No.
+    ' Step 1: Collect matching bills & exact tax/discount reconciliation totals from 06_Bill_Register
     Dim lastRegRow As Long
     lastRegRow = wsReg.Cells(wsReg.Rows.Count, "D").End(xlUp).Row
     If lastRegRow < 7 Then lastRegRow = 7
 
     Dim memoArr() As String
-    Dim memoToVeh() As Long
+    Dim memoDtArr() As Variant
+    Dim memoVehArr() As String
     Dim billCount As Long
     billCount = 0
 
-    Dim vehArr() As String
-    Dim indentArr() As Double
-    Dim gtArr() As Double
+    Dim billSubTotal As Double, billVatTotal As Double, billItTotal As Double, billDiscTotal As Double, billNetTotal As Double
+    billSubTotal = 0#: billVatTotal = 0#: billItTotal = 0#: billDiscTotal = 0#: billNetTotal = 0#
+
+    Dim r As Long
+    For r = 7 To lastRegRow
+        If Trim(CStr(wsReg.Cells(r, "D").Value & "")) <> "" Then
+            wsReg.Range("F" & r & ",K" & r & ",M" & r & ",P" & r & ",R" & r & ",N" & r).Calculate
+            If Trim(CStr(wsReg.Cells(r, "G").Value & "")) = custStr And _
+               StrComp(Trim(CStr(wsReg.Cells(r, "F").Value & "")), targetMonth, vbTextCompare) = 0 Then
+                billCount = billCount + 1
+                ReDim Preserve memoArr(1 To billCount)
+                ReDim Preserve memoDtArr(1 To billCount)
+                ReDim Preserve memoVehArr(1 To billCount)
+                memoArr(billCount) = Trim(CStr(wsReg.Cells(r, "D").Value & ""))
+                memoDtArr(billCount) = wsReg.Cells(r, "E").Value
+                memoVehArr(billCount) = Trim(CStr(wsReg.Cells(r, "I").Value & ""))
+
+                billSubTotal = billSubTotal + Round(Val(wsReg.Cells(r, "K").Value), 2)
+                billVatTotal = billVatTotal + Round(Val(wsReg.Cells(r, "M").Value), 2)
+                billItTotal = billItTotal + Round(Val(wsReg.Cells(r, "P").Value), 2)
+                billDiscTotal = billDiscTotal + Round(Val(wsReg.Cells(r, "T").Value), 2)
+                billNetTotal = billNetTotal + Round(Val(wsReg.Cells(r, "N").Value), 2)
+            End If
+        End If
+    Next r
+
+    ' Step 2: Collect granular indent records from 20_Indent_DB (fallback to 07_Bill_Items_DB per memo)
+    Dim indDtArr() As Variant, indVehArr() As String, indSlipArr() As String
+    Dim indCodeArr() As Long, indProdArr() As String
+    Dim indQtyArr() As Double, indRateArr() As Double, indAmtArr() As Double
+    Dim indCount As Long
+    indCount = 0
+
+    Dim lastIndRow As Long
+    If Not wsInd Is Nothing Then
+        lastIndRow = wsInd.Cells(wsInd.Rows.Count, "B").End(xlUp).Row
+    Else
+        lastIndRow = 6
+    End If
+    Dim lastItemRow As Long
+    lastItemRow = wsItems.Cells(wsItems.Rows.Count, "E").End(xlUp).Row
+
+    Dim bi As Long, foundInInd As Long
+    For bi = 1 To billCount
+        Dim curMemo As String
+        curMemo = memoArr(bi)
+        foundInInd = 0
+        If Not wsInd Is Nothing And lastIndRow >= 7 Then
+            For r = 7 To lastIndRow
+                If StrComp(Trim(CStr(wsInd.Cells(r, "B").Value & "")), curMemo, vbTextCompare) = 0 Then
+                    Dim iProd As String, iQty As Double, iRate As Double
+                    iProd = Trim(CStr(wsInd.Cells(r, "I").Value & ""))
+                    iQty = Val(wsInd.Cells(r, "K").Value)
+                    iRate = Val(wsInd.Cells(r, "L").Value)
+                    If iProd <> "" And iQty > 0 Then
+                        foundInInd = foundInInd + 1
+                        indCount = indCount + 1
+                        ReDim Preserve indDtArr(1 To indCount)
+                        ReDim Preserve indVehArr(1 To indCount)
+                        ReDim Preserve indSlipArr(1 To indCount)
+                        ReDim Preserve indCodeArr(1 To indCount)
+                        ReDim Preserve indProdArr(1 To indCount)
+                        ReDim Preserve indQtyArr(1 To indCount)
+                        ReDim Preserve indRateArr(1 To indCount)
+                        ReDim Preserve indAmtArr(1 To indCount)
+                        indDtArr(indCount) = IIf(IsDate(wsInd.Cells(r, "D").Value), wsInd.Cells(r, "D").Value, memoDtArr(bi))
+                        Dim vTmp As String
+                        vTmp = Trim(CStr(wsInd.Cells(r, "F").Value & ""))
+                        If vTmp = "" Then vTmp = memoVehArr(bi)
+                        If vTmp = "" Then vTmp = curMemo
+                        indVehArr(indCount) = vTmp
+                        indSlipArr(indCount) = Trim(CStr(wsInd.Cells(r, "G").Value & ""))
+                        indCodeArr(indCount) = CLng(Val(wsInd.Cells(r, "H").Value))
+                        indProdArr(indCount) = iProd
+                        indQtyArr(indCount) = iQty
+                        indRateArr(indCount) = iRate
+                        indAmtArr(indCount) = Round(iQty * iRate, 2)
+                    End If
+                End If
+            Next r
+        End If
+        If foundInInd = 0 And lastItemRow >= 7 Then
+            For r = 7 To lastItemRow
+                If StrComp(Trim(CStr(wsItems.Cells(r, "E").Value & "")), curMemo, vbTextCompare) = 0 Then
+                    Dim fProd As String, fQty As Double, fRate As Double
+                    fProd = Trim(CStr(wsItems.Cells(r, "G").Value & ""))
+                    fQty = Val(wsItems.Cells(r, "I").Value)
+                    fRate = Val(wsItems.Cells(r, "J").Value)
+                    If fProd <> "" And fQty > 0 Then
+                        indCount = indCount + 1
+                        ReDim Preserve indDtArr(1 To indCount)
+                        ReDim Preserve indVehArr(1 To indCount)
+                        ReDim Preserve indSlipArr(1 To indCount)
+                        ReDim Preserve indCodeArr(1 To indCount)
+                        ReDim Preserve indProdArr(1 To indCount)
+                        ReDim Preserve indQtyArr(1 To indCount)
+                        ReDim Preserve indRateArr(1 To indCount)
+                        ReDim Preserve indAmtArr(1 To indCount)
+                        indDtArr(indCount) = memoDtArr(bi)
+                        indVehArr(indCount) = IIf(memoVehArr(bi) <> "", memoVehArr(bi), curMemo)
+                        indSlipArr(indCount) = Trim(CStr(wsItems.Cells(r, "H").Value & ""))
+                        indCodeArr(indCount) = CLng(Val(wsItems.Cells(r, "F").Value))
+                        indProdArr(indCount) = fProd
+                        indQtyArr(indCount) = fQty
+                        indRateArr(indCount) = fRate
+                        indAmtArr(indCount) = Round(fQty * fRate, 2)
+                    End If
+                End If
+            Next r
+        End If
+    Next bi
+
+    ' Fill missing Product Codes from 09_Product_Master & group by Vehicle in encounter order
+    Dim vehArr() As String, vehIndCnt() As Long, vehTotQty() As Double, vehSupAmt() As Double
     Dim vehCount As Long
     vehCount = 0
     Dim dictVehIdx As Object
     Set dictVehIdx = CreateObject("Scripting.Dictionary")
 
-    Dim r As Long
-    For r = 7 To lastRegRow
-        If Trim(CStr(wsReg.Cells(r, "D").Value & "")) <> "" Then
-            wsReg.Cells(r, "F").Calculate
-            wsReg.Cells(r, "N").Calculate
-            If Trim(CStr(wsReg.Cells(r, "G").Value & "")) = custStr And _
-               StrComp(Trim(CStr(wsReg.Cells(r, "F").Value & "")), targetMonth, vbTextCompare) = 0 Then
-                Dim mNo As String, vRaw As String, vKey As String
-                Dim bInd As Double, bGt As Double
-                mNo = Trim(CStr(wsReg.Cells(r, "D").Value & ""))
-                vRaw = Trim(CStr(wsReg.Cells(r, "I").Value & ""))
-                If vRaw = "" Then
-                    vRaw = mNo
-                    vKey = "MEMO:" & UCase(mNo)
-                Else
-                    vKey = "VEH:" & UCase(vRaw)
-                End If
-                bInd = Val(wsReg.Cells(r, "J").Value)
-                bGt = Val(wsReg.Cells(r, "N").Value)
-
-                Dim vIdx As Long
-                If dictVehIdx.Exists(vKey) Then
-                    vIdx = CLng(dictVehIdx(vKey))
-                Else
-                    vehCount = vehCount + 1
-                    ReDim Preserve vehArr(1 To vehCount)
-                    ReDim Preserve indentArr(1 To vehCount)
-                    ReDim Preserve gtArr(1 To vehCount)
-                    vehArr(vehCount) = vRaw
-                    indentArr(vehCount) = 0
-                    gtArr(vehCount) = 0
-                    dictVehIdx(vKey) = vehCount
-                    vIdx = vehCount
-                End If
-                indentArr(vIdx) = indentArr(vIdx) + bInd
-                gtArr(vIdx) = gtArr(vIdx) + bGt
-
-                billCount = billCount + 1
-                ReDim Preserve memoArr(1 To billCount)
-                ReDim Preserve memoToVeh(1 To billCount)
-                memoArr(billCount) = mNo
-                memoToVeh(billCount) = vIdx
-            End If
-        End If
-    Next r
-
-    ' Collect unique active products (up to 15) across matching bills from 07_Bill_Items_DB
-    Dim prodCodes() As Long
-    Dim prodNames() As String
-    Dim prodCount As Long
+    Dim g As Long, p As Long, i As Long
+    Dim prodCodes() As Long, prodNames() As String, prodCount As Long
     prodCount = 0
 
-    Dim qtyMatrix() As Double
-    If vehCount > 0 Then
-        ReDim qtyMatrix(1 To vehCount, 1 To 15)
-    End If
-
-    Dim lastItemRow As Long
-    lastItemRow = wsItems.Cells(wsItems.Rows.Count, "E").End(xlUp).Row
-    Dim i As Long
-    Dim p As Long
-
-    If billCount > 0 And lastItemRow >= 7 Then
-        For r = 7 To lastItemRow
-            Dim itemMemo As String
-            itemMemo = Trim(CStr(wsItems.Cells(r, "E").Value & ""))
-            Dim bIdx As Long
-            bIdx = 0
-            For i = 1 To billCount
-                If StrComp(memoArr(i), itemMemo, vbTextCompare) = 0 Then
-                    bIdx = i
+    For g = 1 To indCount
+        If indCodeArr(g) = 0 And indProdArr(g) <> "" Then
+            Dim pr As Long
+            For pr = 12 To lastProdMasterRow
+                If StrComp(Trim(CStr(wsProd.Cells(pr, "E").Value & "")), indProdArr(g), vbTextCompare) = 0 Then
+                    indCodeArr(g) = CLng(Val(wsProd.Cells(pr, "D").Value))
                     Exit For
                 End If
-            Next i
+            Next pr
+        End If
 
-            If bIdx > 0 Then
-                Dim targetVRow As Long
-                targetVRow = memoToVeh(bIdx)
-                Dim pName As String
-                Dim pCode As Long
-                pName = Trim(CStr(wsItems.Cells(r, "G").Value & ""))
-                pCode = CLng(Val(wsItems.Cells(r, "F").Value))
-                If pCode = 0 And pName <> "" Then
-                    Dim pr As Long
-                    For pr = 12 To lastProdMasterRow
-                        If StrComp(Trim(CStr(wsProd.Cells(pr, "E").Value & "")), pName, vbTextCompare) = 0 Then
-                            pCode = CLng(Val(wsProd.Cells(pr, "D").Value))
-                            Exit For
-                        End If
-                    Next pr
-                End If
+        Dim vKey As String, vIdx As Long
+        vKey = UCase(indVehArr(g))
+        If dictVehIdx.Exists(vKey) Then
+            vIdx = CLng(dictVehIdx(vKey))
+        Else
+            vehCount = vehCount + 1
+            ReDim Preserve vehArr(1 To vehCount)
+            ReDim Preserve vehIndCnt(1 To vehCount)
+            ReDim Preserve vehTotQty(1 To vehCount)
+            ReDim Preserve vehSupAmt(1 To vehCount)
+            vehArr(vehCount) = indVehArr(g)
+            vehIndCnt(vehCount) = 0
+            vehTotQty(vehCount) = 0#
+            vehSupAmt(vehCount) = 0#
+            dictVehIdx(vKey) = vehCount
+            vIdx = vehCount
+        End If
+        vehIndCnt(vIdx) = vehIndCnt(vIdx) + 1
+        vehTotQty(vIdx) = vehTotQty(vIdx) + indQtyArr(g)
+        vehSupAmt(vIdx) = Round(vehSupAmt(vIdx) + indAmtArr(g), 2)
 
-                If pName <> "" Then
-                    Dim pIdx As Long
-                    pIdx = 0
-                    For p = 1 To prodCount
-                        If StrComp(prodNames(p), pName, vbTextCompare) = 0 Then
-                            pIdx = p
-                            Exit For
-                        End If
-                    Next p
-
-                    If pIdx = 0 And prodCount < 15 Then
-                        prodCount = prodCount + 1
-                        ReDim Preserve prodCodes(1 To prodCount)
-                        ReDim Preserve prodNames(1 To prodCount)
-                        prodCodes(prodCount) = pCode
-                        prodNames(prodCount) = pName
-                        pIdx = prodCount
-                    End If
-
-                    If pIdx > 0 Then
-                        qtyMatrix(targetVRow, pIdx) = qtyMatrix(targetVRow, pIdx) + Val(wsItems.Cells(r, "I").Value)
-                    End If
-                End If
+        Dim pIdx As Long
+        pIdx = 0
+        For p = 1 To prodCount
+            If StrComp(prodNames(p), indProdArr(g), vbTextCompare) = 0 Then
+                pIdx = p
+                Exit For
             End If
-        Next r
+        Next p
+        If pIdx = 0 And prodCount < 15 Then
+            prodCount = prodCount + 1
+            ReDim Preserve prodCodes(1 To prodCount)
+            ReDim Preserve prodNames(1 To prodCount)
+            prodCodes(prodCount) = indCodeArr(g)
+            prodNames(prodCount) = indProdArr(g)
+        End If
+    Next g
+
+    Dim qtyMatrix() As Double
+    If vehCount > 0 And prodCount > 0 Then
+        ReDim qtyMatrix(1 To vehCount, 1 To prodCount)
+        For g = 1 To indCount
+            vIdx = CLng(dictVehIdx(UCase(indVehArr(g))))
+            For p = 1 To prodCount
+                If StrComp(prodNames(p), indProdArr(g), vbTextCompare) = 0 Then
+                    qtyMatrix(vIdx, p) = qtyMatrix(vIdx, p) + indQtyArr(g)
+                    Exit For
+                End If
+            Next p
+        Next g
     End If
 
-    ' Sort active products ascending by Product Code (then Product Name)
     Dim origIdx() As Long
     If prodCount > 1 Then
         ReDim origIdx(1 To prodCount)
@@ -2596,52 +2778,69 @@ Public Sub GenerateDynamicTopsheet()
         origIdx(1) = 1
     End If
 
-    Dim totalCol As Long
-    Dim maxPrintCol As Long
-    Dim maxPrintLtr As String
-    Dim vehEndCol As Long
-    Dim vehEndLtr As String
-    Dim indentCol As Long
-    Dim indentColLtr As String
-    Dim prodStartCol As Long
-    Dim actualTotalCol As Long
-    Dim actualTotalLtr As String
-    Dim hdrMidEndCol As Long
-    Dim hdrMidEndLtr As String
-    Dim rightLogoCol As Long
-    Dim rightLogoLtr As String
+    ' Layout Geometry & Print Orientation (Mode 2 Detail & Mode 1 <=4 products fit A4 Portrait)
+    Dim maxPrintCol As Long, maxPrintLtr As String
+    Dim vehEndCol As Long, vehEndLtr As String
+    Dim indentCol As Long, indentColLtr As String
+    Dim prodStartCol As Long, totQtyCol As Long, totQtyLtr As String
+    Dim actualTotalCol As Long, actualTotalLtr As String
+    Dim hdrMidEndCol As Long, hdrMidEndLtr As String
+    Dim rightLogoCol As Long, rightLogoLtr As String
+    Dim useOrient As XlPageOrientation
 
-    totalCol = SB_OFF + 4 + prodCount
-    maxPrintCol = IIf(totalCol > SB_OFF + 11, totalCol, SB_OFF + 11)
+    If reportMode = "DETAIL" Then
+        maxPrintCol = 14
+        useOrient = xlPortrait
+    Else
+        Dim neededCols As Long
+        neededCols = SB_OFF + 5 + prodCount ' SL + Veh + Indents + Prods + TotQty + TotAmt
+        maxPrintCol = IIf(neededCols > 14, neededCols, 14)
+        vehEndCol = SB_OFF + 2 + (maxPrintCol - neededCols)
+        vehEndLtr = ColNumToLetter(vehEndCol)
+        indentCol = vehEndCol + 1
+        indentColLtr = ColNumToLetter(indentCol)
+        prodStartCol = vehEndCol + 2
+        totQtyCol = prodStartCol + prodCount
+        totQtyLtr = ColNumToLetter(totQtyCol)
+        actualTotalCol = maxPrintCol
+        useOrient = IIf(prodCount >= 5, xlLandscape, xlPortrait)
+    End If
+
     maxPrintLtr = ColNumToLetter(maxPrintCol)
-    vehEndCol = SB_OFF + 2 + IIf(totalCol < maxPrintCol, maxPrintCol - totalCol, 0)
-    vehEndLtr = ColNumToLetter(vehEndCol)
-    indentCol = vehEndCol + 1
-    indentColLtr = ColNumToLetter(indentCol)
-    prodStartCol = vehEndCol + 2
-    actualTotalCol = maxPrintCol
     actualTotalLtr = maxPrintLtr
     hdrMidEndCol = maxPrintCol - 2
     hdrMidEndLtr = ColNumToLetter(hdrMidEndCol)
     rightLogoCol = maxPrintCol - 1
     rightLogoLtr = ColNumToLetter(rightLogoCol)
 
-    ' Set proportional column widths matching exact full printable width (starting at Col D)
-    wsTop.Columns("D").ColumnWidth = 11.0
-    If prodCount >= 7 Then
-        wsTop.Columns("E").ColumnWidth = 24.0
-        For p = SB_OFF + 3 To maxPrintCol - 1
-            wsTop.Columns(p).ColumnWidth = 11.5
-        Next p
-        wsTop.Columns(maxPrintCol).ColumnWidth = 15.0
+    If reportMode = "DETAIL" Then
+        wsTop.Columns("D").ColumnWidth = 6.0
+        wsTop.Columns("E").ColumnWidth = 11.5
+        wsTop.Columns("F").ColumnWidth = 10.5
+        wsTop.Columns("G").ColumnWidth = 10.5
+        wsTop.Columns("H").ColumnWidth = 11.0
+        wsTop.Columns("I").ColumnWidth = 10.0
+        wsTop.Columns("J").ColumnWidth = 10.5
+        wsTop.Columns("K").ColumnWidth = 10.0
+        wsTop.Columns("L").ColumnWidth = 10.5
+        wsTop.Columns("M").ColumnWidth = 8.0
+        wsTop.Columns("N").ColumnWidth = 9.0
     Else
-        wsTop.Columns("E").ColumnWidth = 12.5
-        wsTop.Columns("F").ColumnWidth = 11.5
-        For p = SB_OFF + 4 To SB_OFF + 9
-            wsTop.Columns(p).ColumnWidth = 11.5
-        Next p
-        wsTop.Columns("M").ColumnWidth = 12.0
-        wsTop.Columns("N").ColumnWidth = 15.0
+        wsTop.Columns("D").ColumnWidth = 7.5
+        If maxPrintCol > 14 Then
+            wsTop.Columns("E").ColumnWidth = 22.0
+            For p = SB_OFF + 3 To maxPrintCol - 1
+                wsTop.Columns(p).ColumnWidth = 10.5
+            Next p
+            wsTop.Columns(maxPrintCol).ColumnWidth = 14.0
+        Else
+            wsTop.Columns("E").ColumnWidth = 12.0
+            wsTop.Columns("F").ColumnWidth = 11.0
+            For p = SB_OFF + 4 To 13
+                wsTop.Columns(p).ColumnWidth = 10.5
+            Next p
+            wsTop.Columns("N").ColumnWidth = 14.0
+        End If
     End If
     If maxPrintCol < SB_OFF + 20 Then
         wsTop.Columns(maxPrintCol + 1).ColumnWidth = 2.5
@@ -2650,18 +2849,12 @@ Public Sub GenerateDynamicTopsheet()
         Next p
     End If
 
-    ' Strict 4-Tier Corporate Print Header (Rows 3-6) between Left Logo (D3:E6) & Right Logo (rightLogo..maxPrintCol)
-    wsTop.Rows(3).RowHeight = 25.0
-    wsTop.Rows(4).RowHeight = 19.0
-    wsTop.Rows(5).RowHeight = 22.0
-    wsTop.Rows(6).RowHeight = 22.0
+    ' Strict 4-Tier Corporate Print Header (Rows 3-6)
     wsTop.Range("D3:W6").UnMerge
     wsTop.Range("D3:E6").ClearContents
     wsTop.Range(rightLogoLtr & "3:W6").ClearContents
-    wsTop.Range("D7:W7").UnMerge
-    wsTop.Range("D7:W7").ClearContents
-    wsTop.Range("D9:W9").UnMerge
-    wsTop.Range("D9:W9").ClearContents
+    wsTop.Range("D7:W7").UnMerge: wsTop.Range("D7:W7").ClearContents
+    wsTop.Range("D9:W9").UnMerge: wsTop.Range("D9:W9").ClearContents
     Dim spEd As Variant
     For Each spEd In Array(xlEdgeLeft, xlEdgeTop, xlEdgeBottom, xlEdgeRight, xlInsideVertical, xlInsideHorizontal)
         wsTop.Range("D7:W7").Borders(CLng(spEd)).LineStyle = xlNone
@@ -2670,94 +2863,60 @@ Public Sub GenerateDynamicTopsheet()
         wsTop.Range("D8:W8").Borders(CLng(spEd)).LineStyle = xlNone
     Next spEd
     With wsTop.Range("E3:E6").Borders(xlEdgeRight)
-        .LineStyle = xlContinuous
-        .Weight = xlThin
-        .Color = RGB(203, 213, 225)
+        .LineStyle = xlContinuous: .Weight = xlThin: .Color = RGB(203, 213, 225)
     End With
     With wsTop.Range(rightLogoLtr & "3:" & rightLogoLtr & "6").Borders(xlEdgeLeft)
-        .LineStyle = xlContinuous
-        .Weight = xlThin
-        .Color = RGB(203, 213, 225)
+        .LineStyle = xlContinuous: .Weight = xlThin: .Color = RGB(203, 213, 225)
     End With
 
     wsTop.Rows(3).RowHeight = 24.0
     wsTop.Range("F3:" & hdrMidEndLtr & "3").Merge
     wsTop.Range("F3").Formula = "=IFERROR(INDEX(Settings!$F$43:$F$50,MATCH('03_Credit_Memo'!$R$37,Settings!$E$43:$E$50,0)),Settings!F6)"
     With wsTop.Range("F3:" & hdrMidEndLtr & "3")
-        .Interior.Color = RGB(255, 255, 255)
-        .Font.Name = "Calibri"
-        .Font.Size = 16
-        .Font.Bold = True
-        .Font.Color = RGB(0, 0, 0)
-        .WrapText = True
-        .HorizontalAlignment = xlCenter
-        .VerticalAlignment = xlCenter
+        .Interior.Color = RGB(255, 255, 255): .Font.Name = "Calibri": .Font.Size = 16: .Font.Bold = True
+        .Font.Color = RGB(0, 0, 0): .WrapText = True: .HorizontalAlignment = xlCenter: .VerticalAlignment = xlCenter
     End With
 
     wsTop.Rows(4).RowHeight = 28.0
     wsTop.Range("F4:" & hdrMidEndLtr & "4").Merge
     wsTop.Range("F4").Formula = "=IF(TRIM(Settings!F18)<>"""",Settings!F18&CHAR(10),"""")&IFERROR(INDEX(Settings!$G$43:$G$50,MATCH('03_Credit_Memo'!$R$37,Settings!$E$43:$E$50,0)),Settings!F7)"
     With wsTop.Range("F4:" & hdrMidEndLtr & "4")
-        .Interior.Color = RGB(255, 255, 255)
-        .Font.Name = "Calibri"
-        .Font.Size = 9.5
-        .Font.Bold = False
-        .Font.Color = RGB(51, 65, 85)
-        .WrapText = True
-        .HorizontalAlignment = xlCenter
-        .VerticalAlignment = xlCenter
+        .Interior.Color = RGB(255, 255, 255): .Font.Name = "Calibri": .Font.Size = 9.5
+        .Font.Color = RGB(51, 65, 85): .WrapText = True: .HorizontalAlignment = xlCenter: .VerticalAlignment = xlCenter
     End With
 
     wsTop.Rows(5).RowHeight = 28.0
     wsTop.Range("F5:" & hdrMidEndLtr & "5").Merge
     wsTop.Range("F5").Formula = "=IFERROR(INDEX(Settings!$H$43:$H$50,MATCH('03_Credit_Memo'!$R$37,Settings!$E$43:$E$50,0)),Settings!F8&""  |  ""&Settings!F9&CHAR(10)&""TIN: ""&Settings!F10&""  •  BIN: ""&Settings!F11&IF(TRIM(Settings!F19)<>"""",""  •  Trade License: ""&Settings!F19,""""))"
     With wsTop.Range("F5:" & hdrMidEndLtr & "5")
-        .Interior.Color = RGB(255, 255, 255)
-        .Font.Name = "Calibri"
-        .Font.Size = 9.0
-        .Font.Color = RGB(71, 85, 105)
-        .WrapText = True
-        .ShrinkToFit = False
-        .HorizontalAlignment = xlCenter
-        .VerticalAlignment = xlCenter
+        .Interior.Color = RGB(255, 255, 255): .Font.Name = "Calibri": .Font.Size = 9.0
+        .Font.Color = RGB(71, 85, 105): .WrapText = True: .ShrinkToFit = False: .HorizontalAlignment = xlCenter: .VerticalAlignment = xlCenter
     End With
 
     wsTop.Rows(6).RowHeight = 22.0
     wsTop.Range("F6:" & hdrMidEndLtr & "6").Merge
-    wsTop.Range("F6").Value = "CUSTOMER BILL TOPSHEET"
+    wsTop.Range("F6").Value = IIf(reportMode = "DETAIL", "CUSTOMER BILL TOPSHEET — VEHICLE & INDENT DETAIL", "CUSTOMER BILL TOPSHEET — VEHICLE-WISE SUMMARY")
     With wsTop.Range("F6:" & hdrMidEndLtr & "6")
-        .Interior.Color = RGB(255, 255, 255)
-        .Font.Name = "Calibri"
-        .Font.Size = 13
-        .Font.Bold = True
-        .Font.Color = RGB(0, 0, 0)
-        .WrapText = True
-        .HorizontalAlignment = xlCenter
-        .VerticalAlignment = xlCenter
+        .Interior.Color = RGB(255, 255, 255): .Font.Name = "Calibri": .Font.Size = 12.5: .Font.Bold = True
+        .Font.Color = RGB(0, 0, 0): .WrapText = True: .HorizontalAlignment = xlCenter: .VerticalAlignment = xlCenter
     End With
 
     With wsTop.Range("D3:" & maxPrintLtr & "6")
-        .Interior.Color = RGB(255, 255, 255)
-        .Borders(xlEdgeBottom).LineStyle = xlNone
+        .Interior.Color = RGB(255, 255, 255): .Borders(xlEdgeBottom).LineStyle = xlNone
     End With
     With wsTop.Range("D6:" & maxPrintLtr & "6").Borders(xlEdgeBottom)
-        .LineStyle = xlContinuous
-        .Weight = xlMedium
-        .Color = RGB(0, 0, 0)
+        .LineStyle = xlContinuous: .Weight = xlMedium: .Color = RGB(0, 0, 0)
     End With
 
-    ' Re-center Logo_Left (D3:E6) and Logo_Right (rightLogo..maxPrintCol) if present without touching PrintObject
+    ' Re-center Logo_Left & Logo_Right symmetrically inside active width
     On Error Resume Next
     Dim shLogo As Shape, rBox As Range, mw As Double, mh As Double
-    Set shLogo = Nothing
     Set shLogo = wsTop.Shapes("Logo_Left")
     If Not shLogo Is Nothing Then
         Set rBox = wsTop.Range("D3:E6")
-        mw = WorksheetFunction.Min(110#, rBox.Width - 10#)
-        mh = rBox.Height - 8#
+        mw = WorksheetFunction.Min(110#, rBox.Width - 10#): mh = rBox.Height - 8#
         If mw > 10# And mh > 10# Then
-            shLogo.LockAspectRatio = msoTrue
-            shLogo.Width = mw
+            shLogo.LockAspectRatio = msoTrue: shLogo.Width = mw
             If shLogo.Height > mh Then shLogo.Height = mh
             shLogo.Left = rBox.Left + (rBox.Width - shLogo.Width) / 2#
             shLogo.Top = rBox.Top + (rBox.Height - shLogo.Height) / 2#
@@ -2767,11 +2926,9 @@ Public Sub GenerateDynamicTopsheet()
     Set shLogo = wsTop.Shapes("Logo_Right")
     If Not shLogo Is Nothing Then
         Set rBox = wsTop.Range(rightLogoLtr & "3:" & maxPrintLtr & "6")
-        mw = WorksheetFunction.Min(110#, rBox.Width - 10#)
-        mh = rBox.Height - 8#
+        mw = WorksheetFunction.Min(110#, rBox.Width - 10#): mh = rBox.Height - 8#
         If mw > 10# And mh > 10# Then
-            shLogo.LockAspectRatio = msoTrue
-            shLogo.Width = mw
+            shLogo.LockAspectRatio = msoTrue: shLogo.Width = mw
             If shLogo.Height > mh Then shLogo.Height = mh
             shLogo.Left = rBox.Left + (rBox.Width - shLogo.Width) / 2#
             shLogo.Top = rBox.Top + (rBox.Height - shLogo.Height) / 2#
@@ -2779,237 +2936,351 @@ Public Sub GenerateDynamicTopsheet()
     End If
     On Error GoTo ErrHandler
 
-    ' Clean full-width Filter Strip (Row 8)
+    ' Filter Strip (Row 8)
     wsTop.Rows(7).RowHeight = 6.0
     wsTop.Rows(9).RowHeight = 6.0
     wsTop.Range("D8").Value = "Cust ID:"
-    wsTop.Range("D8").IndentLevel = 1
-    wsTop.Range("D8").HorizontalAlignment = xlLeft
+    wsTop.Range("D8").IndentLevel = 1: wsTop.Range("D8").HorizontalAlignment = xlLeft
     wsTop.Range("F8").Value = "Customer:"
     wsTop.Range("F8").HorizontalAlignment = xlRight
     wsTop.Range("G8:J8").Merge
     wsTop.Range("G8").Formula = "=IF(E8="""","""",IFERROR(INDEX('08_Customer_Master'!$F$11:$F$502,MATCH(E8,'08_Customer_Master'!$D$11:$D$502,0)),""Not Found""))"
     With wsTop.Range("G8:J8")
-        .WrapText = True
-        .HorizontalAlignment = xlLeft
-        .VerticalAlignment = xlCenter
-        .IndentLevel = 1
-        .Font.Size = 10
-        .Font.Bold = True
-        .Font.Color = RGB(0, 0, 0)
+        .WrapText = True: .HorizontalAlignment = xlLeft: .VerticalAlignment = xlCenter
+        .IndentLevel = 1: .Font.Size = 10: .Font.Bold = True: .Font.Color = RGB(0, 0, 0)
     End With
     wsTop.Rows(8).RowHeight = IIf(Len(Trim(CStr(wsTop.Range("G8").Value & ""))) > 36, 30.0, 24.0)
     With wsTop.Range("D8:" & maxPrintLtr & "8")
-        .Borders(xlEdgeTop).LineStyle = xlContinuous
-        .Borders(xlEdgeTop).Weight = xlThin
-        .Borders(xlEdgeTop).Color = RGB(203, 213, 225)
-        .Borders(xlEdgeBottom).LineStyle = xlContinuous
-        .Borders(xlEdgeBottom).Weight = xlThin
-        .Borders(xlEdgeBottom).Color = RGB(203, 213, 225)
+        .Borders(xlEdgeTop).LineStyle = xlContinuous: .Borders(xlEdgeTop).Weight = xlThin: .Borders(xlEdgeTop).Color = RGB(203, 213, 225)
+        .Borders(xlEdgeBottom).LineStyle = xlContinuous: .Borders(xlEdgeBottom).Weight = xlThin: .Borders(xlEdgeBottom).Color = RGB(203, 213, 225)
     End With
 
-    ' Table Header Row 10 across exact full width D..maxPrintLtr
-    wsTop.Rows(10).RowHeight = 30.0
-    wsTop.Range("D10").Value = "SL No."
-    wsTop.Range("D10").HorizontalAlignment = xlCenter
-    If vehEndCol > SB_OFF + 2 Then
-        wsTop.Range("E10:" & vehEndLtr & "10").Merge
-    End If
-    wsTop.Range("E10").Value = "Gari / Vehicle No."
-    wsTop.Range("E10:" & vehEndLtr & "10").HorizontalAlignment = xlLeft
-    wsTop.Range("E10").IndentLevel = 1
-    wsTop.Cells(10, indentCol).Value = "Total Indent"
-    wsTop.Cells(10, indentCol).HorizontalAlignment = xlRight
-    For p = 1 To prodCount
-        With wsTop.Cells(10, prodStartCol + p - 1)
-            .Value = prodNames(p)
-            .HorizontalAlignment = xlRight
-            .WrapText = True
+    ' Step 3: Render Mode-Specific Table Body
+    Dim curRow As Long, gtRow As Long, totalRow As Long, lastDataRow As Long
+    Dim hasTaxOrDisc As Boolean
+    hasTaxOrDisc = (billVatTotal > 0.001 Or billItTotal > 0.001 Or billDiscTotal > 0.001)
+
+    If reportMode = "DETAIL" Then
+        wsTop.Rows(10).RowHeight = 26.0
+        wsTop.Range("D10").Value = "SL": wsTop.Range("D10").HorizontalAlignment = xlCenter
+        wsTop.Range("E10").Value = "Date": wsTop.Range("E10").HorizontalAlignment = xlCenter
+        wsTop.Range("F10:G10").Merge: wsTop.Range("F10").Value = "Indent / Slip No.": wsTop.Range("F10").HorizontalAlignment = xlLeft: wsTop.Range("F10").IndentLevel = 1
+        wsTop.Range("H10:J10").Merge: wsTop.Range("H10").Value = "Product": wsTop.Range("H10").HorizontalAlignment = xlLeft: wsTop.Range("H10").IndentLevel = 1
+        wsTop.Range("K10").Value = "Qty": wsTop.Range("K10").HorizontalAlignment = xlRight
+        wsTop.Range("L10").Value = "Unit Price": wsTop.Range("L10").HorizontalAlignment = xlRight
+        wsTop.Range("M10:N10").Merge: wsTop.Range("M10").Value = "Amount": wsTop.Range("M10").HorizontalAlignment = xlRight
+
+        With wsTop.Range("D10:N10")
+            .Interior.Color = RGB(243, 244, 246): .Font.Size = 10.5: .Font.Bold = True: .Font.Color = RGB(0, 0, 0)
+            .VerticalAlignment = xlCenter
+            .Borders(xlEdgeTop).LineStyle = xlContinuous: .Borders(xlEdgeTop).Weight = xlMedium: .Borders(xlEdgeTop).Color = RGB(0, 0, 0)
+            .Borders(xlEdgeBottom).LineStyle = xlContinuous: .Borders(xlEdgeBottom).Weight = xlMedium: .Borders(xlEdgeBottom).Color = RGB(0, 0, 0)
         End With
-    Next p
-    wsTop.Cells(10, actualTotalCol).Value = "Total Amount"
-    wsTop.Cells(10, actualTotalCol).HorizontalAlignment = xlRight
 
-    With wsTop.Range("D10:" & maxPrintLtr & "10")
-        .Interior.Color = RGB(243, 244, 246)
-        .Font.Size = 11
-        .Font.Bold = True
-        .Font.Color = RGB(0, 0, 0)
-        .VerticalAlignment = xlCenter
-        .Borders(xlEdgeTop).LineStyle = xlContinuous
-        .Borders(xlEdgeTop).Weight = xlMedium
-        .Borders(xlEdgeTop).Color = RGB(0, 0, 0)
-        .Borders(xlEdgeBottom).LineStyle = xlContinuous
-        .Borders(xlEdgeBottom).Weight = xlMedium
-        .Borders(xlEdgeBottom).Color = RGB(0, 0, 0)
-    End With
-
-    ' Product Code Sub-Row 11 (Code > aligned right beside Product 1)
-    wsTop.Rows(11).RowHeight = 18.0
-    If vehEndCol > SB_OFF + 2 Then
-        wsTop.Range("E11:" & vehEndLtr & "11").Merge
-    End If
-    wsTop.Cells(11, indentCol).Value = "Code >"
-    wsTop.Cells(11, indentCol).HorizontalAlignment = xlRight
-    For p = 1 To prodCount
-        With wsTop.Cells(11, prodStartCol + p - 1)
-            .Value = prodCodes(p)
-            .NumberFormat = "0"
-            .HorizontalAlignment = xlRight
-        End With
-    Next p
-    With wsTop.Range("D11:" & maxPrintLtr & "11")
-        .Font.Size = 8.5
-        .Font.Color = RGB(75, 85, 99)
-        .VerticalAlignment = xlCenter
-        .Borders(xlEdgeBottom).LineStyle = xlContinuous
-        .Borders(xlEdgeBottom).Weight = xlThin
-        .Borders(xlEdgeBottom).Color = RGB(209, 213, 219)
-    End With
-
-    ' Data Rows (starting Row 12)
-    Dim lastDataRow As Long
-    Dim totalRow As Long
-    If vehCount = 0 Then
-        wsTop.Rows(12).RowHeight = 26.0
-        wsTop.Range("D12:" & maxPrintLtr & "12").Merge
-        wsTop.Range("D12").Value = "No bills recorded for Customer ID '" & custStr & "' in " & targetMonth & "."
-        wsTop.Range("D12").Font.Size = 9.5
-        wsTop.Range("D12").Font.Italic = True
-        wsTop.Range("D12").Font.Color = RGB(75, 85, 99)
-        wsTop.Range("D12").HorizontalAlignment = xlCenter
-        wsTop.Range("D12").VerticalAlignment = xlCenter
-        lastDataRow = 12
-        totalRow = 13
-    Else
-        For i = 1 To vehCount
-            r = 11 + i
-            wsTop.Rows(r).RowHeight = IIf(Len(vehArr(i)) > 36 And prodCount >= 7, 30.0, 23.0)
-            wsTop.Cells(r, SB_OFF + 1).Value = i
-            wsTop.Cells(r, SB_OFF + 1).NumberFormat = "0"
-            wsTop.Cells(r, SB_OFF + 1).HorizontalAlignment = xlCenter
-
-            If vehEndCol > SB_OFF + 2 Then
-                wsTop.Range("E" & r & ":" & vehEndLtr & r).Merge
-            End If
-            wsTop.Cells(r, SB_OFF + 2).Value = vehArr(i)
-            wsTop.Range("E" & r & ":" & vehEndLtr & r).HorizontalAlignment = xlLeft
-            wsTop.Range("E" & r & ":" & vehEndLtr & r).WrapText = True
-            wsTop.Cells(r, SB_OFF + 2).IndentLevel = 1
-
-            wsTop.Cells(r, indentCol).Value = indentArr(i)
-            wsTop.Cells(r, indentCol).NumberFormat = "#,##0"
-            wsTop.Cells(r, indentCol).HorizontalAlignment = xlRight
-
-            For p = 1 To prodCount
-                Dim qVal As Double
-                qVal = qtyMatrix(i, origIdx(p))
-                With wsTop.Cells(r, prodStartCol + p - 1)
-                    If qVal > 0 Then
-                        .Value = qVal
-                    Else
-                        .Value = ""
-                    End If
-                    .NumberFormat = "#,##0.00"
-                    .HorizontalAlignment = xlRight
+        curRow = 11
+        If vehCount = 0 Or indCount = 0 Then
+            wsTop.Rows(curRow).RowHeight = 26.0
+            wsTop.Range("D" & curRow & ":N" & curRow).Merge
+            wsTop.Range("D" & curRow).Value = "No bills/indents recorded for Customer ID '" & custStr & "' in " & targetMonth & "."
+            With wsTop.Range("D" & curRow & ":N" & curRow)
+                .Font.Size = 9.5: .Font.Italic = True: .Font.Color = RGB(75, 85, 99)
+                .HorizontalAlignment = xlCenter: .VerticalAlignment = xlCenter
+            End With
+            totalRow = curRow + 1
+            wsTop.Rows(totalRow).RowHeight = 24.0
+            wsTop.Range("D" & totalRow & ":J" & totalRow).Merge: wsTop.Range("D" & totalRow).Value = "Grand Total:": wsTop.Range("D" & totalRow).IndentLevel = 1
+            wsTop.Range("K" & totalRow).Value = 0: wsTop.Range("K" & totalRow).NumberFormat = "#,##0.00": wsTop.Range("K" & totalRow).HorizontalAlignment = xlRight
+            wsTop.Range("M" & totalRow & ":N" & totalRow).Merge: wsTop.Range("M" & totalRow).Value = 0: wsTop.Range("M" & totalRow).NumberFormat = "#,##0.00": wsTop.Range("M" & totalRow).HorizontalAlignment = xlRight
+            gtRow = totalRow
+        Else
+            Dim vIdxD As Long
+            For vIdxD = 1 To vehCount
+                wsTop.Rows(curRow).RowHeight = 22.0
+                wsTop.Range("D" & curRow & ":N" & curRow).Merge
+                wsTop.Range("D" & curRow).Value = "Vehicle / Gari No.: " & vehArr(vIdxD) & "   (" & vehIndCnt(vIdxD) & " Indent" & IIf(vehIndCnt(vIdxD) = 1, "", "s") & ")"
+                With wsTop.Range("D" & curRow & ":N" & curRow)
+                    .Interior.Color = RGB(243, 244, 246): .Font.Size = 10.5: .Font.Bold = True: .Font.Color = RGB(0, 0, 0)
+                    .HorizontalAlignment = xlLeft: .VerticalAlignment = xlCenter: .IndentLevel = 1
+                    .Borders(xlEdgeTop).LineStyle = xlContinuous: .Borders(xlEdgeTop).Weight = xlThin: .Borders(xlEdgeTop).Color = RGB(148, 163, 184)
+                    .Borders(xlEdgeBottom).LineStyle = xlContinuous: .Borders(xlEdgeBottom).Weight = xlThin: .Borders(xlEdgeBottom).Color = RGB(148, 163, 184)
                 End With
-            Next p
+                curRow = curRow + 1
 
-            With wsTop.Cells(r, actualTotalCol)
-                .Value = gtArr(i)
-                .NumberFormat = "#,##0.00"
-                .HorizontalAlignment = xlRight
-                .Font.Bold = True
-            End With
+                Dim grpStart As Long, grpEnd As Long, slDet As Long
+                grpStart = curRow: slDet = 0
+                For g = 1 To indCount
+                    If StrComp(UCase(indVehArr(g)), UCase(vehArr(vIdxD)), vbBinaryCompare) = 0 Then
+                        slDet = slDet + 1
+                        wsTop.Rows(curRow).RowHeight = 20.0
+                        wsTop.Cells(curRow, "D").Value = slDet
+                        wsTop.Cells(curRow, "D").NumberFormat = "0": wsTop.Cells(curRow, "D").HorizontalAlignment = xlCenter
+                        wsTop.Cells(curRow, "E").Value = indDtArr(g)
+                        wsTop.Cells(curRow, "E").NumberFormat = "dd-mmm-yyyy": wsTop.Cells(curRow, "E").HorizontalAlignment = xlCenter
+                        wsTop.Range("F" & curRow & ":G" & curRow).Merge
+                        wsTop.Range("F" & curRow).Value = IIf(indSlipArr(g) <> "", indSlipArr(g), "-")
+                        wsTop.Range("F" & curRow & ":G" & curRow).HorizontalAlignment = xlLeft: wsTop.Range("F" & curRow).IndentLevel = 1
+                        wsTop.Range("H" & curRow & ":J" & curRow).Merge
+                        wsTop.Range("H" & curRow).Value = indProdArr(g)
+                        wsTop.Range("H" & curRow & ":J" & curRow).HorizontalAlignment = xlLeft: wsTop.Range("H" & curRow).IndentLevel = 1
+                        wsTop.Cells(curRow, "K").Value = indQtyArr(g)
+                        wsTop.Cells(curRow, "K").NumberFormat = "#,##0.00": wsTop.Cells(curRow, "K").HorizontalAlignment = xlRight
+                        wsTop.Cells(curRow, "L").Value = indRateArr(g)
+                        wsTop.Cells(curRow, "L").NumberFormat = "#,##0.00": wsTop.Cells(curRow, "L").HorizontalAlignment = xlRight
+                        wsTop.Range("M" & curRow & ":N" & curRow).Merge
+                        wsTop.Range("M" & curRow).Formula = "=ROUND(K" & curRow & "*L" & curRow & ",2)"
+                        wsTop.Range("M" & curRow & ":N" & curRow).NumberFormat = "#,##0.00": wsTop.Range("M" & curRow & ":N" & curRow).HorizontalAlignment = xlRight
+                        With wsTop.Range("D" & curRow & ":N" & curRow)
+                            .Font.Size = 10.0: .Font.Color = RGB(0, 0, 0): .VerticalAlignment = xlCenter
+                            .Borders(xlEdgeBottom).LineStyle = xlContinuous: .Borders(xlEdgeBottom).Weight = xlThin: .Borders(xlEdgeBottom).Color = RGB(229, 231, 235)
+                        End With
+                        curRow = curRow + 1
+                    End If
+                Next g
+                grpEnd = curRow - 1
 
-            With wsTop.Range("D" & r & ":" & maxPrintLtr & r)
-                .Font.Size = 11
-                .Font.Color = RGB(0, 0, 0)
-                .VerticalAlignment = xlCenter
-                If i < vehCount Then
-                    .Borders(xlEdgeBottom).LineStyle = xlContinuous
-                    .Borders(xlEdgeBottom).Weight = xlThin
-                    .Borders(xlEdgeBottom).Color = RGB(229, 231, 235)
+                wsTop.Rows(curRow).RowHeight = 22.0
+                wsTop.Range("D" & curRow & ":J" & curRow).Merge
+                wsTop.Range("D" & curRow).Value = "Subtotal — " & vehArr(vIdxD)
+                wsTop.Range("D" & curRow).HorizontalAlignment = xlLeft: wsTop.Range("D" & curRow).IndentLevel = 1
+                wsTop.Range("K" & curRow).Formula = "=SUM(K" & grpStart & ":K" & grpEnd & ")"
+                wsTop.Range("K" & curRow).NumberFormat = "#,##0.00": wsTop.Range("K" & curRow).HorizontalAlignment = xlRight
+                wsTop.Range("M" & curRow & ":N" & curRow).Merge
+                wsTop.Range("M" & curRow).Formula = "=ROUND(SUM(M" & grpStart & ":M" & grpEnd & "),2)"
+                wsTop.Range("M" & curRow & ":N" & curRow).NumberFormat = "#,##0.00": wsTop.Range("M" & curRow & ":N" & curRow).HorizontalAlignment = xlRight
+                With wsTop.Range("D" & curRow & ":N" & curRow)
+                    .Interior.Color = RGB(248, 250, 252): .Font.Size = 10.5: .Font.Bold = True: .Font.Color = RGB(0, 0, 0)
+                    .VerticalAlignment = xlCenter
+                    .Borders(xlEdgeTop).LineStyle = xlContinuous: .Borders(xlEdgeTop).Weight = xlThin: .Borders(xlEdgeTop).Color = RGB(100, 116, 139)
+                    .Borders(xlEdgeBottom).LineStyle = xlContinuous: .Borders(xlEdgeBottom).Weight = xlThin: .Borders(xlEdgeBottom).Color = RGB(100, 116, 139)
+                End With
+                curRow = curRow + 1
+            Next vIdxD
+            lastDataRow = curRow - 1
+
+            totalRow = curRow
+            wsTop.Rows(totalRow).RowHeight = 24.0
+            wsTop.Range("D" & totalRow & ":J" & totalRow).Merge
+            wsTop.Range("D" & totalRow).Value = IIf(hasTaxOrDisc, "Total Supply:", "Grand Total:")
+            wsTop.Range("D" & totalRow).HorizontalAlignment = xlLeft: wsTop.Range("D" & totalRow).IndentLevel = 1
+            wsTop.Range("K" & totalRow).Formula = "=SUMIF($D$11:$D$" & lastDataRow & ",""Subtotal — *"",K$11:K$" & lastDataRow & ")"
+            wsTop.Range("K" & totalRow).NumberFormat = "#,##0.00": wsTop.Range("K" & totalRow).HorizontalAlignment = xlRight
+            wsTop.Range("M" & totalRow & ":N" & totalRow).Merge
+            wsTop.Range("M" & totalRow).Formula = "=ROUND(SUMIF($D$11:$D$" & lastDataRow & ",""Subtotal — *"",M$11:M$" & lastDataRow & "),2)"
+            wsTop.Range("M" & totalRow & ":N" & totalRow).NumberFormat = "#,##0.00": wsTop.Range("M" & totalRow & ":N" & totalRow).HorizontalAlignment = xlRight
+
+            If Not hasTaxOrDisc Then
+                gtRow = totalRow
+            Else
+                With wsTop.Range("D" & totalRow & ":N" & totalRow)
+                    .Interior.Color = RGB(243, 244, 246): .Font.Size = 11.0: .Font.Bold = True: .Font.Color = RGB(0, 0, 0)
+                    .VerticalAlignment = xlCenter
+                    .Borders(xlEdgeTop).LineStyle = xlContinuous: .Borders(xlEdgeTop).Weight = xlMedium: .Borders(xlEdgeTop).Color = RGB(0, 0, 0)
+                    .Borders(xlEdgeBottom).LineStyle = xlContinuous: .Borders(xlEdgeBottom).Weight = xlThin: .Borders(xlEdgeBottom).Color = RGB(203, 213, 225)
+                End With
+                Dim adjTerms As String, curAdjRow As Long
+                adjTerms = "M" & totalRow
+                curAdjRow = totalRow + 1
+                If billVatTotal > 0.001 Then
+                    wsTop.Rows(curAdjRow).RowHeight = 20.0
+                    wsTop.Range("D" & curAdjRow & ":L" & curAdjRow).Merge: wsTop.Range("D" & curAdjRow).Value = "Add: VAT": wsTop.Range("D" & curAdjRow).HorizontalAlignment = xlRight: wsTop.Range("D" & curAdjRow).IndentLevel = 1
+                    wsTop.Range("M" & curAdjRow & ":N" & curAdjRow).Merge: wsTop.Range("M" & curAdjRow).Value = billVatTotal: wsTop.Range("M" & curAdjRow & ":N" & curAdjRow).NumberFormat = "#,##0.00": wsTop.Range("M" & curAdjRow & ":N" & curAdjRow).HorizontalAlignment = xlRight
+                    wsTop.Range("D" & curAdjRow & ":N" & curAdjRow).Font.Size = 10.5: wsTop.Range("D" & curAdjRow & ":N" & curAdjRow).VerticalAlignment = xlCenter
+                    adjTerms = adjTerms & "+M" & curAdjRow
+                    curAdjRow = curAdjRow + 1
                 End If
-            End With
-        Next i
-        lastDataRow = 11 + vehCount
-        totalRow = lastDataRow + 1
-    End If
-
-    ' Totals Row across exact full width D..maxPrintLtr
-    wsTop.Rows(totalRow).RowHeight = 26.0
-    wsTop.Range("D" & totalRow & ":" & vehEndLtr & totalRow).Merge
-    wsTop.Range("D" & totalRow).Value = "Total:"
-    wsTop.Range("D" & totalRow).HorizontalAlignment = xlLeft
-    wsTop.Range("D" & totalRow).IndentLevel = 1
-
-    If vehCount > 0 Then
-        wsTop.Cells(totalRow, indentCol).Formula = "=SUM(" & indentColLtr & "12:" & indentColLtr & lastDataRow & ")"
-        For p = 1 To prodCount
-            Dim pLtr As String
-            pLtr = ColNumToLetter(prodStartCol + p - 1)
-            wsTop.Cells(totalRow, prodStartCol + p - 1).Formula = "=SUM(" & pLtr & "12:" & pLtr & lastDataRow & ")"
-            wsTop.Cells(totalRow, prodStartCol + p - 1).NumberFormat = "#,##0.00"
-            wsTop.Cells(totalRow, prodStartCol + p - 1).HorizontalAlignment = xlRight
-        Next p
-        wsTop.Cells(totalRow, actualTotalCol).Formula = "=SUM(" & actualTotalLtr & "12:" & actualTotalLtr & lastDataRow & ")"
+                If billItTotal > 0.001 Then
+                    wsTop.Rows(curAdjRow).RowHeight = 20.0
+                    wsTop.Range("D" & curAdjRow & ":L" & curAdjRow).Merge: wsTop.Range("D" & curAdjRow).Value = "Add: IT": wsTop.Range("D" & curAdjRow).HorizontalAlignment = xlRight: wsTop.Range("D" & curAdjRow).IndentLevel = 1
+                    wsTop.Range("M" & curAdjRow & ":N" & curAdjRow).Merge: wsTop.Range("M" & curAdjRow).Value = billItTotal: wsTop.Range("M" & curAdjRow & ":N" & curAdjRow).NumberFormat = "#,##0.00": wsTop.Range("M" & curAdjRow & ":N" & curAdjRow).HorizontalAlignment = xlRight
+                    wsTop.Range("D" & curAdjRow & ":N" & curAdjRow).Font.Size = 10.5: wsTop.Range("D" & curAdjRow & ":N" & curAdjRow).VerticalAlignment = xlCenter
+                    adjTerms = adjTerms & "+M" & curAdjRow
+                    curAdjRow = curAdjRow + 1
+                End If
+                If billDiscTotal > 0.001 Then
+                    wsTop.Rows(curAdjRow).RowHeight = 20.0
+                    wsTop.Range("D" & curAdjRow & ":L" & curAdjRow).Merge: wsTop.Range("D" & curAdjRow).Value = "Less: Discount": wsTop.Range("D" & curAdjRow).HorizontalAlignment = xlRight: wsTop.Range("D" & curAdjRow).IndentLevel = 1
+                    wsTop.Range("M" & curAdjRow & ":N" & curAdjRow).Merge: wsTop.Range("M" & curAdjRow).Value = billDiscTotal: wsTop.Range("M" & curAdjRow & ":N" & curAdjRow).NumberFormat = "#,##0.00": wsTop.Range("M" & curAdjRow & ":N" & curAdjRow).HorizontalAlignment = xlRight
+                    wsTop.Range("D" & curAdjRow & ":N" & curAdjRow).Font.Size = 10.5: wsTop.Range("D" & curAdjRow & ":N" & curAdjRow).VerticalAlignment = xlCenter
+                    adjTerms = adjTerms & "-M" & curAdjRow
+                    curAdjRow = curAdjRow + 1
+                End If
+                gtRow = curAdjRow
+                wsTop.Rows(gtRow).RowHeight = 25.0
+                wsTop.Range("D" & gtRow & ":J" & gtRow).Merge: wsTop.Range("D" & gtRow).Value = "Grand Total (Net Receivable):"
+                wsTop.Range("D" & gtRow).HorizontalAlignment = xlLeft: wsTop.Range("D" & gtRow).IndentLevel = 1
+                wsTop.Range("K" & gtRow).Formula = "=K" & totalRow: wsTop.Range("K" & gtRow).NumberFormat = "#,##0.00": wsTop.Range("K" & gtRow).HorizontalAlignment = xlRight
+                wsTop.Range("M" & gtRow & ":N" & gtRow).Merge
+                wsTop.Range("M" & gtRow).Formula = "=ROUND(MAX(0," & adjTerms & "),2)"
+                wsTop.Range("M" & gtRow & ":N" & gtRow).NumberFormat = "#,##0.00": wsTop.Range("M" & gtRow & ":N" & gtRow).HorizontalAlignment = xlRight
+            End If
+        End If
+        With wsTop.Range("D" & gtRow & ":N" & gtRow)
+            .Interior.Color = RGB(243, 244, 246): .Font.Size = 11.5: .Font.Bold = True: .Font.Color = RGB(0, 0, 0)
+            .VerticalAlignment = xlCenter
+            .Borders(xlEdgeTop).LineStyle = xlContinuous: .Borders(xlEdgeTop).Weight = xlMedium: .Borders(xlEdgeTop).Color = RGB(0, 0, 0)
+            .Borders(xlEdgeBottom).LineStyle = xlDouble: .Borders(xlEdgeBottom).Weight = xlThick: .Borders(xlEdgeBottom).Color = RGB(0, 0, 0)
+        End With
+        actualTotalLtr = "M"
     Else
-        wsTop.Cells(totalRow, indentCol).Value = 0
-        wsTop.Cells(totalRow, actualTotalCol).Value = 0
+        ' MODE 1: VEHICLE-WISE SUMMARY
+        wsTop.Rows(10).RowHeight = 30.0
+        wsTop.Range("D10").Value = "SL No.": wsTop.Range("D10").HorizontalAlignment = xlCenter
+        If vehEndCol > SB_OFF + 2 Then wsTop.Range("E10:" & vehEndLtr & "10").Merge
+        wsTop.Range("E10").Value = "Gari / Vehicle No.": wsTop.Range("E10:" & vehEndLtr & "10").HorizontalAlignment = xlLeft: wsTop.Range("E10").IndentLevel = 1
+        wsTop.Cells(10, indentCol).Value = "Indents": wsTop.Cells(10, indentCol).HorizontalAlignment = xlRight
+        For p = 1 To prodCount
+            With wsTop.Cells(10, prodStartCol + p - 1)
+                .Value = prodNames(p): .HorizontalAlignment = xlRight: .WrapText = True
+            End With
+        Next p
+        wsTop.Cells(10, totQtyCol).Value = "Total Qty": wsTop.Cells(10, totQtyCol).HorizontalAlignment = xlRight
+        wsTop.Cells(10, actualTotalCol).Value = "Total Amount": wsTop.Cells(10, actualTotalCol).HorizontalAlignment = xlRight
+
+        With wsTop.Range("D10:" & maxPrintLtr & "10")
+            .Interior.Color = RGB(243, 244, 246): .Font.Size = 10.5: .Font.Bold = True: .Font.Color = RGB(0, 0, 0): .VerticalAlignment = xlCenter
+            .Borders(xlEdgeTop).LineStyle = xlContinuous: .Borders(xlEdgeTop).Weight = xlMedium: .Borders(xlEdgeTop).Color = RGB(0, 0, 0)
+            .Borders(xlEdgeBottom).LineStyle = xlContinuous: .Borders(xlEdgeBottom).Weight = xlMedium: .Borders(xlEdgeBottom).Color = RGB(0, 0, 0)
+        End With
+
+        wsTop.Rows(11).RowHeight = 17.0
+        If vehEndCol > SB_OFF + 2 Then wsTop.Range("E11:" & vehEndLtr & "11").Merge
+        wsTop.Cells(11, indentCol).Value = "Code >": wsTop.Cells(11, indentCol).HorizontalAlignment = xlRight
+        For p = 1 To prodCount
+            With wsTop.Cells(11, prodStartCol + p - 1)
+                .Value = prodCodes(p): .NumberFormat = "0": .HorizontalAlignment = xlRight
+            End With
+        Next p
+        With wsTop.Range("D11:" & maxPrintLtr & "11")
+            .Font.Size = 8.5: .Font.Color = RGB(75, 85, 99): .VerticalAlignment = xlCenter
+            .Borders(xlEdgeBottom).LineStyle = xlContinuous: .Borders(xlEdgeBottom).Weight = xlThin: .Borders(xlEdgeBottom).Color = RGB(209, 213, 219)
+        End With
+
+        If vehCount = 0 Then
+            wsTop.Rows(12).RowHeight = 26.0
+            wsTop.Range("D12:" & maxPrintLtr & "12").Merge
+            wsTop.Range("D12").Value = "No bills recorded for Customer ID '" & custStr & "' in " & targetMonth & "."
+            With wsTop.Range("D12:" & maxPrintLtr & "12")
+                .Font.Size = 9.5: .Font.Italic = True: .Font.Color = RGB(75, 85, 99): .HorizontalAlignment = xlCenter: .VerticalAlignment = xlCenter
+            End With
+            totalRow = 13: gtRow = 13
+            wsTop.Rows(totalRow).RowHeight = 25.0
+            wsTop.Range("D13:" & vehEndLtr & "13").Merge: wsTop.Range("D13").Value = "Total:": wsTop.Range("D13").IndentLevel = 1
+            wsTop.Cells(13, indentCol).Value = 0: wsTop.Cells(13, indentCol).NumberFormat = "#,##0": wsTop.Cells(13, indentCol).HorizontalAlignment = xlRight
+            wsTop.Cells(13, totQtyCol).Value = 0: wsTop.Cells(13, totQtyCol).NumberFormat = "#,##0.00": wsTop.Cells(13, totQtyCol).HorizontalAlignment = xlRight
+            wsTop.Cells(13, actualTotalCol).Value = 0: wsTop.Cells(13, actualTotalCol).NumberFormat = "#,##0.00": wsTop.Cells(13, actualTotalCol).HorizontalAlignment = xlRight
+        Else
+            For i = 1 To vehCount
+                r = 11 + i
+                wsTop.Rows(r).RowHeight = IIf(Len(vehArr(i)) > 36, 28.0, 22.0)
+                wsTop.Cells(r, "D").Value = i: wsTop.Cells(r, "D").NumberFormat = "0": wsTop.Cells(r, "D").HorizontalAlignment = xlCenter
+                If vehEndCol > SB_OFF + 2 Then wsTop.Range("E" & r & ":" & vehEndLtr & r).Merge
+                wsTop.Range("E" & r).Value = vehArr(i)
+                wsTop.Range("E" & r & ":" & vehEndLtr & r).HorizontalAlignment = xlLeft: wsTop.Range("E" & r & ":" & vehEndLtr & r).WrapText = True: wsTop.Range("E" & r).IndentLevel = 1
+                wsTop.Cells(r, indentCol).Value = vehIndCnt(i): wsTop.Cells(r, indentCol).NumberFormat = "#,##0": wsTop.Cells(r, indentCol).HorizontalAlignment = xlRight
+                For p = 1 To prodCount
+                    Dim qVal As Double
+                    qVal = qtyMatrix(i, origIdx(p))
+                    With wsTop.Cells(r, prodStartCol + p - 1)
+                        .Value = IIf(qVal > 0, qVal, ""): .NumberFormat = "#,##0.00": .HorizontalAlignment = xlRight
+                    End With
+                Next p
+                wsTop.Cells(r, totQtyCol).Value = vehTotQty(i): wsTop.Cells(r, totQtyCol).NumberFormat = "#,##0.00": wsTop.Cells(r, totQtyCol).HorizontalAlignment = xlRight
+                wsTop.Cells(r, actualTotalCol).Value = vehSupAmt(i): wsTop.Cells(r, actualTotalCol).NumberFormat = "#,##0.00": wsTop.Cells(r, actualTotalCol).HorizontalAlignment = xlRight: wsTop.Cells(r, actualTotalCol).Font.Bold = True
+                With wsTop.Range("D" & r & ":" & maxPrintLtr & r)
+                    .Font.Size = 10.5: .Font.Color = RGB(0, 0, 0): .VerticalAlignment = xlCenter
+                    If i < vehCount Then .Borders(xlEdgeBottom).LineStyle = xlContinuous: .Borders(xlEdgeBottom).Weight = xlThin: .Borders(xlEdgeBottom).Color = RGB(229, 231, 235)
+                End With
+            Next i
+            lastDataRow = 11 + vehCount
+            totalRow = lastDataRow + 1
+            wsTop.Rows(totalRow).RowHeight = 25.0
+            wsTop.Range("D" & totalRow & ":" & vehEndLtr & totalRow).Merge
+            wsTop.Range("D" & totalRow).Value = IIf(hasTaxOrDisc, "Total Supply:", "Total:")
+            wsTop.Range("D" & totalRow).HorizontalAlignment = xlLeft: wsTop.Range("D" & totalRow).IndentLevel = 1
+            wsTop.Cells(totalRow, indentCol).Formula = "=SUM(" & indentColLtr & "12:" & indentColLtr & lastDataRow & ")"
+            wsTop.Cells(totalRow, indentCol).NumberFormat = "#,##0": wsTop.Cells(totalRow, indentCol).HorizontalAlignment = xlRight
+            For p = 1 To prodCount
+                Dim pLtr As String
+                pLtr = ColNumToLetter(prodStartCol + p - 1)
+                wsTop.Cells(totalRow, prodStartCol + p - 1).Formula = "=SUM(" & pLtr & "12:" & pLtr & lastDataRow & ")"
+                wsTop.Cells(totalRow, prodStartCol + p - 1).NumberFormat = "#,##0.00": wsTop.Cells(totalRow, prodStartCol + p - 1).HorizontalAlignment = xlRight
+            Next p
+            wsTop.Cells(totalRow, totQtyCol).Formula = "=SUM(" & totQtyLtr & "12:" & totQtyLtr & lastDataRow & ")"
+            wsTop.Cells(totalRow, totQtyCol).NumberFormat = "#,##0.00": wsTop.Cells(totalRow, totQtyCol).HorizontalAlignment = xlRight
+            wsTop.Cells(totalRow, actualTotalCol).Formula = "=ROUND(SUM(" & actualTotalLtr & "12:" & actualTotalLtr & lastDataRow & "),2)"
+            wsTop.Cells(totalRow, actualTotalCol).NumberFormat = "#,##0.00": wsTop.Cells(totalRow, actualTotalCol).HorizontalAlignment = xlRight
+
+            If Not hasTaxOrDisc Then
+                gtRow = totalRow
+            Else
+                With wsTop.Range("D" & totalRow & ":" & maxPrintLtr & totalRow)
+                    .Interior.Color = RGB(243, 244, 246): .Font.Size = 11.0: .Font.Bold = True: .Font.Color = RGB(0, 0, 0): .VerticalAlignment = xlCenter
+                    .Borders(xlEdgeTop).LineStyle = xlContinuous: .Borders(xlEdgeTop).Weight = xlMedium: .Borders(xlEdgeTop).Color = RGB(0, 0, 0)
+                    .Borders(xlEdgeBottom).LineStyle = xlContinuous: .Borders(xlEdgeBottom).Weight = xlThin: .Borders(xlEdgeBottom).Color = RGB(203, 213, 225)
+                End With
+                Dim sAdjTerms As String, sCurAdjRow As Long, adjLblEnd As String
+                adjLblEnd = ColNumToLetter(actualTotalCol - 1)
+                sAdjTerms = actualTotalLtr & totalRow
+                sCurAdjRow = totalRow + 1
+                If billVatTotal > 0.001 Then
+                    wsTop.Rows(sCurAdjRow).RowHeight = 20.0
+                    wsTop.Range("D" & sCurAdjRow & ":" & adjLblEnd & sCurAdjRow).Merge: wsTop.Range("D" & sCurAdjRow).Value = "Add: VAT": wsTop.Range("D" & sCurAdjRow).HorizontalAlignment = xlRight: wsTop.Range("D" & sCurAdjRow).IndentLevel = 1
+                    wsTop.Cells(sCurAdjRow, actualTotalCol).Value = billVatTotal: wsTop.Cells(sCurAdjRow, actualTotalCol).NumberFormat = "#,##0.00": wsTop.Cells(sCurAdjRow, actualTotalCol).HorizontalAlignment = xlRight
+                    wsTop.Range("D" & sCurAdjRow & ":" & maxPrintLtr & sCurAdjRow).Font.Size = 10.5: wsTop.Range("D" & sCurAdjRow & ":" & maxPrintLtr & sCurAdjRow).VerticalAlignment = xlCenter
+                    sAdjTerms = sAdjTerms & "+" & actualTotalLtr & sCurAdjRow
+                    sCurAdjRow = sCurAdjRow + 1
+                End If
+                If billItTotal > 0.001 Then
+                    wsTop.Rows(sCurAdjRow).RowHeight = 20.0
+                    wsTop.Range("D" & sCurAdjRow & ":" & adjLblEnd & sCurAdjRow).Merge: wsTop.Range("D" & sCurAdjRow).Value = "Add: IT": wsTop.Range("D" & sCurAdjRow).HorizontalAlignment = xlRight: wsTop.Range("D" & sCurAdjRow).IndentLevel = 1
+                    wsTop.Cells(sCurAdjRow, actualTotalCol).Value = billItTotal: wsTop.Cells(sCurAdjRow, actualTotalCol).NumberFormat = "#,##0.00": wsTop.Cells(sCurAdjRow, actualTotalCol).HorizontalAlignment = xlRight
+                    wsTop.Range("D" & sCurAdjRow & ":" & maxPrintLtr & sCurAdjRow).Font.Size = 10.5: wsTop.Range("D" & sCurAdjRow & ":" & maxPrintLtr & sCurAdjRow).VerticalAlignment = xlCenter
+                    sAdjTerms = sAdjTerms & "+" & actualTotalLtr & sCurAdjRow
+                    sCurAdjRow = sCurAdjRow + 1
+                End If
+                If billDiscTotal > 0.001 Then
+                    wsTop.Rows(sCurAdjRow).RowHeight = 20.0
+                    wsTop.Range("D" & sCurAdjRow & ":" & adjLblEnd & sCurAdjRow).Merge: wsTop.Range("D" & sCurAdjRow).Value = "Less: Discount": wsTop.Range("D" & sCurAdjRow).HorizontalAlignment = xlRight: wsTop.Range("D" & sCurAdjRow).IndentLevel = 1
+                    wsTop.Cells(sCurAdjRow, actualTotalCol).Value = billDiscTotal: wsTop.Cells(sCurAdjRow, actualTotalCol).NumberFormat = "#,##0.00": wsTop.Cells(sCurAdjRow, actualTotalCol).HorizontalAlignment = xlRight
+                    wsTop.Range("D" & sCurAdjRow & ":" & maxPrintLtr & sCurAdjRow).Font.Size = 10.5: wsTop.Range("D" & sCurAdjRow & ":" & maxPrintLtr & sCurAdjRow).VerticalAlignment = xlCenter
+                    sAdjTerms = sAdjTerms & "-" & actualTotalLtr & sCurAdjRow
+                    sCurAdjRow = sCurAdjRow + 1
+                End If
+                gtRow = sCurAdjRow
+                wsTop.Rows(gtRow).RowHeight = 25.0
+                wsTop.Range("D" & gtRow & ":" & adjLblEnd & gtRow).Merge: wsTop.Range("D" & gtRow).Value = "Grand Total (Net Receivable):"
+                wsTop.Range("D" & gtRow).HorizontalAlignment = xlLeft: wsTop.Range("D" & gtRow).IndentLevel = 1
+                wsTop.Cells(gtRow, actualTotalCol).Formula = "=ROUND(MAX(0," & sAdjTerms & "),2)"
+                wsTop.Cells(gtRow, actualTotalCol).NumberFormat = "#,##0.00": wsTop.Cells(gtRow, actualTotalCol).HorizontalAlignment = xlRight
+            End If
+        End If
+        With wsTop.Range("D" & gtRow & ":" & maxPrintLtr & gtRow)
+            .Interior.Color = RGB(243, 244, 246): .Font.Size = 11.5: .Font.Bold = True: .Font.Color = RGB(0, 0, 0): .VerticalAlignment = xlCenter
+            .Borders(xlEdgeTop).LineStyle = xlContinuous: .Borders(xlEdgeTop).Weight = xlMedium: .Borders(xlEdgeTop).Color = RGB(0, 0, 0)
+            .Borders(xlEdgeBottom).LineStyle = xlDouble: .Borders(xlEdgeBottom).Weight = xlThick: .Borders(xlEdgeBottom).Color = RGB(0, 0, 0)
+        End With
     End If
-    wsTop.Cells(totalRow, indentCol).NumberFormat = "#,##0"
-    wsTop.Cells(totalRow, indentCol).HorizontalAlignment = xlRight
-    wsTop.Cells(totalRow, actualTotalCol).NumberFormat = "#,##0.00"
-    wsTop.Cells(totalRow, actualTotalCol).HorizontalAlignment = xlRight
 
-    With wsTop.Range("D" & totalRow & ":" & maxPrintLtr & totalRow)
-        .Interior.Color = RGB(243, 244, 246)
-        .Font.Size = 12.0
-        .Font.Bold = True
-        .Font.Color = RGB(0, 0, 0)
-        .VerticalAlignment = xlCenter
-        .Borders(xlEdgeTop).LineStyle = xlContinuous
-        .Borders(xlEdgeTop).Weight = xlMedium
-        .Borders(xlEdgeTop).Color = RGB(0, 0, 0)
-        .Borders(xlEdgeBottom).LineStyle = xlDouble
-        .Borders(xlEdgeBottom).Weight = xlThick
-        .Borders(xlEdgeBottom).Color = RGB(0, 0, 0)
-    End With
-    With wsTop.Range("D" & totalRow & ":" & vehEndLtr & totalRow)
-        .HorizontalAlignment = xlLeft
-        .IndentLevel = 1
-    End With
-
-    ' Amount in Words Row (2 rows below Total, full width)
+    ' Amount in Words Row (2 rows below Grand Total, full width)
     Dim wordsRow As Long
-    wordsRow = totalRow + 2
-    wsTop.Rows(totalRow + 1).RowHeight = 10.0
+    wordsRow = gtRow + 2
+    wsTop.Rows(gtRow + 1).RowHeight = 10.0
     wsTop.Rows(wordsRow).RowHeight = 24.0
     wsTop.Range("D" & wordsRow & ":E" & wordsRow).Merge
     wsTop.Range("D" & wordsRow).Value = "Amount in Words:"
     With wsTop.Range("D" & wordsRow & ":E" & wordsRow)
-        .Font.Size = 8.8
-        .Font.Bold = True
-        .Font.Color = RGB(75, 85, 99)
-        .HorizontalAlignment = xlLeft
-        .VerticalAlignment = xlCenter
-        .IndentLevel = 1
+        .Font.Size = 8.8: .Font.Bold = True: .Font.Color = RGB(75, 85, 99)
+        .HorizontalAlignment = xlLeft: .VerticalAlignment = xlCenter: .IndentLevel = 1
     End With
 
     wsTop.Range("F" & wordsRow & ":" & maxPrintLtr & wordsRow).Merge
-    wsTop.Range("F" & wordsRow).Formula = "=IF(" & actualTotalLtr & totalRow & ">0, SpellTaka(" & actualTotalLtr & totalRow & "), """")"
+    wsTop.Range("F" & wordsRow).Formula = "=IF(" & actualTotalLtr & gtRow & ">0, SpellTaka(" & actualTotalLtr & gtRow & "), """")"
     With wsTop.Range("F" & wordsRow & ":" & maxPrintLtr & wordsRow)
-        .Font.Size = 9.5
-        .Font.Bold = True
-        .Font.Italic = True
-        .Font.Color = RGB(0, 0, 0)
-        .HorizontalAlignment = xlLeft
-        .VerticalAlignment = xlCenter
-        .WrapText = True
+        .Font.Size = 9.5: .Font.Bold = True: .Font.Italic = True: .Font.Color = RGB(0, 0, 0)
+        .HorizontalAlignment = xlLeft: .VerticalAlignment = xlCenter: .WrapText = True
     End With
 
-    ' Signature & 15-day note aligned to exact full width (Note left w/ indent, Signature last 2 cols)
+    ' Signature & 15-day note aligned cleanly
     Dim sigRow As Long
     sigRow = wordsRow + 3
     wsTop.Rows(wordsRow + 1).RowHeight = 10.0
@@ -3022,13 +3293,8 @@ Public Sub GenerateDynamicTopsheet()
     wsTop.Range("D" & sigRow & ":" & ColNumToLetter(noteEndCol) & sigRow).Merge
     wsTop.Range("D" & sigRow).Value = "Note: Please verify and settle this monthly statement within 15 days of receipt."
     With wsTop.Range("D" & sigRow & ":" & ColNumToLetter(noteEndCol) & sigRow)
-        .Font.Size = 9.0
-        .Font.Italic = True
-        .Font.Color = RGB(75, 85, 99)
-        .HorizontalAlignment = xlLeft
-        .VerticalAlignment = xlCenter
-        .WrapText = True
-        .IndentLevel = 1
+        .Font.Size = 9.0: .Font.Italic = True: .Font.Color = RGB(75, 85, 99)
+        .HorizontalAlignment = xlLeft: .VerticalAlignment = xlCenter: .WrapText = True: .IndentLevel = 1
     End With
 
     Dim sigStartCol As Long
@@ -3036,25 +3302,20 @@ Public Sub GenerateDynamicTopsheet()
     wsTop.Range(ColNumToLetter(sigStartCol) & sigRow & ":" & maxPrintLtr & sigRow).Merge
     wsTop.Range(ColNumToLetter(sigStartCol) & sigRow).Value = "Authorized Signature"
     With wsTop.Range(ColNumToLetter(sigStartCol) & sigRow & ":" & maxPrintLtr & sigRow)
-        .Font.Size = 11.0
-        .Font.Bold = True
-        .Font.Color = RGB(0, 0, 0)
-        .HorizontalAlignment = xlCenter
-        .VerticalAlignment = xlCenter
-        .Borders(xlEdgeTop).LineStyle = xlContinuous
-        .Borders(xlEdgeTop).Weight = xlMedium
-        .Borders(xlEdgeTop).Color = RGB(0, 0, 0)
+        .Font.Size = 11.0: .Font.Bold = True: .Font.Color = RGB(0, 0, 0)
+        .HorizontalAlignment = xlCenter: .VerticalAlignment = xlCenter
+        .Borders(xlEdgeTop).LineStyle = xlContinuous: .Borders(xlEdgeTop).Weight = xlMedium: .Borders(xlEdgeTop).Color = RGB(0, 0, 0)
     End With
 
     Application.Calculation = prevCalc
     Application.Calculate
-    wsTop.Range("D10:W150").Locked = True
-    wsTop.Range("D10:W150").FormulaHidden = True
+    wsTop.Range("D10:W600").Locked = True
+    wsTop.Range("D10:W600").FormulaHidden = True
 
     With wsTop.PageSetup
         .PrintArea = "$D$3:$" & maxPrintLtr & "$" & sigRow
         .PaperSize = xlPaperA4
-        .Orientation = xlLandscape
+        .Orientation = useOrient
         .Zoom = False
         .FitToPagesWide = 1
         If sigRow <= 42 Then
@@ -3062,7 +3323,7 @@ Public Sub GenerateDynamicTopsheet()
             .PrintTitleRows = ""
         Else
             .FitToPagesTall = False
-            .PrintTitleRows = "$3:$11"
+            .PrintTitleRows = "$3:$10"
         End If
         .CenterHorizontally = True
         .BlackAndWhite = True
@@ -3075,41 +3336,33 @@ Public Sub GenerateDynamicTopsheet()
     End With
     ApplyBrandPrintFooter wsTop
 
-    ' Keep non-print action buttons unclipped, sized generously, and immediately outside PrintArea
+    ' Keep non-print Mode Toggle & action buttons immediately outside PrintArea
     Dim btnX As Double
     btnX = wsTop.Columns(maxPrintCol + 1).Left + 10#
     On Error Resume Next
+    With wsTop.Shapes("btnTopsheetMode")
+        .Left = btnX: .Top = wsTop.Rows(6).Top + 1#: .Width = 148#: .Height = 23#
+        .Placement = xlFreeFloating: .DrawingObject.PrintObject = False
+        .TextFrame2.TextRange.Text = IIf(reportMode = "DETAIL", "Mode: Indent Detail (Switch)", "Mode: Vehicle Summary (Switch)")
+    End With
     With wsTop.Shapes("btnGenerateTopsheet")
-        .Left = btnX
-        .Top = wsTop.Rows(8).Top + 0.5
-        .Width = 132#
-        .Height = 23#
-        .Placement = xlFreeFloating
-        .DrawingObject.PrintObject = False
+        .Left = btnX: .Top = wsTop.Rows(8).Top + 0.5: .Width = 148#: .Height = 23#
+        .Placement = xlFreeFloating: .DrawingObject.PrintObject = False
     End With
     With wsTop.Shapes("btnPrintTopsheet")
-        .Left = btnX
-        .Top = wsTop.Rows(10).Top + 2#
-        .Width = 132#
-        .Height = 24#
-        .Placement = xlFreeFloating
-        .DrawingObject.PrintObject = False
+        .Left = btnX: .Top = wsTop.Rows(10).Top + 2#: .Width = 148#: .Height = 24#
+        .Placement = xlFreeFloating: .DrawingObject.PrintObject = False
     End With
     On Error GoTo ErrHandler
 
-    If wasProtTop Then
-        modSecurity.ProtectSheetUIOnly wsTop
-    End If
-
+    If wasProtTop Then modSecurity.ProtectSheetUIOnly wsTop
     Application.EnableEvents = prevEvents
     Application.ScreenUpdating = prevScreen
     Exit Sub
 
 ErrHandler:
     On Error Resume Next
-    If Not wsTop Is Nothing And wasProtTop And Not wsTop.ProtectContents Then
-        modSecurity.ProtectSheetUIOnly wsTop
-    End If
+    If Not wsTop Is Nothing And wasProtTop And Not wsTop.ProtectContents Then modSecurity.ProtectSheetUIOnly wsTop
     Application.Calculation = xlCalculationAutomatic
     Application.EnableEvents = True
     Application.ScreenUpdating = True
@@ -3210,9 +3463,9 @@ Public Sub RestoreInputHighlights(ByVal ws As Worksheet)
         Dim wasProtMemo As Boolean
         wasProtMemo = modSecurity.UnprotectSheetTemp(ws)
         SyncMemoDiscountRowVisibility ws
-        ws.Range("M11:N14").Interior.Color = RGB(232, 238, 245) ' Locked non-input Pearl Slate
+        ws.Range("M11:N15,D20:N34,F35:G35").Interior.Color = RGB(255, 255, 255)
         ws.Range("L36:L37").Interior.Color = RGB(255, 255, 255)
-        ws.Range("M15:N15,E20:K34,P20:P34,F35:G35,R43:S43").Interior.Color = yellowCol
+        ws.Range("P20:P34,R37:S37,R43:S43").Interior.Color = yellowCol
         modSecurity.RestoreSheetUIOnly ws, wasProtMemo
     ElseIf ws.Name = "04_Topsheet" Then
         ws.Range("E8,L8,N8").Interior.Color = yellowCol
@@ -3317,9 +3570,11 @@ Public Sub PrintTopsheetPreview()
 
     PrepareForCleanPrint wsTop
     Application.Calculate
+    Dim topsheetOrient As Long
+    topsheetOrient = wsTop.PageSetup.Orientation
     With wsTop.PageSetup
         .PaperSize = xlPaperA4
-        .Orientation = xlLandscape
+        .Orientation = topsheetOrient
         .Zoom = False
         .FitToPagesWide = 1
         .CenterHorizontally = True
@@ -3423,26 +3678,23 @@ End Sub
 
 
 Private Sub ClearMemoInputs(ByVal wsMemo As Worksheet)
-    Dim r As Long
     wsMemo.Range("M11").MergeArea.ClearContents
     wsMemo.Range("M12").MergeArea.ClearContents
     wsMemo.Range("M13").MergeArea.ClearContents
     wsMemo.Range("M15").MergeArea.ClearContents
-    wsMemo.Range("F35").MergeArea.ClearContents
-    For r = 20 To 34
-        wsMemo.Cells(r, "E").MergeArea.ClearContents
-        wsMemo.Cells(r, "H").MergeArea.ClearContents
-    Next r
+    If StrComp(Trim(CStr(wsMemo.Range("T8").Value & "")), "HIDDEN", vbTextCompare) = 0 Then
+        wsMemo.Range("T9").Value = 0
+    Else
+        wsMemo.Range("F35").MergeArea.ClearContents
+    End If
+    wsMemo.Range("E20:J34").ClearContents
     wsMemo.Range("K20:K34").ClearContents
     wsMemo.Range("P20:P34").ClearContents
     wsMemo.Range("L36:L37").Value = 0
     wsMemo.Range("R43").Value = 0
     wsMemo.Range("R7").MergeArea.ClearContents
-    If Trim(CStr(wsMemo.Range("R37").Value & "")) = "" Then
-        wsMemo.Range("R37").Value = "ACC-01"
-    End If
-    RefreshMemoOwnerInspector
-    SyncMemoDiscountRowVisibility wsMemo
+    wsMemo.Range("T9").Value = 0
+    StageClearIndents wsMemo
 End Sub
 
 
@@ -3712,7 +3964,7 @@ ErrHandler:
 End Sub
 
 
-Public Sub ApplyCustomerToCreditMemo(ByVal custIdVal As Variant)
+Public Sub ApplyCustomerToCreditMemo(ByVal custIdVal As Variant, Optional ByVal selectedVeh As String = "")
     On Error GoTo ErrHandler
     Dim wsMemo As Worksheet
     Set wsMemo = ThisWorkbook.Worksheets("03_Credit_Memo")
@@ -3729,7 +3981,13 @@ Public Sub ApplyCustomerToCreditMemo(ByVal custIdVal As Variant)
     End If
     Dim newCust As String
     newCust = Trim(CStr(wsMemo.Range("M11").Value & ""))
-    If StrComp(prevCust, newCust, vbTextCompare) <> 0 Then
+    selectedVeh = Trim(selectedVeh)
+    If selectedVeh <> "" Then
+        wsMemo.Range("M15").Value = selectedVeh
+        If StrComp(prevCust, newCust, vbTextCompare) <> 0 Then
+            wsMemo.Range("R7").MergeArea.ClearContents
+        End If
+    ElseIf StrComp(prevCust, newCust, vbTextCompare) <> 0 Then
         wsMemo.Range("M15").MergeArea.ClearContents
         wsMemo.Range("R7").MergeArea.ClearContents
     End If
@@ -3741,9 +3999,10 @@ Public Sub ApplyCustomerToCreditMemo(ByVal custIdVal As Variant)
     SyncCustomerTaxRates
     SyncMemoVehicleDropdown
     Application.Calculate
+    AdjustMemoWrapRowHeights wsMemo
     wsMemo.Activate
     wsMemo.Range("M15").Select
-    modSecurity.LogAudit "CreditMemo", "MEMO_CUSTOMER_SELECTED", "Cust:" & newCust
+    modSecurity.LogAudit "CreditMemo", "MEMO_CUSTOMER_SELECTED", "Cust:" & newCust & IIf(selectedVeh <> "", " | Veh:" & selectedVeh, "")
     Exit Sub
 ErrHandler:
     Dim errNumCust As Long, errDescCust As String
@@ -4087,6 +4346,83 @@ Public Function MergeItemsIntoExistingBill(ByVal targetMemo As String, ByRef new
         nextItemRow = nextItemRow + 1
     Next itemSeq
 
+    ' Append newly merged items cleanly to granular 20_Indent_DB without deleting existing memo indents
+    Dim wsIndM As Worksheet
+    On Error Resume Next
+    Set wsIndM = ThisWorkbook.Worksheets("20_Indent_DB")
+    On Error GoTo ErrHandler
+    If Not wsIndM Is Nothing Then
+        Dim wasProtIndM As Boolean
+        wasProtIndM = wsIndM.ProtectContents
+        If wasProtIndM Then wsIndM.Unprotect modSecurity.SHEET_PASS()
+        Dim lastIM As Long, maxSerM As Long, nextIM As Long
+        lastIM = wsIndM.Cells(wsIndM.Rows.Count, "B").End(xlUp).Row
+        maxSerM = 0
+        For r = 7 To lastIM
+            If StrComp(Trim(CStr(wsIndM.Cells(r, "B").Value & "")), Trim(targetMemo), vbTextCompare) = 0 Then
+                If Val(wsIndM.Cells(r, "C").Value) > maxSerM Then maxSerM = Val(wsIndM.Cells(r, "C").Value)
+            End If
+        Next r
+        nextIM = lastIM + 1
+        If nextIM < 7 Then nextIM = 7
+
+        ' Prefer exact granular staged rows from Credit Memo U7:AD600 when available
+        Dim lastStgM As Long, usedStgM As Long
+        lastStgM = wsMemo.Cells(wsMemo.Rows.Count, "U").End(xlUp).Row
+        usedStgM = 0
+        If lastStgM >= 7 Then
+            Dim srM As Long
+            For srM = 7 To lastStgM
+                If Trim(CStr(wsMemo.Cells(srM, "Z").Value & "")) <> "" And Val(wsMemo.Cells(srM, "AB").Value) > 0 Then
+                    maxSerM = maxSerM + 1
+                    usedStgM = usedStgM + 1
+                    wsIndM.Cells(nextIM, "A").Value = Trim(targetMemo) & "-I" & Format(maxSerM, "000")
+                    wsIndM.Cells(nextIM, "B").Value = Trim(targetMemo)
+                    wsIndM.Cells(nextIM, "C").Value = maxSerM
+                    wsIndM.Cells(nextIM, "D").Value = wsMemo.Cells(srM, "V").Value
+                    wsIndM.Cells(nextIM, "E").Value = wsReg.Cells(regRow, "G").Value
+                    wsIndM.Cells(nextIM, "F").Value = Trim(CStr(wsMemo.Cells(srM, "W").Value & ""))
+                    wsIndM.Cells(nextIM, "G").Value = Trim(CStr(wsMemo.Cells(srM, "X").Value & ""))
+                    wsIndM.Cells(nextIM, "H").Value = wsMemo.Cells(srM, "Y").Value
+                    wsIndM.Cells(nextIM, "I").Value = Trim(CStr(wsMemo.Cells(srM, "Z").Value & ""))
+                    wsIndM.Cells(nextIM, "J").Value = Trim(CStr(wsMemo.Cells(srM, "AA").Value & ""))
+                    wsIndM.Cells(nextIM, "K").Value = CDbl(wsMemo.Cells(srM, "AB").Value)
+                    wsIndM.Cells(nextIM, "L").Value = CDbl(wsMemo.Cells(srM, "AC").Value)
+                    wsIndM.Cells(nextIM, "M").Formula = "=ROUND(K" & nextIM & "*L" & nextIM & ",2)"
+                    wsIndM.Cells(nextIM, "N").NumberFormat = "@"
+                    wsIndM.Cells(nextIM, "N").Value = billMonthTxt
+                    wsIndM.Cells(nextIM, "O").Value = UCase(Trim(CStr(wsMemo.Cells(srM, "Z").Value & ""))) & "|" & Format(Val(wsMemo.Cells(srM, "AC").Value), "0.00")
+                    nextIM = nextIM + 1
+                End If
+            Next srM
+        End If
+        If usedStgM = 0 Then
+            For k = 1 To newCount
+                If Trim(newNames(k)) <> "" And newQtys(k) > 0 Then
+                    maxSerM = maxSerM + 1
+                    wsIndM.Cells(nextIM, "A").Value = Trim(targetMemo) & "-I" & Format(maxSerM, "000")
+                    wsIndM.Cells(nextIM, "B").Value = Trim(targetMemo)
+                    wsIndM.Cells(nextIM, "C").Value = maxSerM
+                    wsIndM.Cells(nextIM, "D").Value = wsReg.Cells(regRow, "E").Value
+                    wsIndM.Cells(nextIM, "E").Value = wsReg.Cells(regRow, "G").Value
+                    wsIndM.Cells(nextIM, "F").Value = IIf(Trim(newVeh) <> "", Trim(newVeh), mergedVeh)
+                    wsIndM.Cells(nextIM, "G").Value = "MRG-" & Format(maxSerM, "00")
+                    If dictProdCode.Exists(Trim(newNames(k))) Then wsIndM.Cells(nextIM, "H").Value = dictProdCode(Trim(newNames(k))) Else wsIndM.Cells(nextIM, "H").Value = ""
+                    wsIndM.Cells(nextIM, "I").Value = Trim(newNames(k))
+                    wsIndM.Cells(nextIM, "J").Value = Trim(newDescs(k))
+                    wsIndM.Cells(nextIM, "K").Value = newQtys(k)
+                    wsIndM.Cells(nextIM, "L").Value = newRates(k)
+                    wsIndM.Cells(nextIM, "M").Formula = "=ROUND(K" & nextIM & "*L" & nextIM & ",2)"
+                    wsIndM.Cells(nextIM, "N").NumberFormat = "@"
+                    wsIndM.Cells(nextIM, "N").Value = billMonthTxt
+                    wsIndM.Cells(nextIM, "O").Value = UCase(Trim(newNames(k))) & "|" & Format(newRates(k), "0.00")
+                    nextIM = nextIM + 1
+                End If
+            Next k
+        End If
+        If wasProtIndM Then modSecurity.ProtectSheetUIOnly wsIndM
+    End If
+
     If wasProtReg Then
         modSecurity.ProtectSheetUIOnly wsReg
     End If
@@ -4140,6 +4476,586 @@ ErrHandler:
 End Sub
 
 
+Public Sub StageClearIndents(ByVal wsMemo As Worksheet)
+    On Error Resume Next
+    If Not wsMemo Is Nothing Then wsMemo.Range("U7:AD600").ClearContents
+End Sub
+
+
+Public Sub StageAppendIndent(ByVal wsMemo As Worksheet, ByVal dtVal As Variant, ByVal vehNo As String, _
+                             ByVal indentNoTxt As String, ByVal prodCode As Variant, ByVal prodName As String, _
+                             ByVal descTxt As String, ByVal qtyVal As Double, ByVal priceVal As Double, ByVal memoRowNum As Long)
+    On Error Resume Next
+    If wsMemo Is Nothing Then Exit Sub
+    Dim lastU As Long, nextU As Long, maxSer As Long, rU As Long
+    lastU = wsMemo.Cells(wsMemo.Rows.Count, "U").End(xlUp).Row
+    maxSer = 0
+    If lastU >= 7 Then
+        For rU = 7 To lastU
+            If Val(wsMemo.Cells(rU, "U").Value) > maxSer Then maxSer = Val(wsMemo.Cells(rU, "U").Value)
+        Next rU
+    End If
+    nextU = lastU + 1
+    If nextU < 7 Then nextU = 7
+    wsMemo.Cells(nextU, "U").Value = maxSer + 1
+    wsMemo.Cells(nextU, "V").Value = dtVal
+    wsMemo.Cells(nextU, "W").Value = Trim(vehNo)
+    wsMemo.Cells(nextU, "X").Value = Trim(indentNoTxt)
+    wsMemo.Cells(nextU, "Y").Value = prodCode
+    wsMemo.Cells(nextU, "Z").Value = Trim(prodName)
+    wsMemo.Cells(nextU, "AA").Value = Trim(descTxt)
+    wsMemo.Cells(nextU, "AB").Value = qtyVal
+    wsMemo.Cells(nextU, "AC").Value = Round(priceVal, 2)
+    wsMemo.Cells(nextU, "AD").Value = memoRowNum
+End Sub
+
+
+Private Sub CommitStagedIndentsToDB(ByVal wsMemo As Worksheet, ByVal memoNo As String, ByVal billDate As Date, _
+                                    ByVal custIdVal As Variant, ByVal defVeh As String, ByVal billMonth As String)
+    On Error GoTo ErrHandler
+    Dim wsInd As Worksheet
+    On Error Resume Next
+    Set wsInd = ThisWorkbook.Worksheets("20_Indent_DB")
+    On Error GoTo ErrHandler
+    If wsInd Is Nothing Then Exit Sub
+
+    Dim wasProtInd As Boolean
+    wasProtInd = wsInd.ProtectContents
+    If wasProtInd Then wsInd.Unprotect modSecurity.SHEET_PASS()
+
+    ' Delete old rows for this memoNo in 20_Indent_DB
+    Dim lastInd As Long, ri As Long
+    lastInd = wsInd.Cells(wsInd.Rows.Count, "B").End(xlUp).Row
+    If lastInd >= 7 Then
+        For ri = lastInd To 7 Step -1
+            If StrComp(Trim(CStr(wsInd.Cells(ri, "B").Value & "")), memoNo, vbTextCompare) = 0 Then
+                wsInd.Rows(ri).Delete xlShiftUp
+            End If
+        Next ri
+    End If
+
+    Dim nextInd As Long, seqNo As Long
+    nextInd = wsInd.Cells(wsInd.Rows.Count, "B").End(xlUp).Row + 1
+    If nextInd < 7 Then nextInd = 7
+    seqNo = 0
+
+    ' Reconcile staged granular indents per memo row (20..34) so manual cell edits never create mismatch
+    Dim lastStg As Long, rMemo As Long, sr As Long
+    lastStg = wsMemo.Cells(wsMemo.Rows.Count, "U").End(xlUp).Row
+    For rMemo = 20 To 34
+        Dim mProd As String
+        mProd = Trim(CStr(wsMemo.Cells(rMemo, "E").Value & ""))
+        If mProd <> "" Then
+            wsMemo.Range("Q" & rMemo & ",L" & rMemo & ",M" & rMemo).Calculate
+            Dim mCode As Variant, mDesc As String, mQty As Double, mRate As Double, mAmt As Double
+            mCode = wsMemo.Cells(rMemo, "D").Value
+            mDesc = Trim(CStr(wsMemo.Cells(rMemo, "H").Value & ""))
+            mQty = Val(wsMemo.Cells(rMemo, "K").Value)
+            mRate = Round(Val(wsMemo.Cells(rMemo, "L").Value), 2)
+            mAmt = Round(mQty * mRate, 2)
+
+            Dim rowStgSum As Double, rowStgCnt As Long
+            rowStgSum = 0#
+            rowStgCnt = 0
+            If lastStg >= 7 Then
+                For sr = 7 To lastStg
+                    If CLng(Val(wsMemo.Cells(sr, "AD").Value)) = rMemo And _
+                       StrComp(Trim(CStr(wsMemo.Cells(sr, "Z").Value & "")), mProd, vbTextCompare) = 0 Then
+                        rowStgCnt = rowStgCnt + 1
+                        rowStgSum = rowStgSum + Round(Val(wsMemo.Cells(sr, "AB").Value) * Val(wsMemo.Cells(sr, "AC").Value), 2)
+                    End If
+                Next sr
+            End If
+
+            If rowStgCnt > 0 And Abs(rowStgSum - mAmt) <= 0.05 Then
+                For sr = 7 To lastStg
+                    If CLng(Val(wsMemo.Cells(sr, "AD").Value)) = rMemo And _
+                       StrComp(Trim(CStr(wsMemo.Cells(sr, "Z").Value & "")), mProd, vbTextCompare) = 0 Then
+                        seqNo = seqNo + 1
+                        wsInd.Cells(nextInd, "A").Value = memoNo & "-I" & Format(seqNo, "000")
+                        wsInd.Cells(nextInd, "B").Value = memoNo
+                        wsInd.Cells(nextInd, "C").Value = seqNo
+                        wsInd.Cells(nextInd, "D").Value = IIf(IsDate(wsMemo.Cells(sr, "V").Value), wsMemo.Cells(sr, "V").Value, billDate)
+                        wsInd.Cells(nextInd, "E").Value = custIdVal
+                        wsInd.Cells(nextInd, "F").Value = IIf(Trim(CStr(wsMemo.Cells(sr, "W").Value & "")) <> "", Trim(CStr(wsMemo.Cells(sr, "W").Value & "")), defVeh)
+                        wsInd.Cells(nextInd, "G").Value = Trim(CStr(wsMemo.Cells(sr, "X").Value & ""))
+                        wsInd.Cells(nextInd, "H").Value = IIf(Trim(CStr(wsMemo.Cells(sr, "Y").Value & "")) <> "", wsMemo.Cells(sr, "Y").Value, mCode)
+                        wsInd.Cells(nextInd, "I").Value = mProd
+                        wsInd.Cells(nextInd, "J").Value = Trim(CStr(wsMemo.Cells(sr, "AA").Value & ""))
+                        wsInd.Cells(nextInd, "K").Value = CDbl(wsMemo.Cells(sr, "AB").Value)
+                        wsInd.Cells(nextInd, "L").Value = Round(Val(wsMemo.Cells(sr, "AC").Value), 2)
+                        wsInd.Cells(nextInd, "M").Formula = "=ROUND(K" & nextInd & "*L" & nextInd & ",2)"
+                        wsInd.Cells(nextInd, "N").NumberFormat = "@"
+                        wsInd.Cells(nextInd, "N").Value = billMonth
+                        wsInd.Cells(nextInd, "O").Value = UCase(mProd) & "|" & Format(Round(Val(wsMemo.Cells(sr, "AC").Value), 2), "0.00")
+                        nextInd = nextInd + 1
+                    End If
+                Next sr
+            Else
+                seqNo = seqNo + 1
+                wsInd.Cells(nextInd, "A").Value = memoNo & "-I" & Format(seqNo, "000")
+                wsInd.Cells(nextInd, "B").Value = memoNo
+                wsInd.Cells(nextInd, "C").Value = seqNo
+                wsInd.Cells(nextInd, "D").Value = billDate
+                wsInd.Cells(nextInd, "E").Value = custIdVal
+                wsInd.Cells(nextInd, "F").Value = defVeh
+                wsInd.Cells(nextInd, "G").Value = "SLIP-" & Format(seqNo, "00")
+                wsInd.Cells(nextInd, "H").Value = mCode
+                wsInd.Cells(nextInd, "I").Value = mProd
+                wsInd.Cells(nextInd, "J").Value = mDesc
+                wsInd.Cells(nextInd, "K").Value = mQty
+                wsInd.Cells(nextInd, "L").Value = mRate
+                wsInd.Cells(nextInd, "M").Formula = "=ROUND(K" & nextInd & "*L" & nextInd & ",2)"
+                wsInd.Cells(nextInd, "N").NumberFormat = "@"
+                wsInd.Cells(nextInd, "N").Value = billMonth
+                wsInd.Cells(nextInd, "O").Value = UCase(mProd) & "|" & Format(mRate, "0.00")
+                nextInd = nextInd + 1
+            End If
+        End If
+    Next rMemo
+
+    If wasProtInd Then modSecurity.ProtectSheetUIOnly wsInd
+    Exit Sub
+ErrHandler:
+    On Error Resume Next
+    If Not wsInd Is Nothing And wasProtInd Then modSecurity.ProtectSheetUIOnly wsInd
+End Sub
+
+
+Private Sub LoadIndentsFromDBToStage(ByVal wsMemo As Worksheet, ByVal memoNo As String)
+    On Error Resume Next
+    StageClearIndents wsMemo
+    Dim wsInd As Worksheet
+    Set wsInd = ThisWorkbook.Worksheets("20_Indent_DB")
+    If wsInd Is Nothing Then Exit Sub
+
+    Dim lastInd As Long, ri As Long, rM As Long
+    lastInd = wsInd.Cells(wsInd.Rows.Count, "B").End(xlUp).Row
+    If lastInd < 7 Then Exit Sub
+
+    For ri = 7 To lastInd
+        If StrComp(Trim(CStr(wsInd.Cells(ri, "B").Value & "")), memoNo, vbTextCompare) = 0 Then
+            Dim pNm As String, rVal As Double, matchedRow As Long
+            pNm = Trim(CStr(wsInd.Cells(ri, "I").Value & ""))
+            rVal = Round(Val(wsInd.Cells(ri, "L").Value), 2)
+            matchedRow = 20
+            For rM = 20 To 34
+                If StrComp(Trim(CStr(wsMemo.Cells(rM, "E").Value & "")), pNm, vbTextCompare) = 0 Then
+                    wsMemo.Range("Q" & rM & ",L" & rM).Calculate
+                    If Abs(Round(Val(wsMemo.Cells(rM, "L").Value), 2) - rVal) <= 0.005 Then
+                        matchedRow = rM
+                        Exit For
+                    End If
+                    matchedRow = rM
+                End If
+            Next rM
+            StageAppendIndent wsMemo, wsInd.Cells(ri, "D").Value, CStr(wsInd.Cells(ri, "F").Value & ""), _
+                CStr(wsInd.Cells(ri, "G").Value & ""), wsInd.Cells(ri, "H").Value, pNm, _
+                CStr(wsInd.Cells(ri, "J").Value & ""), Val(wsInd.Cells(ri, "K").Value), rVal, matchedRow
+        End If
+    Next ri
+End Sub
+
+
+Public Function AddMemoIndentEntry(ByVal qtyVal As Double, ByVal prodName As String, _
+                                   Optional ByVal indentNoTxt As String = "", _
+                                   Optional ByVal descTxt As String = "", _
+                                   Optional ByVal priceOverride As Variant, _
+                                   Optional ByVal keepSeparateRow As Boolean = False, _
+                                   Optional ByRef statusOut As String = "", _
+                                   Optional ByVal itemVehNo As String = "") As Boolean
+    On Error GoTo ErrHandler
+    AddMemoIndentEntry = False
+    statusOut = ""
+    If Not modSecurity.HasPermission("Can_Create_Bill") Then Exit Function
+
+    prodName = Trim(prodName)
+    indentNoTxt = Trim(indentNoTxt)
+    descTxt = Trim(descTxt)
+    If prodName = "" Then
+        statusOut = "Product Name is required."
+        Exit Function
+    End If
+    If qtyVal <= 0 Then
+        statusOut = "Quantity must be greater than 0."
+        Exit Function
+    End If
+
+    Dim wsMemo As Worksheet, wsProd As Worksheet, wsItems As Worksheet
+    Set wsMemo = ThisWorkbook.Worksheets("03_Credit_Memo")
+    Set wsProd = ThisWorkbook.Worksheets("09_Product_Master")
+    Set wsItems = ThisWorkbook.Worksheets("07_Bill_Items_DB")
+
+    Dim memoNo As String
+    memoNo = Trim(CStr(wsMemo.Range("M12").Value & ""))
+    If memoNo <> "" Then
+        Dim lastIt As Long, ri As Long, dbCnt As Long
+        lastIt = wsItems.Cells(wsItems.Rows.Count, "E").End(xlUp).Row
+        dbCnt = 0
+        For ri = 7 To lastIt
+            If StrComp(Trim(CStr(wsItems.Cells(ri, "E").Value & "")), memoNo, vbTextCompare) = 0 Then dbCnt = dbCnt + 1
+        Next ri
+        If dbCnt > 15 Then
+            statusOut = "Blocked: Memo already has >15 items in DB."
+            Exit Function
+        End If
+    End If
+
+    ' Resolve product code, status & standard price from 09_Product_Master
+    Dim tblProd As ListObject, rp As Long, foundProd As Boolean, pStat As String, stdPrice As Double, prodCodeVal As Variant
+    Set tblProd = wsProd.ListObjects("tblProducts")
+    foundProd = False
+    pStat = "Active"
+    stdPrice = 0#
+    prodCodeVal = ""
+    If Not tblProd.DataBodyRange Is Nothing Then
+        For rp = 1 To tblProd.DataBodyRange.Rows.Count
+            If StrComp(Trim(CStr(tblProd.DataBodyRange.Cells(rp, 2).Value & "")), prodName, vbTextCompare) = 0 Then
+                foundProd = True
+                prodCodeVal = tblProd.DataBodyRange.Cells(rp, 1).Value
+                pStat = Trim(CStr(tblProd.DataBodyRange.Cells(rp, 6).Value & ""))
+                stdPrice = Val(tblProd.DataBodyRange.Cells(rp, 5).Value)
+                Exit For
+            End If
+        Next rp
+    End If
+    If Not foundProd Then
+        statusOut = "Product '" & prodName & "' not found in 09_Product_Master."
+        Exit Function
+    End If
+    If StrComp(pStat, "Inactive", vbTextCompare) = 0 Then
+        statusOut = "Product '" & prodName & "' is INACTIVE in 09_Product_Master."
+        Exit Function
+    End If
+
+    Dim priceVal As Double
+    If IsMissing(priceOverride) Or IsEmpty(priceOverride) Or Trim(CStr(priceOverride & "")) = "" Then
+        priceVal = Round(stdPrice, 2)
+    ElseIf IsNumeric(priceOverride) And Val(priceOverride) >= 0 Then
+        priceVal = Round(CDbl(priceOverride), 2)
+    Else
+        statusOut = "Invalid Unit Price."
+        Exit Function
+    End If
+
+    Dim prevEvents As Boolean, prevCalc As XlCalculation, wasProt As Boolean
+    prevEvents = Application.EnableEvents
+    prevCalc = Application.Calculation
+    wasProt = modSecurity.UnprotectSheetTemp(wsMemo)
+    Application.EnableEvents = False
+    Application.Calculation = xlCalculationManual
+
+    ' Price-Aware Auto-Merge Rule:
+    ' Only merge when keepSeparateRow = False AND BOTH Product Name AND Unit Price match!
+    Dim r As Long, matchRow As Long, emptyRow As Long
+    matchRow = 0
+    emptyRow = 0
+    For r = 20 To 34
+        Dim rpNm As String
+        rpNm = Trim(CStr(wsMemo.Cells(r, "E").Value & ""))
+        If rpNm <> "" Then
+            If Not keepSeparateRow And matchRow = 0 And StrComp(rpNm, prodName, vbTextCompare) = 0 Then
+                wsMemo.Range("Q" & r & ",L" & r).Calculate
+                Dim rowEffPrice As Double
+                rowEffPrice = Round(Val(wsMemo.Cells(r, "L").Value), 2)
+                If Abs(rowEffPrice - priceVal) <= 0.005 Then
+                    matchRow = r
+                End If
+            End If
+        ElseIf emptyRow = 0 Then
+            emptyRow = r
+        End If
+    Next r
+
+    Dim writeRow As Long, newQty As Double, prevDesc As String, combinedDesc As String
+    If matchRow > 0 And Not keepSeparateRow Then
+        writeRow = matchRow
+        newQty = Val(wsMemo.Cells(writeRow, "K").Value) + qtyVal
+        wsMemo.Cells(writeRow, "K").Value = newQty
+        prevDesc = Trim(CStr(wsMemo.Cells(writeRow, "H").Value & ""))
+        If descTxt <> "" Then
+            If prevDesc = "" Then
+                combinedDesc = descTxt
+            ElseIf InStr(1, prevDesc, descTxt, vbTextCompare) = 0 Then
+                combinedDesc = prevDesc & ", " & descTxt
+            Else
+                combinedDesc = prevDesc
+            End If
+            wsMemo.Cells(writeRow, "H").Value = combinedDesc
+        End If
+        wsMemo.Range("Q" & writeRow).Calculate
+        stdPrice = Round(Val(wsMemo.Range("Q" & writeRow).Value), 2)
+        If Abs(priceVal - stdPrice) > 0.005 Then
+            wsMemo.Cells(writeRow, "P").Value = priceVal
+        Else
+            wsMemo.Cells(writeRow, "P").ClearContents
+        End If
+        statusOut = "Merged: " & prodName & " @ " & Format(priceVal, "#,##0.00") & " (Qty: " & Format(newQty, "#,##0.00") & ")"
+    Else
+        If emptyRow = 0 Then
+            modSecurity.RestoreSheetUIOnly wsMemo, wasProt
+            Application.Calculation = prevCalc
+            Application.EnableEvents = prevEvents
+            statusOut = "Maximum 15 display rows per Credit Memo reached."
+            Exit Function
+        End If
+        writeRow = emptyRow
+        wsMemo.Cells(writeRow, "E").Value = prodName
+        ' Credit Memo DESCRIPTION (H:J) strictly shows Bill Description, NOT Indent/Slip No.
+        wsMemo.Cells(writeRow, "H").Value = descTxt
+        wsMemo.Cells(writeRow, "K").Value = qtyVal
+        wsMemo.Range("Q" & writeRow).Calculate
+        stdPrice = Round(Val(wsMemo.Range("Q" & writeRow).Value), 2)
+        If Abs(priceVal - stdPrice) > 0.005 Then
+            wsMemo.Cells(writeRow, "P").Value = priceVal
+        Else
+            wsMemo.Cells(writeRow, "P").ClearContents
+        End If
+        statusOut = "Added Line #" & (writeRow - 19) & ": " & prodName & " @ " & Format(priceVal, "#,##0.00") & " (Qty: " & Format(qtyVal, "#,##0.00") & ")"
+    End If
+
+    ' Record granular indent row cleanly for 20_Indent_DB & 04_Topsheet
+    Dim indDt As Variant, indVeh As String
+    indDt = IIf(IsDate(wsMemo.Range("M13").Value), wsMemo.Range("M13").Value, Date)
+    indVeh = Trim(itemVehNo)
+    If indVeh = "" Then
+        Dim hdrV As String
+        hdrV = Trim(CStr(wsMemo.Range("M15").Value & ""))
+        If hdrV <> "" And InStr(1, hdrV, "Multiple", vbTextCompare) = 0 Then
+            indVeh = hdrV
+        End If
+    End If
+    StageAppendIndent wsMemo, indDt, indVeh, indentNoTxt, prodCodeVal, prodName, descTxt, qtyVal, priceVal, writeRow
+
+    ' Increment Total Indent counter without losing custom values (respecting hidden T9 stash)
+    If StrComp(Trim(CStr(wsMemo.Range("T8").Value & "")), "HIDDEN", vbTextCompare) = 0 Then
+        wsMemo.Range("T9").Value = Val(wsMemo.Range("T9").Value) + 1
+    Else
+        wsMemo.Range("F35").Value = Val(wsMemo.Range("F35").Value) + 1
+    End If
+
+    wsMemo.Range("R7").MergeArea.ClearContents
+    RefreshMemoItemBorders
+    Application.Calculation = prevCalc
+    Application.Calculate
+    modSecurity.RestoreSheetUIOnly wsMemo, wasProt
+    Application.EnableEvents = prevEvents
+    AddMemoIndentEntry = True
+    Exit Function
+
+ErrHandler:
+    On Error Resume Next
+    If Not wsMemo Is Nothing Then modSecurity.RestoreSheetUIOnly wsMemo, wasProt
+    Application.Calculation = xlCalculationAutomatic
+    Application.EnableEvents = True
+    statusOut = "Error: " & Err.Description
+End Function
+
+
+Public Sub ToggleMemoDescIndent()
+    On Error GoTo ErrHandler
+    If Not modSecurity.HasPermission("Can_Create_Bill") Then Exit Sub
+    Dim wsMemo As Worksheet
+    Set wsMemo = ThisWorkbook.Worksheets("03_Credit_Memo")
+    Dim isHiddenNow As Boolean
+    isHiddenNow = (StrComp(Trim(CStr(wsMemo.Range("T8").Value & "")), "HIDDEN", vbTextCompare) = 0)
+    SetMemoDescIndentVisible isHiddenNow
+    Exit Sub
+ErrHandler:
+    MsgBox "Error toggling Description / Indent (" & Err.Number & "): " & Err.Description, vbCritical, "Toggle Error"
+End Sub
+
+
+Public Sub SetMemoDescIndentVisible(ByVal showDesc As Boolean)
+    On Error GoTo ErrHandler
+    Dim wsMemo As Worksheet
+    Set wsMemo = ThisWorkbook.Worksheets("03_Credit_Memo")
+
+    Dim prevEvents As Boolean, prevScreen As Boolean, prevCalc As XlCalculation, wasProt As Boolean
+    prevEvents = Application.EnableEvents
+    prevScreen = Application.ScreenUpdating
+    prevCalc = Application.Calculation
+    Application.EnableEvents = False
+    Application.ScreenUpdating = False
+    Application.Calculation = xlCalculationManual
+    wasProt = modSecurity.UnprotectSheetTemp(wsMemo)
+
+    Dim wasHiddenBefore As Boolean
+    wasHiddenBefore = (StrComp(Trim(CStr(wsMemo.Range("T8").Value & "")), "HIDDEN", vbTextCompare) = 0)
+
+    If Not showDesc Then
+        If Not wasHiddenBefore Then
+            wsMemo.Range("T9").Value = Val(wsMemo.Range("F35").Value)
+        End If
+        wsMemo.Range("T8").Value = "HIDDEN"
+
+        ' Shrink & re-merge spanned blocks outside item table so H:J can hide cleanly
+        wsMemo.Range("D10:I10").UnMerge
+        wsMemo.Range("D10:G10").Merge
+        Dim rr As Long
+        For rr = 11 To 15
+            wsMemo.Range("F" & rr & ":I" & rr).UnMerge
+            wsMemo.Range("F" & rr & ":G" & rr).Merge
+        Next rr
+        wsMemo.Range("F36:J39").UnMerge
+        wsMemo.Range("F36:G39").Merge
+        wsMemo.Range("D41:J41").UnMerge
+        wsMemo.Range("D41:G41").Merge
+        For rr = 42 To 45
+            wsMemo.Range("F" & rr & ":J" & rr).UnMerge
+            wsMemo.Range("F" & rr & ":G" & rr).Merge
+        Next rr
+
+        ' Display Total Qty cleanly in Row 35 left summary card while Total Indent is hidden
+        wsMemo.Range("D35").Value = "Total Qty:"
+        wsMemo.Range("F35:G35").Merge
+        wsMemo.Range("F35").Formula = "=SUM(K20:K34)"
+        wsMemo.Range("F35:G35").NumberFormat = "#,##0.00"
+        wsMemo.Range("F35:G35").HorizontalAlignment = xlRight
+        wsMemo.Range("F35:G35").IndentLevel = 1
+        wsMemo.Range("F35:G35").Locked = True
+        wsMemo.Range("F35:G35").FormulaHidden = True
+        wsMemo.Range("F35:G35").Interior.Color = RGB(248, 250, 252)
+
+        wsMemo.Columns("H:J").Hidden = True
+        wsMemo.Columns("E").ColumnWidth = 16.5
+        wsMemo.Columns("F").ColumnWidth = 14.5
+        wsMemo.Columns("G").ColumnWidth = 16.5
+        wsMemo.Columns("K").ColumnWidth = 12.5
+    Else
+        wsMemo.Range("T8").Value = "VISIBLE"
+        wsMemo.Columns("H:J").Hidden = False
+        wsMemo.Columns("D").ColumnWidth = 7.7
+        wsMemo.Columns("E").ColumnWidth = 13.7
+        wsMemo.Columns("F").ColumnWidth = 10.7
+        wsMemo.Columns("G").ColumnWidth = 13.0
+        wsMemo.Columns("H").ColumnWidth = 13.7
+        wsMemo.Columns("I").ColumnWidth = 9.7
+        wsMemo.Columns("J").ColumnWidth = 11.7
+        wsMemo.Columns("K").ColumnWidth = 11.3
+
+        wsMemo.Range("D10:I10").UnMerge
+        wsMemo.Range("D10:I10").Merge
+        For rr = 11 To 15
+            wsMemo.Range("F" & rr & ":I" & rr).UnMerge
+            wsMemo.Range("F" & rr & ":I" & rr).Merge
+        Next rr
+        wsMemo.Range("F36:J39").UnMerge
+        wsMemo.Range("F36:J39").Merge
+        wsMemo.Range("D41:J41").UnMerge
+        wsMemo.Range("D41:J41").Merge
+        For rr = 42 To 45
+            wsMemo.Range("F" & rr & ":J" & rr).UnMerge
+            wsMemo.Range("F" & rr & ":J" & rr).Merge
+        Next rr
+
+        wsMemo.Range("D35").Value = "Total Indent:"
+        wsMemo.Range("F35:G35").Merge
+        wsMemo.Range("F35:G35").ClearContents
+        If Val(wsMemo.Range("T9").Value) > 0 Then
+            wsMemo.Range("F35").Value = Val(wsMemo.Range("T9").Value)
+        End If
+        wsMemo.Range("T9").Value = 0
+        wsMemo.Range("F35:G35").NumberFormat = "#,##0"
+        wsMemo.Range("F35:G35").HorizontalAlignment = xlCenter
+        wsMemo.Range("F35:G35").IndentLevel = 0
+        wsMemo.Range("F35:G35").Locked = True
+        wsMemo.Range("F35:G35").FormulaHidden = True
+        wsMemo.Range("F35:G35").Interior.Color = RGB(255, 255, 255)
+    End If
+
+    ' Re-apply clean outer borders on BILL TO, Totals & Bank cards and keep PrintArea intact
+    Dim cardLastCol As String
+    cardLastCol = IIf(showDesc, "I", "G")
+    With wsMemo.Range("D10:" & cardLastCol & "15")
+        .Borders(xlEdgeLeft).LineStyle = xlContinuous: .Borders(xlEdgeLeft).Weight = xlThin: .Borders(xlEdgeLeft).Color = RGB(203, 213, 225)
+        .Borders(xlEdgeRight).LineStyle = xlContinuous: .Borders(xlEdgeRight).Weight = xlThin: .Borders(xlEdgeRight).Color = RGB(203, 213, 225)
+        .Borders(xlEdgeTop).LineStyle = xlContinuous: .Borders(xlEdgeTop).Weight = xlThin: .Borders(xlEdgeTop).Color = RGB(0, 0, 0)
+        .Borders(xlEdgeBottom).LineStyle = xlContinuous: .Borders(xlEdgeBottom).Weight = xlThin: .Borders(xlEdgeBottom).Color = RGB(203, 213, 225)
+    End With
+    With wsMemo.Range("D41:" & cardLastCol & "45")
+        .Borders(xlEdgeLeft).LineStyle = xlContinuous: .Borders(xlEdgeLeft).Weight = xlThin: .Borders(xlEdgeLeft).Color = RGB(203, 213, 225)
+        .Borders(xlEdgeRight).LineStyle = xlContinuous: .Borders(xlEdgeRight).Weight = xlThin: .Borders(xlEdgeRight).Color = RGB(203, 213, 225)
+        .Borders(xlEdgeTop).LineStyle = xlContinuous: .Borders(xlEdgeTop).Weight = xlThin: .Borders(xlEdgeTop).Color = RGB(203, 213, 225)
+        .Borders(xlEdgeBottom).LineStyle = xlContinuous: .Borders(xlEdgeBottom).Weight = xlThin: .Borders(xlEdgeBottom).Color = RGB(203, 213, 225)
+    End With
+    With wsMemo.Range("D35:" & IIf(showDesc, "J", "G") & "39")
+        .Borders(xlEdgeLeft).LineStyle = xlContinuous: .Borders(xlEdgeLeft).Weight = xlThin: .Borders(xlEdgeLeft).Color = RGB(203, 213, 225)
+        .Borders(xlEdgeRight).LineStyle = xlContinuous: .Borders(xlEdgeRight).Weight = xlThin: .Borders(xlEdgeRight).Color = RGB(203, 213, 225)
+        .Borders(xlEdgeBottom).LineStyle = xlContinuous: .Borders(xlEdgeBottom).Weight = xlThin: .Borders(xlEdgeBottom).Color = RGB(203, 213, 225)
+        .Borders(xlEdgeTop).LineStyle = xlContinuous: .Borders(xlEdgeTop).Weight = xlMedium: .Borders(xlEdgeTop).Color = RGB(0, 0, 0)
+    End With
+
+    On Error Resume Next
+    Dim tBtn As Shape
+    Set tBtn = wsMemo.Shapes("btnToggleDescIndent")
+    If Not tBtn Is Nothing Then
+        If showDesc Then
+            tBtn.TextFrame2.TextRange.Text = "Hide Description"
+            tBtn.Fill.ForeColor.RGB = RGB(248, 250, 252)
+            tBtn.TextFrame2.TextRange.Font.Fill.ForeColor.RGB = RGB(30, 41, 59)
+            tBtn.Line.ForeColor.RGB = RGB(203, 213, 225)
+        Else
+            tBtn.TextFrame2.TextRange.Text = "Show Description"
+            tBtn.Fill.ForeColor.RGB = RGB(255, 243, 236)
+            tBtn.TextFrame2.TextRange.Font.Fill.ForeColor.RGB = RGB(255, 85, 7)
+            tBtn.Line.ForeColor.RGB = RGB(255, 85, 7)
+        End If
+    End If
+    On Error GoTo ErrHandler
+
+    wsMemo.PageSetup.PrintArea = "$D$3:$N$49"
+    RefreshMemoItemBorders
+    SyncMemoDiscountRowVisibility wsMemo
+    Application.Calculation = prevCalc
+    Application.Calculate
+    modSecurity.RestoreSheetUIOnly wsMemo, wasProt
+    Application.EnableEvents = prevEvents
+    Application.ScreenUpdating = prevScreen
+    modSecurity.LogAudit "CreditMemo", "DESC_COL_TOGGLED", IIf(showDesc, "VISIBLE", "HIDDEN")
+    Exit Sub
+
+ErrHandler:
+    On Error Resume Next
+    If Not wsMemo Is Nothing Then modSecurity.RestoreSheetUIOnly wsMemo, wasProt
+    Application.Calculation = xlCalculationAutomatic
+    Application.EnableEvents = True
+    Application.ScreenUpdating = True
+    MsgBox "Error updating Description visibility (" & Err.Number & "): " & Err.Description, vbCritical, "Toggle Layout Error"
+End Sub
+
+
+Public Function EditRunningBillIndent(ByVal memoNo As String, ByVal lineNum As Long, ByVal newProd As String, _
+                                      ByVal newDesc As String, ByVal newQty As Double, ByVal newRate As Double, _
+                                      Optional ByVal silentMode As Boolean = False) As Boolean
+    On Error GoTo ErrHandler
+    EditRunningBillIndent = False
+    If Not modSecurity.HasPermission("Can_Edit_Bill") Then Exit Function
+
+    memoNo = Trim(memoNo)
+    If memoNo = "" Or lineNum < 1 Or lineNum > 15 Then Exit Function
+
+    LoadBillByMemo memoNo, silentMode
+    Dim wsMemo As Worksheet
+    Set wsMemo = ThisWorkbook.Worksheets("03_Credit_Memo")
+    If StrComp(Trim(CStr(wsMemo.Range("M12").Value & "")), memoNo, vbTextCompare) <> 0 Then Exit Function
+
+    Dim targetRow As Long
+    targetRow = 19 + lineNum
+    If Not MemoApplyRowEdit(targetRow, newProd, newDesc, newQty, newRate, "EDIT") Then Exit Function
+
+    If CommitRunningBillChanges(silentMode) Then
+        modSecurity.LogAudit "CreditMemo", "RUNNING_BILL_INDENT_EDITED", _
+            memoNo & " | Line:" & CStr(lineNum) & " | " & newProd & " | Qty:" & Format(newQty, "#,##0.00") & " | Net:" & Format(Val(wsMemo.Range("M39").Value), "#,##0.00")
+        EditRunningBillIndent = True
+    End If
+    Exit Function
+
+ErrHandler:
+    EditRunningBillIndent = False
+End Function
+
+
 Public Sub EditSelectedMemoItem()
     On Error GoTo ErrHandler
     If Not modSecurity.HasPermission("Can_Create_Bill") Then Exit Sub
@@ -4157,12 +5073,22 @@ Public Sub EditSelectedMemoItem()
     If r = 0 Then
         Dim k As Long
         For k = 20 To 34
-            If Trim(CStr(wsMemo.Cells(k, "E").Value & "")) = "" Then
+            If Trim(CStr(wsMemo.Cells(k, "E").Value & "")) <> "" Then
                 r = k
                 Exit For
             End If
         Next k
-        If r = 0 Then r = 20
+        If r = 0 Then
+            If Trim(CStr(wsMemo.Range("M12").Value & "")) = "" Then
+                If MsgBox("No item lines are currently loaded on Credit Memo." & vbCrLf & vbCrLf & _
+                          "Load an existing Running Bill by Memo No. to edit its indent? (No = Open Line #1 Editor)", _
+                          vbQuestion + vbYesNo, "Edit Running Bill Indent") = vbYes Then
+                    LoadBillByMemo
+                    If Trim(CStr(wsMemo.Cells(20, "E").Value & "")) = "" Then Exit Sub
+                End If
+            End If
+            r = 20
+        End If
     End If
     OpenMemoItemEditorAtRow r
     Exit Sub
@@ -4363,6 +5289,55 @@ Public Function MemoApplyRowEdit( _
         wsMemo.Cells(writeRow, "P").ClearContents
     End If
 
+    ' Keep staged granular indents U7:AD600 synchronized with INSERT/ADD/EDIT operations
+    Dim lastU_e As Long, sr_e As Long
+    lastU_e = wsMemo.Cells(wsMemo.Rows.Count, "U").End(xlUp).Row
+    If modeU = "INSERT" Then
+        For sr_e = 7 To lastU_e
+            If CLng(Val(wsMemo.Cells(sr_e, "AD").Value)) >= writeRow Then
+                wsMemo.Cells(sr_e, "AD").Value = CLng(Val(wsMemo.Cells(sr_e, "AD").Value)) + 1
+            End If
+        Next sr_e
+        StageAppendIndent wsMemo, IIf(IsDate(wsMemo.Range("M13").Value), wsMemo.Range("M13").Value, Date), _
+            Trim(CStr(wsMemo.Range("M15").Value & "")), "IND-NEW", wsMemo.Cells(writeRow, "D").Value, prodName, descTxt, qtyVal, rateVal, writeRow
+    ElseIf modeU = "ADD" Then
+        StageAppendIndent wsMemo, IIf(IsDate(wsMemo.Range("M13").Value), wsMemo.Range("M13").Value, Date), _
+            Trim(CStr(wsMemo.Range("M15").Value & "")), "IND-NEW", wsMemo.Cells(writeRow, "D").Value, prodName, descTxt, qtyVal, rateVal, writeRow
+    Else
+        Dim matchStgCnt As Long, matchStgRow As Long
+        matchStgCnt = 0: matchStgRow = 0
+        For sr_e = 7 To lastU_e
+            If CLng(Val(wsMemo.Cells(sr_e, "AD").Value)) = writeRow Then
+                matchStgCnt = matchStgCnt + 1
+                matchStgRow = sr_e
+            End If
+        Next sr_e
+        If matchStgCnt = 1 Then
+            wsMemo.Cells(matchStgRow, "Z").Value = prodName
+            wsMemo.Cells(matchStgRow, "AA").Value = descTxt
+            wsMemo.Cells(matchStgRow, "AB").Value = qtyVal
+            wsMemo.Cells(matchStgRow, "AC").Value = Round(rateVal, 2)
+        ElseIf matchStgCnt > 1 Then
+            ' Keep merged indent slip numbers intact if total matches, or adjust cleanly if total changed
+            Dim curStgSum As Double
+            curStgSum = 0#
+            For sr_e = 7 To lastU_e
+                If CLng(Val(wsMemo.Cells(sr_e, "AD").Value)) = writeRow Then
+                    curStgSum = curStgSum + Round(Val(wsMemo.Cells(sr_e, "AB").Value) * Val(wsMemo.Cells(sr_e, "AC").Value), 2)
+                End If
+            Next sr_e
+            If Abs(curStgSum - Round(qtyVal * rateVal, 2)) > 0.05 Then
+                For sr_e = lastU_e To 7 Step -1
+                    If CLng(Val(wsMemo.Cells(sr_e, "AD").Value)) = writeRow Then
+                        wsMemo.Range("U" & sr_e & ":AD" & sr_e).Delete xlShiftUp
+                    End If
+                Next sr_e
+                StageAppendIndent wsMemo, IIf(IsDate(wsMemo.Range("M13").Value), wsMemo.Range("M13").Value, Date), _
+                    Trim(CStr(wsMemo.Range("M15").Value & "")), "EDITED", wsMemo.Cells(writeRow, "D").Value, prodName, descTxt, qtyVal, rateVal, writeRow
+            End If
+        End If
+    End If
+
     Application.Calculation = xlCalculationAutomatic
     Application.Calculate
     wsMemo.Range("R7").MergeArea.ClearContents
@@ -4415,6 +5390,20 @@ Public Function MemoDeleteRowShiftUp(ByVal targetRow As Long) As Boolean
     wsMemo.Range("H34:J34").ClearContents
     wsMemo.Range("K34").ClearContents
     wsMemo.Range("P34").ClearContents
+
+    Dim lastU_d As Long, sr_d As Long
+    lastU_d = wsMemo.Cells(wsMemo.Rows.Count, "U").End(xlUp).Row
+    If lastU_d >= 7 Then
+        For sr_d = lastU_d To 7 Step -1
+            Dim stgR_d As Long
+            stgR_d = CLng(Val(wsMemo.Cells(sr_d, "AD").Value))
+            If stgR_d = targetRow Then
+                wsMemo.Range("U" & sr_d & ":AD" & sr_d).Delete xlShiftUp
+            ElseIf stgR_d > targetRow Then
+                wsMemo.Cells(sr_d, "AD").Value = stgR_d - 1
+            End If
+        Next sr_d
+    End If
 
     Application.Calculation = xlCalculationAutomatic
     Application.Calculate
@@ -4480,6 +5469,18 @@ Public Function MemoMoveRow(ByVal targetRow As Long, ByVal delta As Long) As Boo
     wsMemo.Cells(destRow, "H").Value = tmpE
     wsMemo.Cells(destRow, "K").Value = tmpH
     wsMemo.Cells(destRow, "P").Value = tmpM
+
+    Dim lastU_m As Long, sr_m As Long
+    lastU_m = wsMemo.Cells(wsMemo.Rows.Count, "U").End(xlUp).Row
+    For sr_m = 7 To lastU_m
+        Dim curRow_m As Long
+        curRow_m = CLng(Val(wsMemo.Cells(sr_m, "AD").Value))
+        If curRow_m = targetRow Then
+            wsMemo.Cells(sr_m, "AD").Value = destRow
+        ElseIf curRow_m = destRow Then
+            wsMemo.Cells(sr_m, "AD").Value = targetRow
+        End If
+    Next sr_m
 
     Application.Calculation = xlCalculationAutomatic
     Application.Calculate
@@ -4549,29 +5550,15 @@ End Sub
 Public Sub Nav_NewCreditMemo()
     On Error GoTo ErrHandler
     If Not modSecurity.HasPermission("Can_Create_Bill") Then Exit Sub
-    Dim prevScreen As Boolean
-    prevScreen = Application.ScreenUpdating
-    Application.ScreenUpdating = False
-
-    Dim ws As Worksheet
-    Set ws = ThisWorkbook.Worksheets("03_Credit_Memo")
-    ws.Activate
-    If Not ActiveWindow Is Nothing Then
-        ActiveWindow.ScrollRow = 1
-        ActiveWindow.ScrollColumn = 1
-    End If
     modAutoBill.NewClearBill
-
-    Application.ScreenUpdating = prevScreen
     Exit Sub
 ErrHandler:
-    Application.ScreenUpdating = True
     MsgBox "Navigation error (New Credit Memo): " & Err.Description, vbExclamation, "Navigation"
 End Sub
 
 Public Sub Nav_CreditMemo()
     If Not modSecurity.HasPermission("Can_Create_Bill") Then Exit Sub
-    GoToSheet "03_Credit_Memo", "M11"
+    GoToSheet "03_Credit_Memo", "M15"
 End Sub
 
 Public Sub Nav_BillExplorer()
@@ -4732,7 +5719,25 @@ End Sub
 
 Public Sub Nav_Products()
     If Not modSecurity.HasPermission("Can_Products") Then Exit Sub
-    GoToSheet "09_Product_Master", "D3"
+    GoToSheet "09_Product_Master", "E8"
+End Sub
+
+Public Sub OpenQuickProductEntry()
+    On Error GoTo ErrHandler
+    If Not modSecurity.HasPermission("Can_Products") Then Exit Sub
+    Dim wsProd As Worksheet
+    Set wsProd = ThisWorkbook.Worksheets("09_Product_Master")
+    wsProd.Activate
+    modAutoBill.ClearProductForm
+    wsProd.Range("E8").Select
+    If Not ActiveWindow Is Nothing Then
+        ActiveWindow.ScrollRow = 1
+        ActiveWindow.ScrollColumn = 1
+    End If
+    ApplySoftwareWindowState
+    Exit Sub
+ErrHandler:
+    MsgBox "Error opening Product ENTRY (" & Err.Number & "): " & Err.Description, vbExclamation, "Product ENTRY"
 End Sub
 
 Public Sub Nav_BillRegister()
@@ -5117,6 +6122,7 @@ End Function
 Public Sub ProtectSheetUIOnly(ByVal ws As Worksheet)
     On Error Resume Next
     If ws Is Nothing Then Exit Sub
+    ws.EnableSelection = xlNoRestrictions
     ws.Protect Password:=SHEET_PASS(), _
                DrawingObjects:=True, Contents:=True, Scenarios:=True, _
                UserInterfaceOnly:=True, AllowFiltering:=True, AllowSorting:=True
@@ -5567,7 +6573,7 @@ End Sub
 
 MOD_BACKUP_VERSION_VBA = r'''Option Explicit
 
-Public Const APP_VERSION As String = "v2.4.7"
+Public Const APP_VERSION As String = "v2.4.8"
 Public Const RELEASE_DATE As String = "2026-12-22"
 Public Const BUILD_CHANNEL As String = "Production / Neumorphic 3D"
 Public Const SUPPORT_WHATSAPP As String = "01711-370852"
@@ -6208,6 +7214,64 @@ Private Function MigrateBillItems(ByVal srcWb As Workbook, ByVal tgtWb As Workbo
     MigrateBillItems = cnt
 End Function
 
+Private Function MigrateBillIndents(ByVal srcWb As Workbook, ByVal tgtWb As Workbook) As Long
+    If Not SheetExistsInWb(srcWb, "20_Indent_DB") Or Not SheetExistsInWb(tgtWb, "20_Indent_DB") Then Exit Function
+    Dim wsSrc As Worksheet, wsTgt As Worksheet
+    Set wsSrc = srcWb.Worksheets("20_Indent_DB")
+    Set wsTgt = tgtWb.Worksheets("20_Indent_DB")
+
+    Dim wasProt As Boolean
+    wasProt = wsTgt.ProtectContents
+    If wasProt Then wsTgt.Unprotect modSecurity.SHEET_PASS()
+
+    Dim lastSrc As Long, lastTgt As Long, sr As Long, tr As Long, cnt As Long
+    lastSrc = wsSrc.Cells(wsSrc.Rows.Count, "B").End(xlUp).Row
+    lastTgt = wsTgt.Cells(wsTgt.Rows.Count, "B").End(xlUp).Row
+    If lastTgt < 6 Then lastTgt = 6
+    cnt = 0
+
+    For sr = 7 To lastSrc
+        Dim indId As String, memoNo As String
+        indId = Trim(CStr(wsSrc.Cells(sr, "A").Value & ""))
+        memoNo = Trim(CStr(wsSrc.Cells(sr, "B").Value & ""))
+        If indId <> "" And memoNo <> "" Then
+            Dim targetRow As Long
+            targetRow = 0
+            For tr = 7 To lastTgt
+                If StrComp(Trim(CStr(wsTgt.Cells(tr, "A").Value & "")), indId, vbTextCompare) = 0 Then
+                    targetRow = tr
+                    Exit For
+                End If
+            Next tr
+            If targetRow = 0 Then
+                lastTgt = lastTgt + 1
+                targetRow = lastTgt
+            End If
+            wsTgt.Cells(targetRow, "A").Value = indId
+            wsTgt.Cells(targetRow, "B").Value = memoNo
+            wsTgt.Cells(targetRow, "C").Value = Val(wsSrc.Cells(sr, "C").Value)
+            wsTgt.Cells(targetRow, "D").Value = wsSrc.Cells(sr, "D").Value
+            wsTgt.Cells(targetRow, "E").Value = wsSrc.Cells(sr, "E").Value
+            wsTgt.Cells(targetRow, "F").Value = Trim(CStr(wsSrc.Cells(sr, "F").Value & ""))
+            wsTgt.Cells(targetRow, "G").Value = Trim(CStr(wsSrc.Cells(sr, "G").Value & ""))
+            wsTgt.Cells(targetRow, "H").Value = wsSrc.Cells(sr, "H").Value
+            wsTgt.Cells(targetRow, "I").Value = Trim(CStr(wsSrc.Cells(sr, "I").Value & ""))
+            wsTgt.Cells(targetRow, "J").Value = Trim(CStr(wsSrc.Cells(sr, "J").Value & ""))
+            wsTgt.Cells(targetRow, "K").Value = Val(wsSrc.Cells(sr, "K").Value)
+            wsTgt.Cells(targetRow, "L").Value = Val(wsSrc.Cells(sr, "L").Value)
+            wsTgt.Cells(targetRow, "M").Formula = "=ROUND(K" & targetRow & "*L" & targetRow & ",2)"
+            LockHideFormula wsTgt.Cells(targetRow, "M")
+            wsTgt.Cells(targetRow, "N").NumberFormat = "@"
+            wsTgt.Cells(targetRow, "N").Value = Trim(CStr(wsSrc.Cells(sr, "N").Value & ""))
+            wsTgt.Cells(targetRow, "O").Value = Trim(CStr(wsSrc.Cells(sr, "O").Value & ""))
+            cnt = cnt + 1
+        End If
+    Next sr
+
+    If wasProt Then ProtectTargetSheet wsTgt
+    MigrateBillIndents = cnt
+End Function
+
 Private Function MigratePayments(ByVal srcWb As Workbook, ByVal tgtWb As Workbook) As Long
     If Not SheetExistsInWb(srcWb, "11_Payment_Register") Then Exit Function
     Dim wsSrc As Worksheet, wsTgt As Worksheet
@@ -6366,6 +7430,9 @@ Private Function MigrateDailySales(ByVal srcWb As Workbook, ByVal tgtWb As Workb
             stVal = Trim(CStr(wsSrc.Cells(sr, 12 + srcOff).Value & ""))
             If stVal = "" Then stVal = "Pending Monthly"
             foundLr.Range.Cells(1, 12).Value = stVal
+            If wsSrc.ListObjects("tblDailySales").ListColumns.Count >= 13 Then
+                foundLr.Range.Cells(1, 13).Value = Trim(CStr(wsSrc.Cells(sr, 13 + srcOff).Value & ""))
+            End If
             cnt = cnt + 1
         End If
     Next sr
@@ -6722,6 +7789,8 @@ Private Sub MigrateFromOldWorkbookCore(ByVal explicitOldPath As String, ByVal si
     cVeh = MigrateVehicles(srcWb, ThisWorkbook)
     cReg = MigrateBillRegister(srcWb, ThisWorkbook)
     cItems = MigrateBillItems(srcWb, ThisWorkbook)
+    Dim cIndents As Long
+    cIndents = MigrateBillIndents(srcWb, ThisWorkbook)
     cPay = MigratePayments(srcWb, ThisWorkbook)
     cDaily = MigrateDailySales(srcWb, ThisWorkbook)
     cUsers = MigrateUsersAndMatrix(srcWb, ThisWorkbook)
@@ -9200,7 +10269,8 @@ End Sub
 Public Function SaveDailySaleFromPopup(ByVal editRow As Long, ByVal dtText As String, ByVal cidText As String, _
                                        ByVal vehNo As String, ByVal prodName As String, ByVal slipNo As String, _
                                        ByVal qtyVal As Double, ByVal rateVal As Double, _
-                                       ByRef outEntryId As String, ByRef outErr As String) As Boolean
+                                       ByRef outEntryId As String, ByRef outErr As String, _
+                                       Optional ByVal descText As String = "") As Boolean
     On Error GoTo ErrHandler
     SaveDailySaleFromPopup = False
     outEntryId = ""
@@ -9292,6 +10362,7 @@ Public Function SaveDailySaleFromPopup(ByVal editRow As Long, ByVal dtText As St
         wsDaily.Cells(editRow, "L").Value = qtyVal
         wsDaily.Cells(editRow, "M").NumberFormat = "#,##0.00"
         wsDaily.Cells(editRow, "M").Value = rateVal
+        wsDaily.Cells(editRow, "P").Value = Trim$(descText)
         outEntryId = existingId
     Else
         Dim entryId As String
@@ -9336,6 +10407,8 @@ Public Function SaveDailySaleFromPopup(ByVal editRow As Long, ByVal dtText As St
         lr.Range.Cells(1, 11).Formula = "=IF(OR(L" & rowNum & "="""",M" & rowNum & "=""""),0,ROUND(L" & rowNum & "*M" & rowNum & ",2))"
         lr.Range.Cells(1, 12).Value = "Pending Monthly"
         lr.Range.Cells(1, 12).HorizontalAlignment = xlCenter
+        lr.Range.Cells(1, 13).Value = Trim$(descText)
+        lr.Range.Cells(1, 13).HorizontalAlignment = xlLeft
         lr.Range.Locked = True
         lr.Range.FormulaHidden = True
         outEntryId = entryId
@@ -9887,14 +10960,20 @@ Public Sub GenerateMonthlyBillFromDailyLog(Optional ByVal targetCID As Variant, 
     Dim normTarget As String
     normTarget = NormalizeTargetMonthYear(targetMonth)
 
-    ' Aggregate matching daily entries by unique Product Name
+    ' Aggregate matching daily entries by unique (Product Name + Unit Price) AND retain every granular indent for 20_Indent_DB / Topsheet
     Dim prodNames() As String
     Dim prodQty() As Double
     Dim prodAmt() As Double
-    Dim prodSlips() As String
+    Dim prodRates() As Double
+    Dim prodNotes() As String
     Dim prodDays() As Long
     Dim prodCount As Long
     prodCount = 0
+
+    Dim dEntryDt() As Variant, dEntryVeh() As String, dEntrySlip() As String, dEntryProd() As String
+    Dim dEntryDesc() As String, dEntryQty() As Double, dEntryRate() As Double, dEntryGrp() As Long
+    Dim dEntryCount As Long
+    dEntryCount = 0
 
     Dim entryCount As Long
     entryCount = 0
@@ -9939,34 +11018,37 @@ Public Sub GenerateMonthlyBillFromDailyLog(Optional ByVal targetCID As Variant, 
                     alreadyBilledHits = alreadyBilledHits + 1
                 End If
 
-                Dim pName As String, slp As String
+                Dim pName As String, slp As String, nTxt As String
                 Dim qv As Double, rv As Double
                 pName = Trim(CStr(tbl.DataBodyRange.Cells(r, 7).Value & ""))
                 slp = Trim(CStr(tbl.DataBodyRange.Cells(r, 8).Value & ""))
                 qv = Val(tbl.DataBodyRange.Cells(r, 9).Value)
-                rv = Val(tbl.DataBodyRange.Cells(r, 10).Value)
+                rv = Round(Val(tbl.DataBodyRange.Cells(r, 10).Value), 2)
+                nTxt = Trim(CStr(tbl.DataBodyRange.Cells(r, 13).Value & ""))
 
                 Dim pIdx As Long, k As Long
                 pIdx = 0
                 For k = 1 To prodCount
-                    If StrComp(prodNames(k), pName, vbTextCompare) = 0 Then
+                    If StrComp(prodNames(k), pName, vbTextCompare) = 0 And Abs(prodRates(k) - rv) <= 0.005 Then
                         pIdx = k
                         Exit For
                     End If
                 Next k
 
                 If pIdx = 0 And prodCount >= 15 Then
-                    ' Do NOT append eid to idCsv or mark skipped product #16+ entries as Billed
+                    ' Do NOT append eid to idCsv or mark skipped product/rate #16+ entries as Billed
                     skippedEntryCount = skippedEntryCount + 1
                     If Not dictSkippedProds.Exists(pName) Then dictSkippedProds.Add pName, 1
                 Else
                     entryCount = entryCount + 1
                     If idCsv = "" Then idCsv = eid Else idCsv = idCsv & "," & eid
 
+                    Dim ed As Date
                     If IsDate(tbl.DataBodyRange.Cells(r, 2).Value) Then
-                        Dim ed As Date
                         ed = CDate(tbl.DataBodyRange.Cells(r, 2).Value)
                         If ed > latestDt Then latestDt = ed
+                    Else
+                        ed = Date
                     End If
 
                     Dim rVeh As String
@@ -9985,27 +11067,46 @@ Public Sub GenerateMonthlyBillFromDailyLog(Optional ByVal targetCID As Variant, 
                         ReDim Preserve prodNames(1 To prodCount)
                         ReDim Preserve prodQty(1 To prodCount)
                         ReDim Preserve prodAmt(1 To prodCount)
-                        ReDim Preserve prodSlips(1 To prodCount)
+                        ReDim Preserve prodRates(1 To prodCount)
+                        ReDim Preserve prodNotes(1 To prodCount)
                         ReDim Preserve prodDays(1 To prodCount)
                         prodNames(prodCount) = pName
                         prodQty(prodCount) = qv
                         prodAmt(prodCount) = Round(qv * rv, 2)
+                        prodRates(prodCount) = rv
                         prodDays(prodCount) = 1
-                        If slp <> "" Then prodSlips(prodCount) = slp Else prodSlips(prodCount) = ""
+                        prodNotes(prodCount) = nTxt
+                        pIdx = prodCount
                     Else
                         prodQty(pIdx) = prodQty(pIdx) + qv
                         prodAmt(pIdx) = prodAmt(pIdx) + Round(qv * rv, 2)
                         prodDays(pIdx) = prodDays(pIdx) + 1
-                        If slp <> "" Then
-                            If prodSlips(pIdx) = "" Then
-                                prodSlips(pIdx) = slp
-                            ElseIf InStr(1, ", " & prodSlips(pIdx) & ", ", ", " & slp & ", ", vbTextCompare) = 0 Then
-                                If Len(prodSlips(pIdx)) < 75 Then
-                                    prodSlips(pIdx) = prodSlips(pIdx) & ", " & slp
-                                End If
+                        If nTxt <> "" Then
+                            If prodNotes(pIdx) = "" Then
+                                prodNotes(pIdx) = nTxt
+                            ElseIf InStr(1, prodNotes(pIdx), nTxt, vbTextCompare) = 0 And Len(prodNotes(pIdx)) < 75 Then
+                                prodNotes(pIdx) = prodNotes(pIdx) & ", " & nTxt
                             End If
                         End If
                     End If
+
+                    dEntryCount = dEntryCount + 1
+                    ReDim Preserve dEntryDt(1 To dEntryCount)
+                    ReDim Preserve dEntryVeh(1 To dEntryCount)
+                    ReDim Preserve dEntrySlip(1 To dEntryCount)
+                    ReDim Preserve dEntryProd(1 To dEntryCount)
+                    ReDim Preserve dEntryDesc(1 To dEntryCount)
+                    ReDim Preserve dEntryQty(1 To dEntryCount)
+                    ReDim Preserve dEntryRate(1 To dEntryCount)
+                    ReDim Preserve dEntryGrp(1 To dEntryCount)
+                    dEntryDt(dEntryCount) = ed
+                    dEntryVeh(dEntryCount) = rVeh
+                    dEntrySlip(dEntryCount) = slp
+                    dEntryProd(dEntryCount) = pName
+                    dEntryDesc(dEntryCount) = nTxt
+                    dEntryQty(dEntryCount) = qv
+                    dEntryRate(dEntryCount) = rv
+                    dEntryGrp(dEntryCount) = pIdx
                 End If
             End If
         End If
@@ -10025,8 +11126,8 @@ Public Sub GenerateMonthlyBillFromDailyLog(Optional ByVal targetCID As Variant, 
     End If
 
     If skippedEntryCount > 0 Then
-        If MsgBox("Found " & (15 + dictSkippedProds.Count) & " unique products for " & normTarget & " (" & skippedEntryCount & " extra entries exceed the 15-line memo capacity)." & vbCrLf & vbCrLf & _
-                  "Only the first 15 products (" & entryCount & " entries) will be loaded onto this bill; the remaining " & dictSkippedProds.Count & " product(s) (" & skippedEntryCount & " entries) will stay 'Pending Monthly' for a separate bill. Continue?", _
+        If MsgBox("Found " & (15 + dictSkippedProds.Count) & " product/rate lines for " & normTarget & " (" & skippedEntryCount & " extra entries exceed the 15-line memo capacity)." & vbCrLf & vbCrLf & _
+                  "Only the first 15 lines (" & entryCount & " entries) will be loaded onto this bill; the remaining " & skippedEntryCount & " entries will stay 'Pending Monthly' for a separate bill. Continue?", _
                   vbYesNo + vbQuestion, "15-Product Memo Limit") <> vbYes Then
             Exit Sub
         End If
@@ -10050,31 +11151,32 @@ Public Sub GenerateMonthlyBillFromDailyLog(Optional ByVal targetCID As Variant, 
     If monChoice = "CANCEL" Then Exit Sub
     If monChoice = "MERGE" And Trim(modAutoBill.gSameMonthSelectedMemo) <> "" Then
         If Not modSecurity.HasPermission("Can_Edit_Bill") Then Exit Sub
-        Dim mDescs() As String, mRates() As Double
+        Dim mDescs() As String
         ReDim mDescs(1 To prodCount)
-        ReDim mRates(1 To prodCount)
         For k = 1 To prodCount
-            If prodSlips(k) <> "" Then
-                mDescs(k) = "Daily slips: " & prodSlips(k) & " (" & prodDays(k) & " entries)"
+            If prodNotes(k) <> "" Then
+                mDescs(k) = prodNotes(k)
             Else
-                mDescs(k) = "Monthly daily supply (" & prodDays(k) & " entries)"
-            End If
-            If prodQty(k) > 0 Then
-                mRates(k) = Round(prodAmt(k) / prodQty(k), 2)
-            Else
-                mRates(k) = 0
+                mDescs(k) = "Monthly supply (" & prodDays(k) & " indents)"
             End If
         Next k
-        modAutoBill.MergeItemsIntoExistingBill modAutoBill.gSameMonthSelectedMemo, prodNames, mDescs, prodQty, mRates, prodCount, CDbl(entryCount), idCsv, singleVeh
+        modAutoBill.StageClearIndents wsMemo
+        Dim idxM As Long
+        For idxM = 1 To dEntryCount
+            modAutoBill.StageAppendIndent wsMemo, dEntryDt(idxM), dEntryVeh(idxM), dEntrySlip(idxM), "", dEntryProd(idxM), dEntryDesc(idxM), dEntryQty(idxM), dEntryRate(idxM), 19 + dEntryGrp(idxM)
+        Next idxM
+        modAutoBill.MergeItemsIntoExistingBill modAutoBill.gSameMonthSelectedMemo, prodNames, mDescs, prodQty, prodRates, prodCount, CDbl(entryCount), idCsv, singleVeh
         Exit Sub
     End If
 
     Dim prevScreen As Boolean
     Dim prevEvents As Boolean
+    Dim wasProtMemo As Boolean
     prevScreen = Application.ScreenUpdating
     prevEvents = Application.EnableEvents
     Application.ScreenUpdating = False
     Application.EnableEvents = False
+    wasProtMemo = modSecurity.UnprotectSheetTemp(wsMemo)
 
     wsMemo.Range("M11").MergeArea.ClearContents
     wsMemo.Range("M12").MergeArea.ClearContents
@@ -10082,6 +11184,7 @@ Public Sub GenerateMonthlyBillFromDailyLog(Optional ByVal targetCID As Variant, 
     wsMemo.Range("M15").MergeArea.ClearContents
     wsMemo.Range("F35").MergeArea.ClearContents
     wsMemo.Range("R7").MergeArea.ClearContents
+    modAutoBill.StageClearIndents wsMemo
     For r = 20 To 34
         wsMemo.Cells(r, "E").MergeArea.ClearContents
         wsMemo.Cells(r, "H").MergeArea.ClearContents
@@ -10109,23 +11212,26 @@ Public Sub GenerateMonthlyBillFromDailyLog(Optional ByVal targetCID As Variant, 
         Dim mr As Long
         mr = 19 + k
         wsMemo.Cells(mr, "E").Value = prodNames(k)
-        If prodSlips(k) <> "" Then
-            wsMemo.Cells(mr, "H").Value = "Daily slips: " & prodSlips(k) & " (" & prodDays(k) & " entries)"
+        If prodNotes(k) <> "" Then
+            wsMemo.Cells(mr, "H").Value = prodNotes(k)
         Else
-            wsMemo.Cells(mr, "H").Value = "Monthly daily supply (" & prodDays(k) & " entries)"
+            wsMemo.Cells(mr, "H").Value = "Monthly supply (" & prodDays(k) & " indents)"
         End If
         wsMemo.Cells(mr, "K").Value = prodQty(k)
 
-        If prodQty(k) > 0 Then
-            Dim effRate As Double, mastPrice As Double
-            effRate = Round(prodAmt(k) / prodQty(k), 2)
-            wsMemo.Range("Q" & mr).Calculate
-            mastPrice = Val(wsMemo.Range("Q" & mr).Value)
-            If Abs(effRate - mastPrice) > 0.005 Then
-                wsMemo.Cells(mr, "P").Value = effRate
-            End If
+        Dim effRate As Double, mastPrice As Double
+        effRate = prodRates(k)
+        wsMemo.Range("Q" & mr).Calculate
+        mastPrice = Val(wsMemo.Range("Q" & mr).Value)
+        If Abs(effRate - mastPrice) > 0.005 Then
+            wsMemo.Cells(mr, "P").Value = effRate
         End If
     Next k
+
+    Dim idxS As Long
+    For idxS = 1 To dEntryCount
+        modAutoBill.StageAppendIndent wsMemo, dEntryDt(idxS), dEntryVeh(idxS), dEntrySlip(idxS), "", dEntryProd(idxS), dEntryDesc(idxS), dEntryQty(idxS), dEntryRate(idxS), 19 + dEntryGrp(idxS)
+    Next idxS
 
     If Trim(CStr(wsMemo.Range("R37").Value & "")) = "" Then
         wsMemo.Range("R37").Value = "ACC-01"
@@ -10136,6 +11242,7 @@ Public Sub GenerateMonthlyBillFromDailyLog(Optional ByVal targetCID As Variant, 
     modAutoBill.RefreshMemoTaxButtonStyle
     Application.Calculate
     modAutoBill.SyncMemoDiscountRowVisibility wsMemo
+    modSecurity.RestoreSheetUIOnly wsMemo, wasProtMemo
 
     wsMemo.Activate
     wsMemo.Range("D1").Select
@@ -10154,6 +11261,8 @@ Public Sub GenerateMonthlyBillFromDailyLog(Optional ByVal targetCID As Variant, 
     Exit Sub
 
 ErrHandler:
+    On Error Resume Next
+    If Not wsMemo Is Nothing Then modSecurity.RestoreSheetUIOnly wsMemo, wasProtMemo
     Application.EnableEvents = prevEvents
     Application.ScreenUpdating = True
     MsgBox "Error generating monthly bill (" & Err.Number & "): " & Err.Description, vbCritical, "Monthly Bill Error"
@@ -11246,15 +12355,198 @@ FRM_DAILY_SALE_ENTRY_VBA = r'''Option Explicit
 
 Private mEditRow As Long
 Private mSuppress As Boolean
+Private mSuppressProdEvents As Boolean
+Private mProdCount As Long
+Private mProdCodes() As String
+Private mProdNames() As String
+Private mProdRates() As Double
+
+Private Sub LoadProductList()
+    On Error Resume Next
+    Dim tbl As ListObject
+    Set tbl = ThisWorkbook.Worksheets("09_Product_Master").ListObjects("tblProducts")
+    mProdCount = 0
+    Erase mProdCodes
+    Erase mProdNames
+    Erase mProdRates
+    Me.cboProduct.Clear
+    If tbl.DataBodyRange Is Nothing Then Exit Sub
+    Dim r As Long
+    For r = 1 To tbl.DataBodyRange.Rows.Count
+        Dim pc As String, pn As String, st As String, pr As Double
+        pc = Trim$(CStr(tbl.DataBodyRange.Cells(r, 1).Value & ""))
+        pn = Trim$(CStr(tbl.DataBodyRange.Cells(r, 2).Value & ""))
+        pr = Val(tbl.DataBodyRange.Cells(r, 5).Value)
+        st = Trim$(CStr(tbl.DataBodyRange.Cells(r, 6).Value & ""))
+        If pn <> "" And StrComp(st, "Inactive", vbTextCompare) <> 0 Then
+            mProdCount = mProdCount + 1
+            ReDim Preserve mProdCodes(1 To mProdCount)
+            ReDim Preserve mProdNames(1 To mProdCount)
+            ReDim Preserve mProdRates(1 To mProdCount)
+            mProdCodes(mProdCount) = pc
+            mProdNames(mProdCount) = pn
+            mProdRates(mProdCount) = pr
+            Me.cboProduct.AddItem pn
+        End If
+    Next r
+End Sub
+
+Private Sub PopulateDailyProdDropdown(Optional ByVal filterQuery As String = "")
+    Dim q As String, i As Long
+    q = Trim$(filterQuery)
+    Me.cboProduct.Clear
+    For i = 1 To mProdCount
+        If q = "" Then
+            Me.cboProduct.AddItem mProdNames(i)
+        ElseIf InStr(1, mProdNames(i), q, vbTextCompare) > 0 Or InStr(1, mProdCodes(i), q, vbTextCompare) > 0 Then
+            Me.cboProduct.AddItem mProdNames(i)
+        End If
+    Next i
+End Sub
+
+Private Function FindProdCodeByName(ByVal pName As String) As String
+    Dim i As Long
+    For i = 1 To mProdCount
+        If StrComp(mProdNames(i), Trim$(pName), vbTextCompare) = 0 Then
+            FindProdCodeByName = mProdCodes(i)
+            Exit Function
+        End If
+    Next i
+    FindProdCodeByName = ""
+End Function
+
+Private Sub HideDailyProdMatches()
+    On Error Resume Next
+    Me.lstDailyProductMatches.Visible = False
+End Sub
+
+Private Sub FilterDailyProdOverlay(ByVal queryTxt As String)
+    On Error GoTo ErrHandler
+    Dim q As String
+    q = Trim$(queryTxt)
+    Me.lstDailyProductMatches.Clear
+    If q = "" Then
+        HideDailyProdMatches
+        Exit Sub
+    End If
+
+    Dim i As Long, cnt As Long
+    cnt = 0
+    For i = 1 To mProdCount
+        If InStr(1, mProdNames(i), q, vbTextCompare) > 0 Or InStr(1, mProdCodes(i), q, vbTextCompare) > 0 Then
+            Me.lstDailyProductMatches.AddItem mProdCodes(i)
+            Me.lstDailyProductMatches.List(cnt, 1) = mProdNames(i)
+            Me.lstDailyProductMatches.List(cnt, 2) = Format(mProdRates(i), "#,##0.00")
+            cnt = cnt + 1
+        End If
+    Next i
+
+    If cnt = 0 Then
+        Me.lstDailyProductMatches.AddItem ""
+        Me.lstDailyProductMatches.List(0, 1) = "(No matching product)"
+        Me.lstDailyProductMatches.List(0, 2) = ""
+        Me.lblDailyErr.ForeColor = RGB(234, 88, 12)
+        Me.lblDailyErr.Caption = "No matching product for '" & q & "'."
+    Else
+        Me.lblDailyErr.ForeColor = RGB(100, 116, 139)
+        Me.lblDailyErr.Caption = CStr(cnt) & " product(s) match '" & q & "'."
+    End If
+
+    Me.lstDailyProductMatches.Visible = True
+    Me.lstDailyProductMatches.ZOrder 0
+    Exit Sub
+ErrHandler:
+    HideDailyProdMatches
+End Sub
+
+Private Sub SelectDailyProdFromOverlay()
+    On Error GoTo ErrHandler
+    Dim idx As Long
+    idx = Me.lstDailyProductMatches.ListIndex
+    If idx < 0 Then Exit Sub
+
+    Dim selCode As String, selName As String
+    selCode = Trim$(CStr(Me.lstDailyProductMatches.List(idx, 0)))
+    selName = Trim$(CStr(Me.lstDailyProductMatches.List(idx, 1)))
+    If selName = "" Or selName = "(No matching product)" Then Exit Sub
+
+    Dim i As Long, selRate As Double
+    selRate = 0#
+    For i = 1 To mProdCount
+        If StrComp(mProdNames(i), selName, vbTextCompare) = 0 Then
+            selCode = mProdCodes(i)
+            selRate = mProdRates(i)
+            Exit For
+        End If
+    Next i
+
+    mSuppress = True
+    mSuppressProdEvents = True
+    Me.txtProductCode.Text = selCode
+    Me.cboProduct.Value = selName
+    Me.txtRate.Text = CStr(selRate)
+    UpdateLiveAmount
+    HideDailyProdMatches
+    Me.lblDailyErr.ForeColor = RGB(5, 150, 105)
+    Me.lblDailyErr.Caption = "Selected: " & selName & " | Std Rate: " & Format(selRate, "#,##0.00")
+    mSuppressProdEvents = False
+    mSuppress = False
+
+    On Error Resume Next
+    Me.txtQty.SetFocus
+    Exit Sub
+ErrHandler:
+    mSuppressProdEvents = False
+    mSuppress = False
+End Sub
+
+Private Sub SyncDailyProdByCode(ByVal warnMissing As Boolean)
+    On Error GoTo ErrHandler
+    If mSuppress Or mSuppressProdEvents Then Exit Sub
+    Dim codeTxt As String
+    codeTxt = Trim$(Me.txtProductCode.Text)
+    If codeTxt = "" Then Exit Sub
+
+    Dim i As Long
+    For i = 1 To mProdCount
+        If mProdCodes(i) <> "" And StrComp(mProdCodes(i), codeTxt, vbTextCompare) = 0 Then
+            mSuppress = True
+            mSuppressProdEvents = True
+            Me.cboProduct.Value = mProdNames(i)
+            Me.txtRate.Text = CStr(mProdRates(i))
+            UpdateLiveAmount
+            HideDailyProdMatches
+            Me.lblDailyErr.ForeColor = RGB(5, 150, 105)
+            Me.lblDailyErr.Caption = "Product: " & mProdNames(i) & " | Std Rate: " & Format(mProdRates(i), "#,##0.00")
+            mSuppressProdEvents = False
+            mSuppress = False
+            Exit Sub
+        End If
+    Next i
+
+    If warnMissing Then
+        Me.lblDailyErr.ForeColor = RGB(220, 38, 38)
+        Me.lblDailyErr.Caption = "Product Code '" & codeTxt & "' not found or inactive."
+    End If
+    Exit Sub
+ErrHandler:
+    mSuppressProdEvents = False
+    mSuppress = False
+End Sub
 
 Private Sub UserForm_Initialize()
     On Error GoTo ErrHandler
     mSuppress = True
+    mSuppressProdEvents = True
     LoadProductList
+    PopulateDailyProdDropdown ""
+    HideDailyProdMatches
 
     mEditRow = modDailySales.gPopupEditRow
     modDailySales.gPopupEditRow = 0
     Me.lblDailyErr.Caption = ""
+    Me.chkKeepSameCustProd.Value = False
+    Me.chkKeepSameCust.Value = False
 
     If mEditRow >= 11 Then
         Dim wsDaily As Worksheet
@@ -11275,9 +12567,13 @@ Private Sub UserForm_Initialize()
         Me.txtSearchName.Text = Trim$(CStr(wsDaily.Cells(mEditRow, "H").Value & ""))
         LoadCustomerVehicles Me.txtCustomerID.Text
         Me.cboVehicleNo.Text = Trim$(CStr(wsDaily.Cells(mEditRow, "I").Value & ""))
-        Me.cboProduct.Text = Trim$(CStr(wsDaily.Cells(mEditRow, "J").Value & ""))
+        Dim editProd As String
+        editProd = Trim$(CStr(wsDaily.Cells(mEditRow, "J").Value & ""))
+        Me.cboProduct.Text = editProd
+        Me.txtProductCode.Text = FindProdCodeByName(editProd)
         Me.txtSlipNo.Text = Trim$(CStr(wsDaily.Cells(mEditRow, "K").Value & ""))
         Me.txtQty.Text = CStr(Val(wsDaily.Cells(mEditRow, "L").Value))
+        Me.txtDescription.Text = Trim$(CStr(wsDaily.Cells(mEditRow, "P").Value & ""))
         Me.txtRate.Text = CStr(Val(wsDaily.Cells(mEditRow, "M").Value))
         FilterCustomerMatches Me.txtSearchName.Text
     Else
@@ -11291,17 +12587,22 @@ Private Sub UserForm_Initialize()
         Me.txtSearchName.Text = ""
         Me.cboVehicleNo.Clear
         Me.cboVehicleNo.Text = ""
+        Me.txtProductCode.Text = ""
         Me.cboProduct.Text = ""
         Me.txtSlipNo.Text = ""
         Me.txtQty.Text = ""
+        Me.txtDescription.Text = ""
         Me.txtRate.Text = ""
         FilterCustomerMatches ""
     End If
 
     UpdateLiveAmount
+    HideDailyProdMatches
+    mSuppressProdEvents = False
     mSuppress = False
     Exit Sub
 ErrHandler:
+    mSuppressProdEvents = False
     mSuppress = False
     Me.lblDailyErr.Caption = "Init warning: " & Err.Description
 End Sub
@@ -11313,23 +12614,6 @@ Private Sub UserForm_Activate()
     Else
         Me.txtSearchName.SetFocus
     End If
-End Sub
-
-Private Sub LoadProductList()
-    On Error Resume Next
-    Dim tbl As ListObject
-    Set tbl = ThisWorkbook.Worksheets("09_Product_Master").ListObjects("tblProducts")
-    Me.cboProduct.Clear
-    If tbl.DataBodyRange Is Nothing Then Exit Sub
-    Dim r As Long
-    For r = 1 To tbl.DataBodyRange.Rows.Count
-        Dim pn As String, st As String
-        pn = Trim$(CStr(tbl.DataBodyRange.Cells(r, 2).Value & ""))
-        st = Trim$(CStr(tbl.DataBodyRange.Cells(r, 6).Value & ""))
-        If pn <> "" And StrComp(st, "Inactive", vbTextCompare) <> 0 Then
-            Me.cboProduct.AddItem pn
-        End If
-    Next r
 End Sub
 
 Private Sub LoadCustomerVehicles(ByVal cidStr As String)
@@ -11432,25 +12716,131 @@ Private Sub txtCustomerID_AfterUpdate()
     LoadCustomerVehicles cidClean
 End Sub
 
+Private Sub txtProductCode_Change()
+    SyncDailyProdByCode False
+End Sub
+
+Private Sub txtProductCode_AfterUpdate()
+    SyncDailyProdByCode True
+End Sub
+
 Private Sub cboProduct_Change()
+    On Error GoTo ErrHandler
+    If mSuppress Or mSuppressProdEvents Then Exit Sub
+    Dim pn As String, i As Long
+    pn = Me.cboProduct.Text
+    If Trim$(pn) = "" Then
+        HideDailyProdMatches
+        Exit Sub
+    End If
+
+    Dim matchCnt As Long, exactIdx As Long
+    matchCnt = 0: exactIdx = 0
+    For i = 1 To mProdCount
+        If InStr(1, mProdNames(i), Trim$(pn), vbTextCompare) > 0 Or InStr(1, mProdCodes(i), Trim$(pn), vbTextCompare) > 0 Then
+            matchCnt = matchCnt + 1
+        End If
+        If StrComp(mProdNames(i), Trim$(pn), vbTextCompare) = 0 Then
+            exactIdx = i
+        End If
+    Next i
+
+    If exactIdx > 0 And matchCnt <= 1 Then
+        mSuppress = True
+        mSuppressProdEvents = True
+        Me.txtProductCode.Text = mProdCodes(exactIdx)
+        Me.txtRate.Text = CStr(mProdRates(exactIdx))
+        UpdateLiveAmount
+        HideDailyProdMatches
+        mSuppressProdEvents = False
+        mSuppress = False
+        Exit Sub
+    End If
+
+    FilterDailyProdOverlay pn
+    Exit Sub
+ErrHandler:
+    mSuppressProdEvents = False
+    mSuppress = False
+End Sub
+
+Private Sub cboProduct_KeyDown(ByVal KeyCode As MSForms.ReturnInteger, ByVal Shift As Integer)
     On Error Resume Next
-    If mSuppress Then Exit Sub
-    Dim pn As String
+    If Not Me.lstDailyProductMatches.Visible Then Exit Sub
+    If KeyCode = vbKeyEscape Then
+        HideDailyProdMatches
+        KeyCode = 0
+    ElseIf KeyCode = vbKeyDown Then
+        If Me.lstDailyProductMatches.ListCount > 0 Then
+            If Trim$(CStr(Me.lstDailyProductMatches.List(0, 1))) <> "(No matching product)" Then
+                Me.lstDailyProductMatches.ListIndex = 0
+                Me.lstDailyProductMatches.SetFocus
+                KeyCode = 0
+            End If
+        End If
+    ElseIf KeyCode = vbKeyReturn Then
+        If Me.lstDailyProductMatches.ListCount > 0 Then
+            If Trim$(CStr(Me.lstDailyProductMatches.List(0, 1))) <> "(No matching product)" Then
+                Me.lstDailyProductMatches.ListIndex = 0
+                SelectDailyProdFromOverlay
+                KeyCode = 0
+            End If
+        End If
+    End If
+End Sub
+
+Private Sub cboProduct_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    On Error Resume Next
+    If Not Me.ActiveControl Is Me.lstDailyProductMatches Then
+        HideDailyProdMatches
+    End If
+End Sub
+
+Private Sub lstDailyProductMatches_Click()
+    SelectDailyProdFromOverlay
+End Sub
+
+Private Sub lstDailyProductMatches_KeyDown(ByVal KeyCode As MSForms.ReturnInteger, ByVal Shift As Integer)
+    On Error Resume Next
+    If KeyCode = vbKeyReturn Then
+        SelectDailyProdFromOverlay
+        KeyCode = 0
+    ElseIf KeyCode = vbKeyEscape Then
+        HideDailyProdMatches
+        Me.cboProduct.SetFocus
+        KeyCode = 0
+    ElseIf KeyCode = vbKeyUp Then
+        If Me.lstDailyProductMatches.ListIndex <= 0 Then
+            Me.cboProduct.SetFocus
+            KeyCode = 0
+        End If
+    End If
+End Sub
+
+Private Sub cboProduct_AfterUpdate()
+    On Error GoTo ErrHandler
+    If mSuppress Or mSuppressProdEvents Then Exit Sub
+    Dim pn As String, i As Long
     pn = Trim$(Me.cboProduct.Text)
     If pn = "" Then Exit Sub
 
-    Dim tbl As ListObject
-    Set tbl = ThisWorkbook.Worksheets("09_Product_Master").ListObjects("tblProducts")
-    If Not tbl.DataBodyRange Is Nothing Then
-        Dim r As Long
-        For r = 1 To tbl.DataBodyRange.Rows.Count
-            If StrComp(Trim$(CStr(tbl.DataBodyRange.Cells(r, 2).Value & "")), pn, vbTextCompare) = 0 Then
-                Me.txtRate.Text = CStr(Val(tbl.DataBodyRange.Cells(r, 5).Value))
-                UpdateLiveAmount
-                Exit For
-            End If
-        Next r
-    End If
+    For i = 1 To mProdCount
+        If StrComp(mProdNames(i), pn, vbTextCompare) = 0 Then
+            mSuppress = True
+            mSuppressProdEvents = True
+            Me.txtProductCode.Text = mProdCodes(i)
+            Me.txtRate.Text = CStr(mProdRates(i))
+            UpdateLiveAmount
+            HideDailyProdMatches
+            mSuppressProdEvents = False
+            mSuppress = False
+            Exit Sub
+        End If
+    Next i
+    Exit Sub
+ErrHandler:
+    mSuppressProdEvents = False
+    mSuppress = False
 End Sub
 
 Private Sub txtQty_Change()
@@ -11479,9 +12869,40 @@ Private Sub btnDailyDatePick_Click()
     End If
 End Sub
 
+Private Sub chkKeepSameCustProd_Click()
+    If mSuppress Then Exit Sub
+    If CBool(Me.chkKeepSameCustProd.Value) Then
+        mSuppress = True
+        Me.chkKeepSameCust.Value = False
+        mSuppress = False
+    End If
+End Sub
+
+Private Sub chkKeepSameCust_Click()
+    If mSuppress Then Exit Sub
+    If CBool(Me.chkKeepSameCust.Value) Then
+        mSuppress = True
+        Me.chkKeepSameCustProd.Value = False
+        mSuppress = False
+    End If
+End Sub
+
 Private Sub cmdSaveEntry_Click()
     On Error GoTo ErrHandler
+    Me.lblDailyErr.ForeColor = RGB(220, 38, 38)
     Me.lblDailyErr.Caption = ""
+
+    If Trim$(Me.txtEntryDate.Text) = "" Or Not IsDate(Me.txtEntryDate.Text) Then
+        Me.lblDailyErr.Caption = "Entry Date is mandatory. Enter or pick a valid date."
+        MsgBox "Entry Date is mandatory. Please enter or pick a valid date.", vbExclamation, "Entry Date Required"
+        Me.txtEntryDate.SetFocus
+        Exit Sub
+    End If
+
+    If Trim$(Me.cboProduct.Text) = "" And Trim$(Me.txtProductCode.Text) <> "" Then
+        SyncDailyProdByCode True
+    End If
+
     Dim qv As Double, rv As Double
     If Not IsNumeric(Me.txtQty.Text) Or Trim$(Me.txtQty.Text) = "" Then
         Me.lblDailyErr.Caption = "Please enter a numeric Quantity (> 0)."
@@ -11498,7 +12919,7 @@ Private Sub cmdSaveEntry_Click()
 
     Dim savedId As String, errMsg As String
     If Not modDailySales.SaveDailySaleFromPopup(mEditRow, Me.txtEntryDate.Text, Me.txtCustomerID.Text, _
-            Me.cboVehicleNo.Text, Me.cboProduct.Text, Me.txtSlipNo.Text, qv, rv, savedId, errMsg) Then
+            Me.cboVehicleNo.Text, Me.cboProduct.Text, Me.txtSlipNo.Text, qv, rv, savedId, errMsg, Me.txtDescription.Text) Then
         Me.lblDailyErr.Caption = errMsg
         Exit Sub
     End If
@@ -11507,23 +12928,52 @@ Private Sub cmdSaveEntry_Click()
         MsgBox "Daily entry '" & savedId & "' modified successfully!", vbInformation, "Daily Entry Updated"
         Unload Me
     Else
-        If MsgBox("Saved Daily Entry '" & savedId & "' (Amount: " & Format(Round(qv * rv, 2), "#,##0.00") & ")!" & vbCrLf & vbCrLf & _
-                  "Do you want to add another entry?", vbYesNo + vbQuestion, "Daily Entry Saved") = vbYes Then
-            mSuppress = True
-            Me.cboProduct.Text = ""
-            Me.txtSlipNo.Text = ""
+        mSuppress = True
+        mSuppressProdEvents = True
+        HideDailyProdMatches
+        Me.lblDailyErr.ForeColor = RGB(5, 150, 105)
+        Me.lblDailyErr.Caption = "Saved " & savedId & " (Amount: " & Format(Round(qv * rv, 2), "#,##0.00") & ")"
+        If CBool(Me.chkKeepSameCustProd.Value) Then
             Me.txtQty.Text = ""
+            Me.txtSlipNo.Text = ""
+            UpdateLiveAmount
+            mSuppressProdEvents = False
+            mSuppress = False
+            Me.txtQty.SetFocus
+        ElseIf CBool(Me.chkKeepSameCust.Value) Then
+            Me.txtProductCode.Text = ""
+            Me.cboProduct.Text = ""
+            Me.txtQty.Text = ""
+            Me.txtSlipNo.Text = ""
+            Me.txtDescription.Text = ""
             Me.txtRate.Text = ""
             UpdateLiveAmount
+            mSuppressProdEvents = False
             mSuppress = False
-            Me.cboProduct.SetFocus
+            Me.txtProductCode.SetFocus
         Else
-            Unload Me
+            Me.txtSearchName.Text = ""
+            Me.txtCustomerID.Text = ""
+            Me.cboVehicleNo.Clear
+            Me.cboVehicleNo.Text = ""
+            Me.txtProductCode.Text = ""
+            Me.cboProduct.Text = ""
+            Me.txtQty.Text = ""
+            Me.txtSlipNo.Text = ""
+            Me.txtDescription.Text = ""
+            Me.txtRate.Text = ""
+            FilterCustomerMatches ""
+            UpdateLiveAmount
+            mSuppressProdEvents = False
+            mSuppress = False
+            Me.txtSearchName.SetFocus
         End If
     End If
     Exit Sub
 ErrHandler:
+    mSuppressProdEvents = False
     mSuppress = False
+    Me.lblDailyErr.ForeColor = RGB(220, 38, 38)
     Me.lblDailyErr.Caption = "Save error: " & Err.Description
 End Sub
 
@@ -11755,6 +13205,11 @@ Private Sub Worksheet_Change(ByVal Target As Range)
         modAutoBill.AdjustMemoWrapRowHeights Me
         Application.EnableEvents = True
     End If
+    If Not Intersect(Target, Me.Range("M13")) Is Nothing Then
+        Application.EnableEvents = False
+        Application.Calculate
+        Application.EnableEvents = True
+    End If
     If Not Intersect(Target, Me.Range("M15")) Is Nothing Then
         Application.EnableEvents = False
         Application.Calculate
@@ -11830,7 +13285,7 @@ TOPSHEET_EVENTS_VBA = r'''Option Explicit
 
 Private Sub Worksheet_Change(ByVal Target As Range)
     On Error GoTo ErrHandler
-    If Not Intersect(Target, Me.Range("E8,L8,N8")) Is Nothing Then
+    If Not Intersect(Target, Me.Range("E8,L8,N8,AA8")) Is Nothing Then
         Application.EnableEvents = False
         modAutoBill.GenerateDynamicTopsheet
         Application.EnableEvents = True
@@ -11843,86 +13298,331 @@ End Sub
 
 FRM_ITEM_ENTRY_VBA = r'''Option Explicit
 
-Private mUpdating As Boolean
+#If VBA7 Then
+    Private Declare PtrSafe Function GetDC Lib "user32" (ByVal hwnd As LongPtr) As LongPtr
+    Private Declare PtrSafe Function ReleaseDC Lib "user32" (ByVal hwnd As LongPtr, ByVal hDC As LongPtr) As Long
+    Private Declare PtrSafe Function GetDeviceCaps Lib "gdi32" (ByVal hDC As LongPtr, ByVal nIndex As Long) As Long
+#Else
+    Private Declare Function GetDC Lib "user32" (ByVal hwnd As Long) As Long
+    Private Declare Function ReleaseDC Lib "user32" (ByVal hwnd As Long, ByVal hDC As Long) As Long
+    Private Declare Function GetDeviceCaps Lib "gdi32" (ByVal hDC As Long, ByVal nIndex As Long) As Long
+#End If
 
-Private Sub UserForm_Initialize()
-    On Error GoTo ErrHandler
+Private Const LOGPIXELSX As Long = 88
+Private Const LOGPIXELSY As Long = 90
+
+Private mUpdating As Boolean
+Private mSuppressProdEvents As Boolean
+Private mSessionIndentCount As Long
+Private mProdCount As Long
+Private mProdCodes() As String
+Private mProdNames() As String
+Private mProdPrices() As Double
+
+Private Sub LoadActiveCatalog()
     Dim wsProd As Worksheet
     Set wsProd = ThisWorkbook.Worksheets("09_Product_Master")
 
-    Dim r As Long
-    Dim prodName As String
-    Dim statusTxt As String
-
-    mUpdating = True
-    Me.cboProduct.Clear
-    Dim lastPRow As Long
+    Dim lastPRow As Long, r As Long
     lastPRow = wsProd.Cells(wsProd.Rows.Count, "E").End(xlUp).Row
     If lastPRow < 12 Then lastPRow = 12
+
+    mProdCount = 0
+    Erase mProdCodes
+    Erase mProdNames
+    Erase mProdPrices
+
     For r = 12 To lastPRow
-        prodName = Trim(CStr(wsProd.Cells(r, "E").Value & ""))
-        statusTxt = LCase(Trim(CStr(wsProd.Cells(r, "I").Value & "")))
-        If prodName <> "" And statusTxt <> "inactive" Then
-            Me.cboProduct.AddItem prodName
+        Dim pNm As String, st As String, pCd As String
+        pCd = Trim(CStr(wsProd.Cells(r, "D").Value & ""))
+        pNm = Trim(CStr(wsProd.Cells(r, "E").Value & ""))
+        st = LCase(Trim(CStr(wsProd.Cells(r, "I").Value & "")))
+        If pNm <> "" And st <> "inactive" Then
+            mProdCount = mProdCount + 1
+            ReDim Preserve mProdCodes(1 To mProdCount)
+            ReDim Preserve mProdNames(1 To mProdCount)
+            ReDim Preserve mProdPrices(1 To mProdCount)
+            mProdCodes(mProdCount) = pCd
+            mProdNames(mProdCount) = pNm
+            mProdPrices(mProdCount) = Val(wsProd.Cells(r, "H").Value)
         End If
     Next r
+End Sub
+
+Private Sub PopulateProductDropdown(Optional ByVal filterQuery As String = "")
+    Dim q As String, i As Long
+    q = Trim(filterQuery)
+    Me.cboProductName.Clear
+    For i = 1 To mProdCount
+        If q = "" Then
+            Me.cboProductName.AddItem mProdNames(i)
+        ElseIf InStr(1, mProdNames(i), q, vbTextCompare) > 0 Or InStr(1, mProdCodes(i), q, vbTextCompare) > 0 Then
+            Me.cboProductName.AddItem mProdNames(i)
+        End If
+    Next i
+End Sub
+
+Private Sub HideProductMatches()
+    On Error Resume Next
+    Me.lstProductMatches.Visible = False
+End Sub
+
+Private Sub FilterProductOverlay(ByVal queryTxt As String)
+    On Error GoTo ErrHandler
+    Dim q As String
+    q = Trim$(queryTxt)
+    Me.lstProductMatches.Clear
+    If q = "" Then
+        HideProductMatches
+        Exit Sub
+    End If
+
+    Dim i As Long, cnt As Long
+    cnt = 0
+    For i = 1 To mProdCount
+        If InStr(1, mProdNames(i), q, vbTextCompare) > 0 Or InStr(1, mProdCodes(i), q, vbTextCompare) > 0 Then
+            Me.lstProductMatches.AddItem mProdCodes(i)
+            Me.lstProductMatches.List(cnt, 1) = mProdNames(i)
+            Me.lstProductMatches.List(cnt, 2) = Format(mProdPrices(i), "#,##0.00")
+            cnt = cnt + 1
+        End If
+    Next i
+
+    If cnt = 0 Then
+        Me.lstProductMatches.AddItem ""
+        Me.lstProductMatches.List(0, 1) = "(No matching product)"
+        Me.lstProductMatches.List(0, 2) = ""
+        Me.lblStatus.ForeColor = RGB(234, 88, 12)
+        Me.lblStatus.Caption = "No active products match '" & q & "'."
+    Else
+        Me.lblStatus.ForeColor = RGB(100, 116, 139)
+        Me.lblStatus.Caption = CStr(cnt) & " matching product(s) found."
+    End If
+
+    Me.lstProductMatches.Visible = True
+    Me.lstProductMatches.ZOrder 0
+    Exit Sub
+ErrHandler:
+    HideProductMatches
+End Sub
+
+Private Sub SelectProductFromOverlay()
+    On Error GoTo ErrHandler
+    Dim idx As Long
+    idx = Me.lstProductMatches.ListIndex
+    If idx < 0 Then Exit Sub
+
+    Dim selCode As String, selName As String
+    selCode = Trim$(CStr(Me.lstProductMatches.List(idx, 0)))
+    selName = Trim$(CStr(Me.lstProductMatches.List(idx, 1)))
+    If selName = "" Or selName = "(No matching product)" Then Exit Sub
+
+    Dim i As Long, selPrice As Double
+    selPrice = 0#
+    For i = 1 To mProdCount
+        If StrComp(mProdNames(i), selName, vbTextCompare) = 0 Then
+            selCode = mProdCodes(i)
+            selPrice = mProdPrices(i)
+            Exit For
+        End If
+    Next i
+
+    mUpdating = True
+    mSuppressProdEvents = True
+    Me.txtProductCode.Text = selCode
+    Me.cboProductName.Value = selName
+    Me.txtUnitPrice.Text = CStr(selPrice)
+    HideProductMatches
+    Me.lblStatus.ForeColor = RGB(5, 150, 105)
+    Me.lblStatus.Caption = "Selected: " & selName & " | Std Rate: " & Format(selPrice, "#,##0.00")
+    mSuppressProdEvents = False
+    mUpdating = False
+
+    On Error Resume Next
+    Me.txtQty.SetFocus
+    Exit Sub
+ErrHandler:
+    mSuppressProdEvents = False
+    mUpdating = False
+End Sub
+
+Private Sub DockFormRight()
+    On Error Resume Next
+    Dim appL As Double, appT As Double, appW As Double, appH As Double
+    Dim targetL As Double, targetT As Double
+    appL = Application.Left
+    appT = Application.Top
+    appW = Application.Width
+    appH = Application.Height
+    If appW <= 0 Then appW = 1024
+    If appH <= 0 Then appH = 640
+
+    targetL = -1#
+    targetT = -1#
+    Dim wsMemo As Worksheet
+    Set wsMemo = ThisWorkbook.Worksheets("03_Credit_Memo")
+    If Not ActiveWindow Is Nothing And Not wsMemo Is Nothing Then
+        If ActiveWindow.ActiveSheet.Name = "03_Credit_Memo" Then
+            Dim pPane As Pane
+            Set pPane = ActiveWindow.Panes(ActiveWindow.Panes.Count)
+            Dim pxX As Long, pxY As Long, dpiX As Long, dpiY As Long
+            #If VBA7 Then
+                Dim hDC As LongPtr
+            #Else
+                Dim hDC As Long
+            #End If
+            pxX = pPane.PointsToScreenPixelsX(wsMemo.Columns("P").Left)
+            pxY = pPane.PointsToScreenPixelsY(wsMemo.Rows(13).Top)
+            hDC = GetDC(0)
+            If hDC <> 0 Then
+                dpiX = GetDeviceCaps(hDC, LOGPIXELSX)
+                dpiY = GetDeviceCaps(hDC, LOGPIXELSY)
+                ReleaseDC 0, hDC
+            End If
+            If dpiX <= 0 Then dpiX = 96
+            If dpiY <= 0 Then dpiY = 96
+            If pxX > 0 Then
+                targetL = CDbl(pxX) * 72# / CDbl(dpiX)
+            End If
+            If pxY > 0 Then
+                targetT = CDbl(pxY) * 72# / CDbl(dpiY)
+            End If
+        End If
+    End If
+
+    If targetL < 0# Then
+        targetL = appL + appW * 0.62
+    End If
+    If targetT < 0# Then
+        targetT = appT + appH * 0.30
+    End If
+
+    If targetL < appL + 12# Then targetL = appL + 12#
+    If targetL + Me.Width > appL + appW - 12# Then targetL = appL + appW - Me.Width - 12#
+    If targetT < appT + 28# Then targetT = appT + 28#
+    If targetT + Me.Height > appT + appH - 16# Then targetT = appT + appH - Me.Height - 16#
+    If targetT < appT + 28# Then targetT = appT + 28#
+
+    Me.StartUpPosition = 0
+    Me.Left = targetL
+    Me.Top = targetT
+End Sub
+
+Private Sub LoadItemVehicles()
+    On Error Resume Next
+    Me.cboItemVehicle.Clear
+    Dim wsMemo As Worksheet, wsVeh As Worksheet
+    Set wsMemo = ThisWorkbook.Worksheets("03_Credit_Memo")
+    Set wsVeh = ThisWorkbook.Worksheets("10_Vehicle_Master")
+    Dim custStr As String, hdrVeh As String
+    custStr = Trim(CStr(wsMemo.Range("M11").Value & ""))
+    hdrVeh = Trim(CStr(wsMemo.Range("M15").Value & ""))
+
+    If custStr <> "" Then
+        Dim tbl As ListObject
+        Set tbl = wsVeh.ListObjects("tblVehicles")
+        If Not tbl.DataBodyRange Is Nothing Then
+            Dim seenMap As Object
+            Set seenMap = CreateObject("Scripting.Dictionary")
+            seenMap.CompareMode = 1
+            Dim rIdx As Long, rowCust As String, rowVeh As String, rowStat As String
+            For rIdx = 1 To tbl.DataBodyRange.Rows.Count
+                rowCust = Trim(CStr(tbl.DataBodyRange.Cells(rIdx, 2).Value & ""))
+                rowVeh = Trim(CStr(tbl.DataBodyRange.Cells(rIdx, 4).Value & ""))
+                rowStat = LCase(Trim(CStr(tbl.DataBodyRange.Cells(rIdx, 6).Value & "")))
+                If rowCust = custStr And rowVeh <> "" And rowStat <> "inactive" Then
+                    If Not seenMap.Exists(UCase(rowVeh)) Then
+                        seenMap.Add UCase(rowVeh), True
+                        Me.cboItemVehicle.AddItem rowVeh
+                    End If
+                End If
+            Next rIdx
+        End If
+    End If
+
+    If hdrVeh <> "" And InStr(1, hdrVeh, "Multiple", vbTextCompare) = 0 Then
+        Me.cboItemVehicle.Text = hdrVeh
+    ElseIf Me.cboItemVehicle.ListCount = 1 Then
+        Me.cboItemVehicle.Text = CStr(Me.cboItemVehicle.List(0))
+    Else
+        Me.cboItemVehicle.Text = ""
+    End If
+End Sub
+
+Private Sub UserForm_Initialize()
+    On Error GoTo ErrHandler
+    mUpdating = True
+    mSuppressProdEvents = True
+    mSessionIndentCount = 0
+    LoadActiveCatalog
+    PopulateProductDropdown ""
+    LoadItemVehicles
+    HideProductMatches
+    Me.chkKeepSameProduct.Value = False
+    Me.chkSeparateIndent.Value = False
     Me.lblStatus.ForeColor = RGB(100, 116, 139)
-    Me.lblStatus.Caption = "Enter Product Code or select Product Name."
+    Me.lblStatus.Caption = "Session Entries: 0  |  Code -> Product -> Qty -> Indent -> Desc -> Price"
+    DockFormRight
+    mSuppressProdEvents = False
     mUpdating = False
     Exit Sub
 
 ErrHandler:
+    mSuppressProdEvents = False
     mUpdating = False
 End Sub
 
-Private Sub txtCode_Change()
+Private Sub UserForm_Activate()
+    On Error Resume Next
+    DockFormRight
+    Me.cboProductName.SetFocus
+End Sub
+
+Private Sub txtProductCode_Change()
     SyncByCode False
 End Sub
 
-Private Sub txtCode_AfterUpdate()
+Private Sub txtProductCode_AfterUpdate()
     SyncByCode True
 End Sub
 
 Private Sub SyncByCode(ByVal warnMissing As Boolean)
     On Error GoTo ErrHandler
-    If mUpdating Then Exit Sub
+    If mUpdating Or mSuppressProdEvents Then Exit Sub
 
     Dim codeTxt As String
-    codeTxt = Trim(Me.txtCode.Text)
+    codeTxt = Trim(Me.txtProductCode.Text)
     If codeTxt = "" Then Exit Sub
 
-    Dim wsProd As Worksheet
-    Set wsProd = ThisWorkbook.Worksheets("09_Product_Master")
-
-    Dim r As Long, lastPRow As Long
-    lastPRow = wsProd.Cells(wsProd.Rows.Count, "E").End(xlUp).Row
-    If lastPRow < 12 Then lastPRow = 12
-    Dim rowCode As String, statusTxt As String
-    Dim found As Boolean
-    found = False
-
-    For r = 12 To lastPRow
-        rowCode = Trim(CStr(wsProd.Cells(r, "D").Value & ""))
-        If rowCode <> "" And StrComp(rowCode, codeTxt, vbTextCompare) = 0 Then
-            statusTxt = LCase(Trim(CStr(wsProd.Cells(r, "I").Value & "")))
-            If statusTxt = "inactive" Then
-                Me.lblStatus.ForeColor = RGB(220, 38, 38)
-                Me.lblStatus.Caption = "Product '" & Trim(CStr(wsProd.Cells(r, "E").Value & "")) & "' is INACTIVE."
-                found = True
-                Exit For
-            End If
+    Dim i As Long
+    For i = 1 To mProdCount
+        If mProdCodes(i) <> "" And StrComp(mProdCodes(i), codeTxt, vbTextCompare) = 0 Then
             mUpdating = True
-            Me.cboProduct.Value = Trim(CStr(wsProd.Cells(r, "E").Value & ""))
-            Me.txtPrice.Text = CStr(wsProd.Cells(r, "H").Value)
+            mSuppressProdEvents = True
+            Me.cboProductName.Value = mProdNames(i)
+            Me.txtUnitPrice.Text = CStr(mProdPrices(i))
+            HideProductMatches
             Me.lblStatus.ForeColor = RGB(5, 150, 105)
-            Me.lblStatus.Caption = "Selected: " & Me.cboProduct.Value
+            Me.lblStatus.Caption = "Selected: " & mProdNames(i) & " | Std Rate: " & Format(mProdPrices(i), "#,##0.00")
+            mSuppressProdEvents = False
             mUpdating = False
-            found = True
-            Exit For
+            Exit Sub
         End If
-    Next r
+    Next i
 
-    If Not found And warnMissing Then
+    If warnMissing Then
+        Dim wsProd As Worksheet, r As Long, lastPRow As Long
+        Set wsProd = ThisWorkbook.Worksheets("09_Product_Master")
+        lastPRow = wsProd.Cells(wsProd.Rows.Count, "E").End(xlUp).Row
+        For r = 12 To lastPRow
+            If StrComp(Trim(CStr(wsProd.Cells(r, "D").Value & "")), codeTxt, vbTextCompare) = 0 Then
+                If LCase(Trim(CStr(wsProd.Cells(r, "I").Value & ""))) = "inactive" Then
+                    Me.lblStatus.ForeColor = RGB(220, 38, 38)
+                    Me.lblStatus.Caption = "Product '" & Trim(CStr(wsProd.Cells(r, "E").Value & "")) & "' is INACTIVE."
+                    Exit Sub
+                End If
+            End If
+        Next r
         Me.lblStatus.ForeColor = RGB(234, 88, 12)
         Me.lblStatus.Caption = "Product Code '" & codeTxt & "' not found."
     End If
@@ -11932,39 +13632,128 @@ ErrHandler:
     mUpdating = False
 End Sub
 
-Private Sub cboProduct_Change()
+Private Sub cboProductName_Change()
     On Error GoTo ErrHandler
-    If mUpdating Then Exit Sub
+    If mUpdating Or mSuppressProdEvents Then Exit Sub
 
-    Dim pName As String
-    pName = Trim(Me.cboProduct.Text)
-    If pName = "" Then Exit Sub
+    Dim pText As String, i As Long
+    pText = Me.cboProductName.Text
 
-    Dim wsProd As Worksheet
-    Set wsProd = ThisWorkbook.Worksheets("09_Product_Master")
+    If Trim$(pText) = "" Then
+        HideProductMatches
+        Exit Sub
+    End If
 
-    Dim r As Long, lastPRow As Long
-    lastPRow = wsProd.Cells(wsProd.Rows.Count, "E").End(xlUp).Row
-    If lastPRow < 12 Then lastPRow = 12
-    For r = 12 To lastPRow
-        If StrComp(Trim(CStr(wsProd.Cells(r, "E").Value & "")), pName, vbTextCompare) = 0 Then
-            If LCase(Trim(CStr(wsProd.Cells(r, "I").Value & ""))) = "inactive" Then
-                Me.lblStatus.ForeColor = RGB(220, 38, 38)
-                Me.lblStatus.Caption = "Product '" & pName & "' is INACTIVE."
-                Exit Sub
-            End If
-            mUpdating = True
-            Me.txtCode.Text = Trim(CStr(wsProd.Cells(r, "D").Value & ""))
-            Me.txtPrice.Text = CStr(wsProd.Cells(r, "H").Value)
-            Me.lblStatus.ForeColor = RGB(5, 150, 105)
-            Me.lblStatus.Caption = "Code " & Me.txtCode.Text & " | Std Rate: " & Format(Val(Me.txtPrice.Text), "#,##0.00")
-            mUpdating = False
-            Exit For
+    Dim matchCnt As Long, exactIdx As Long
+    matchCnt = 0: exactIdx = 0
+    For i = 1 To mProdCount
+        If InStr(1, mProdNames(i), Trim$(pText), vbTextCompare) > 0 Or InStr(1, mProdCodes(i), Trim$(pText), vbTextCompare) > 0 Then
+            matchCnt = matchCnt + 1
         End If
-    Next r
+        If StrComp(mProdNames(i), Trim$(pText), vbTextCompare) = 0 Then
+            exactIdx = i
+        End If
+    Next i
+
+    If exactIdx > 0 And matchCnt <= 1 Then
+        mUpdating = True
+        mSuppressProdEvents = True
+        Me.txtProductCode.Text = mProdCodes(exactIdx)
+        Me.txtUnitPrice.Text = CStr(mProdPrices(exactIdx))
+        HideProductMatches
+        Me.lblStatus.ForeColor = RGB(5, 150, 105)
+        Me.lblStatus.Caption = "Code " & mProdCodes(exactIdx) & " | Std Rate: " & Format(mProdPrices(exactIdx), "#,##0.00")
+        mSuppressProdEvents = False
+        mUpdating = False
+        Exit Sub
+    End If
+
+    FilterProductOverlay pText
     Exit Sub
 
 ErrHandler:
+    mSuppressProdEvents = False
+    mUpdating = False
+End Sub
+
+Private Sub cboProductName_KeyDown(ByVal KeyCode As MSForms.ReturnInteger, ByVal Shift As Integer)
+    On Error Resume Next
+    If Not Me.lstProductMatches.Visible Then Exit Sub
+    If KeyCode = vbKeyEscape Then
+        HideProductMatches
+        KeyCode = 0
+    ElseIf KeyCode = vbKeyDown Then
+        If Me.lstProductMatches.ListCount > 0 Then
+            If Trim$(CStr(Me.lstProductMatches.List(0, 1))) <> "(No matching product)" Then
+                Me.lstProductMatches.ListIndex = 0
+                Me.lstProductMatches.SetFocus
+                KeyCode = 0
+            End If
+        End If
+    ElseIf KeyCode = vbKeyReturn Then
+        If Me.lstProductMatches.ListCount > 0 Then
+            If Trim$(CStr(Me.lstProductMatches.List(0, 1))) <> "(No matching product)" Then
+                Me.lstProductMatches.ListIndex = 0
+                SelectProductFromOverlay
+                KeyCode = 0
+            End If
+        End If
+    End If
+End Sub
+
+Private Sub cboProductName_Exit(ByVal Cancel As MSForms.ReturnBoolean)
+    On Error Resume Next
+    If Not Me.ActiveControl Is Me.lstProductMatches Then
+        HideProductMatches
+    End If
+End Sub
+
+Private Sub lstProductMatches_Click()
+    SelectProductFromOverlay
+End Sub
+
+Private Sub lstProductMatches_KeyDown(ByVal KeyCode As MSForms.ReturnInteger, ByVal Shift As Integer)
+    On Error Resume Next
+    If KeyCode = vbKeyReturn Then
+        SelectProductFromOverlay
+        KeyCode = 0
+    ElseIf KeyCode = vbKeyEscape Then
+        HideProductMatches
+        Me.cboProductName.SetFocus
+        KeyCode = 0
+    ElseIf KeyCode = vbKeyUp Then
+        If Me.lstProductMatches.ListIndex <= 0 Then
+            Me.cboProductName.SetFocus
+            KeyCode = 0
+        End If
+    End If
+End Sub
+
+Private Sub cboProductName_AfterUpdate()
+    On Error GoTo ErrHandler
+    If mUpdating Or mSuppressProdEvents Then Exit Sub
+    Dim pText As String, i As Long
+    pText = Trim(Me.cboProductName.Text)
+    If pText = "" Then Exit Sub
+
+    For i = 1 To mProdCount
+        If StrComp(mProdNames(i), pText, vbTextCompare) = 0 Then
+            mUpdating = True
+            mSuppressProdEvents = True
+            Me.txtProductCode.Text = mProdCodes(i)
+            Me.txtUnitPrice.Text = CStr(mProdPrices(i))
+            HideProductMatches
+            Me.lblStatus.ForeColor = RGB(5, 150, 105)
+            Me.lblStatus.Caption = "Matched: " & mProdNames(i) & " | Rate: " & Format(mProdPrices(i), "#,##0.00")
+            mSuppressProdEvents = False
+            mUpdating = False
+            Exit Sub
+        End If
+    Next i
+    Exit Sub
+
+ErrHandler:
+    mSuppressProdEvents = False
     mUpdating = False
 End Sub
 
@@ -11972,18 +13761,23 @@ Private Sub btnAdd_Click()
     On Error GoTo ErrHandler
 
     Dim prodName As String
-    Dim codeTxt As String
+    Dim indentNoTxt As String
     Dim descTxt As String
     Dim qtyVal As Double
     Dim priceVal As Double
 
-    prodName = Trim(Me.cboProduct.Text)
-    codeTxt = Trim(Me.txtCode.Text)
-    descTxt = Trim(Me.txtDesc.Text)
+    prodName = Trim(Me.cboProductName.Text)
+    indentNoTxt = Trim(Me.txtIndentNo.Text)
+    descTxt = Trim(Me.txtDescription.Text)
+
+    If prodName = "" And Trim(Me.txtProductCode.Text) <> "" Then
+        SyncByCode True
+        prodName = Trim(Me.cboProductName.Text)
+    End If
 
     If prodName = "" Then
         MsgBox "Please enter a valid Product Code or select a Product Name.", vbExclamation, "Product Required"
-        Me.txtCode.SetFocus
+        Me.txtProductCode.SetFocus
         Exit Sub
     End If
 
@@ -11999,104 +13793,69 @@ Private Sub btnAdd_Click()
         Exit Sub
     End If
 
-    If Not IsNumeric(Me.txtPrice.Text) Or Trim(Me.txtPrice.Text) = "" Then
+    If Not IsNumeric(Me.txtUnitPrice.Text) Or Trim(Me.txtUnitPrice.Text) = "" Then
         MsgBox "Please enter a valid numeric Unit Price (>= 0).", vbExclamation, "Unit Price Required"
-        Me.txtPrice.SetFocus
+        Me.txtUnitPrice.SetFocus
         Exit Sub
     End If
-    priceVal = CDbl(Me.txtPrice.Text)
+    priceVal = CDbl(Me.txtUnitPrice.Text)
     If priceVal < 0 Then
         MsgBox "Unit Price cannot be negative.", vbExclamation, "Invalid Price"
-        Me.txtPrice.SetFocus
+        Me.txtUnitPrice.SetFocus
         Exit Sub
     End If
 
-    Dim wsMemo As Worksheet
-    Set wsMemo = ThisWorkbook.Worksheets("03_Credit_Memo")
-
-    Dim prevEvents As Boolean
-    prevEvents = Application.EnableEvents
-    Application.EnableEvents = False
-
-    Dim r As Long
-    Dim matchRow As Long
-    Dim emptyRow As Long
-    Dim rowProd As String
-    Dim rowCode As String
-    Dim newQty As Double
-    Dim masterPrice As Double
-
-    matchRow = 0
-    emptyRow = 0
-
-    For r = 20 To 34
-        rowProd = Trim(CStr(wsMemo.Cells(r, "E").Value & ""))
-        rowCode = Trim(CStr(wsMemo.Cells(r, "D").Value & ""))
-        If rowProd <> "" Then
-            If StrComp(rowProd, prodName, vbTextCompare) = 0 Or _
-               (codeTxt <> "" And rowCode <> "" And StrComp(rowCode, codeTxt, vbTextCompare) = 0) Then
-                matchRow = r
-                Exit For
-            End If
-        ElseIf emptyRow = 0 Then
-            emptyRow = r
-        End If
-    Next r
-
-    If matchRow > 0 Then
-        newQty = Val(wsMemo.Cells(matchRow, "K").Value) + qtyVal
-        wsMemo.Cells(matchRow, "K").Value = newQty
-        If descTxt <> "" Then
-            wsMemo.Cells(matchRow, "H").Value = descTxt
-        End If
-        wsMemo.Range("Q" & matchRow).Calculate
-        masterPrice = Val(wsMemo.Range("Q" & matchRow).Value)
-        If Abs(priceVal - masterPrice) > 0.0001 Then
-            wsMemo.Cells(matchRow, "P").Value = priceVal
-        Else
-            wsMemo.Cells(matchRow, "P").ClearContents
-        End If
-        Me.lblStatus.ForeColor = RGB(234, 88, 12)
-        Me.lblStatus.Caption = "Updated: " & prodName & " (Total Qty: " & Format(newQty, "#,##0.00") & ")"
-    Else
-        If emptyRow = 0 Then
-            Application.EnableEvents = prevEvents
-            MsgBox "Maximum 15 unique products per Credit Memo reached.", vbExclamation, "Item Limit"
-            Exit Sub
-        End If
-        wsMemo.Cells(emptyRow, "E").Value = prodName
-        wsMemo.Cells(emptyRow, "H").Value = descTxt
-        wsMemo.Cells(emptyRow, "K").Value = qtyVal
-        wsMemo.Range("Q" & emptyRow).Calculate
-        masterPrice = Val(wsMemo.Range("Q" & emptyRow).Value)
-        If Abs(priceVal - masterPrice) > 0.0001 Then
-            wsMemo.Cells(emptyRow, "P").Value = priceVal
-        Else
-            wsMemo.Cells(emptyRow, "P").ClearContents
-        End If
-        Me.lblStatus.ForeColor = RGB(5, 150, 105)
-        Me.lblStatus.Caption = "Added: " & prodName & " (Qty: " & Format(qtyVal, "#,##0.00") & ")"
+    Dim stMsg As String
+    If Not modAutoBill.AddMemoIndentEntry(qtyVal, prodName, indentNoTxt, descTxt, priceVal, CBool(Me.chkSeparateIndent.Value), stMsg, Trim(Me.cboItemVehicle.Text)) Then
+        Me.lblStatus.ForeColor = RGB(220, 38, 38)
+        Me.lblStatus.Caption = stMsg
+        MsgBox stMsg, vbExclamation, "Add Entry Blocked"
+        Me.txtQty.SetFocus
+        Exit Sub
     End If
 
-    wsMemo.Range("R7").MergeArea.ClearContents
-    modAutoBill.RefreshMemoItemBorders
-    Application.Calculate
-    Application.EnableEvents = prevEvents
+    On Error Resume Next
+    Dim wsMemoLive As Worksheet
+    Set wsMemoLive = ThisWorkbook.Worksheets("03_Credit_Memo")
+    wsMemoLive.Calculate
+    Dim prevScr As Boolean
+    prevScr = Application.ScreenUpdating
+    Application.ScreenUpdating = True
+    DoEvents
+    Application.ScreenUpdating = prevScr
+    On Error GoTo ErrHandler
 
+    mSessionIndentCount = mSessionIndentCount + 1
     mUpdating = True
-    Me.txtCode.Text = ""
-    Me.cboProduct.Value = ""
-    Me.txtDesc.Text = ""
-    Me.txtQty.Text = ""
-    Me.txtPrice.Text = ""
-    mUpdating = False
-    Me.txtCode.SetFocus
+    mSuppressProdEvents = True
+    HideProductMatches
+    If CBool(Me.chkKeepSameProduct.Value) Then
+        Me.txtQty.Text = ""
+        Me.txtIndentNo.Text = ""
+        Me.lblStatus.ForeColor = RGB(5, 150, 105)
+        Me.lblStatus.Caption = "Entry #" & CStr(mSessionIndentCount) & " added — Same product kept; enter next Qty."
+        mSuppressProdEvents = False
+        mUpdating = False
+        Me.txtQty.SetFocus
+    Else
+        Me.txtProductCode.Text = ""
+        Me.cboProductName.Value = ""
+        Me.txtQty.Text = ""
+        Me.txtIndentNo.Text = ""
+        Me.txtDescription.Text = ""
+        Me.txtUnitPrice.Text = ""
+        Me.lblStatus.ForeColor = RGB(5, 150, 105)
+        Me.lblStatus.Caption = "Entry #" & CStr(mSessionIndentCount) & " — " & stMsg
+        mSuppressProdEvents = False
+        mUpdating = False
+        Me.cboProductName.SetFocus
+    End If
     Exit Sub
 
 ErrHandler:
-    Application.EnableEvents = prevEvents
+    mSuppressProdEvents = False
     mUpdating = False
-    MsgBox "Error adding item (" & Err.Number & "): " & Err.Description, vbCritical, "Item Entry Error"
+    MsgBox "Error adding bill data entry (" & Err.Number & "): " & Err.Description, vbCritical, "Bill Data Entry Error"
 End Sub
 
 Private Sub btnClose_Click()
@@ -12220,6 +13979,20 @@ Private Sub LoadCurrentRowIntoForm()
         curRate = Val(wsMemo.Range("Q" & mTargetRow).Value)
     End If
 
+    Dim memoStr As String, isSavedRunning As Boolean, wsRegChk As Worksheet, rChk As Long, lrChk As Long
+    memoStr = Trim(CStr(wsMemo.Range("M12").Value & ""))
+    isSavedRunning = False
+    If memoStr <> "" Then
+        Set wsRegChk = ThisWorkbook.Worksheets("06_Bill_Register")
+        lrChk = wsRegChk.Cells(wsRegChk.Rows.Count, "D").End(xlUp).Row
+        For rChk = 7 To lrChk
+            If StrComp(Trim(CStr(wsRegChk.Cells(rChk, "D").Value & "")), memoStr, vbTextCompare) = 0 Then
+                isSavedRunning = True
+                Exit For
+            End If
+        Next rChk
+    End If
+
     mSuppress = True
     Me.txtCode.Text = curCode
     Me.txtProdName.Text = curProd
@@ -12227,10 +14000,16 @@ Private Sub LoadCurrentRowIntoForm()
     If curProd <> "" Then
         Me.txtQty.Text = CStr(curQty)
         Me.txtRate.Text = CStr(curRate)
-        Me.lblRowBadge.Caption = "Line #" & CStr(mTargetRow - 19) & " (Sheet Row " & CStr(mTargetRow) & ")  •  Mode: EDIT EXISTING"
+        If isSavedRunning Then
+            Me.lblRowBadge.Caption = "Line #" & CStr(mTargetRow - 19) & "  •  RUNNING BILL (" & memoStr & ") EDIT INDENT"
+            Me.btnUpdateAndCommit.Enabled = True
+        Else
+            Me.lblRowBadge.Caption = "Line #" & CStr(mTargetRow - 19) & " (Sheet Row " & CStr(mTargetRow) & ")  •  EDIT INDENT"
+            Me.btnUpdateAndCommit.Enabled = False
+        End If
         Me.btnUpdateLine.Caption = "Update Line"
         Me.lblEditStatus.ForeColor = RGB(51, 65, 85)
-        Me.lblEditStatus.Caption = "Loaded existing line. Edit fields or pick another product above."
+        Me.lblEditStatus.Caption = IIf(isSavedRunning, "Running Bill loaded. Edit Qty/Indent/Rate and click Update & Save DB.", "Loaded existing line. Edit fields or pick another product above.")
         Dim i As Long
         For i = 0 To Me.lstProducts.ListCount - 1
             If StrComp(Trim(CStr(Me.lstProducts.List(i, 1))), curProd, vbTextCompare) = 0 Then
@@ -12241,14 +14020,17 @@ Private Sub LoadCurrentRowIntoForm()
     Else
         Me.txtQty.Text = ""
         Me.txtRate.Text = ""
-        Me.lblRowBadge.Caption = "Line #" & CStr(mTargetRow - 19) & " (Sheet Row " & CStr(mTargetRow) & ")  •  Mode: ADD NEW LINE"
+        Me.lblRowBadge.Caption = "Line #" & CStr(mTargetRow - 19) & " (Sheet Row " & CStr(mTargetRow) & ")  •  ADD NEW LINE"
         Me.btnUpdateLine.Caption = "Save New Line"
+        Me.btnUpdateAndCommit.Enabled = isSavedRunning
         Me.lblEditStatus.ForeColor = RGB(5, 150, 105)
         Me.lblEditStatus.Caption = "Empty slot selected. Filter/pick a product and enter Qty."
         Me.lstProducts.ListIndex = -1
     End If
     mSuppress = False
     UpdateAmountPreview
+    On Error Resume Next
+    If curProd <> "" Then Me.txtQty.SetFocus
 End Sub
 
 Private Sub UpdateAmountPreview()
@@ -12352,6 +14134,17 @@ Private Sub btnUpdateLine_Click()
     Dim pName As String, pDesc As String, qVal As Double, rVal As Double
     If Not ValidateFields(pName, pDesc, qVal, rVal) Then Exit Sub
     If modAutoBill.MemoApplyRowEdit(mTargetRow, pName, pDesc, qVal, rVal, "EDIT") Then
+        Unload Me
+    End If
+End Sub
+
+Private Sub btnUpdateAndCommit_Click()
+    Dim pName As String, pDesc As String, qVal As Double, rVal As Double
+    If Not ValidateFields(pName, pDesc, qVal, rVal) Then Exit Sub
+    If Not modAutoBill.MemoApplyRowEdit(mTargetRow, pName, pDesc, qVal, rVal, "EDIT") Then Exit Sub
+    If modAutoBill.CommitRunningBillChanges(False) Then
+        modSecurity.LogAudit "CreditMemo", "RUNNING_BILL_INDENT_EDITED", _
+            Trim(CStr(ThisWorkbook.Worksheets("03_Credit_Memo").Range("M12").Value & "")) & " | Row:" & CStr(mTargetRow) & " | " & pName & " | Qty:" & Format(qVal, "#,##0.00")
         Unload Me
     End If
 End Sub
@@ -14518,6 +16311,45 @@ ErrHandler:
     Me.lblCustErr.Caption = "Search error: " & Err.Description
 End Sub
 
+Private Sub LoadVehiclesForCustomer(ByVal cidStr As String)
+    On Error Resume Next
+    Me.lstCustVehicles.Clear
+    cidStr = Trim$(cidStr)
+    Me.lstCustVehicles.AddItem "(All / Multiple Vehicles)"
+    If cidStr = "" Then Exit Sub
+
+    Dim tbl As ListObject
+    Set tbl = ThisWorkbook.Worksheets("10_Vehicle_Master").ListObjects("tblVehicles")
+    Dim vehCnt As Long
+    vehCnt = 0
+    If Not tbl.DataBodyRange Is Nothing Then
+        Dim seenMap As Object
+        Set seenMap = CreateObject("Scripting.Dictionary")
+        seenMap.CompareMode = 1
+        Dim r As Long, rowCid As String, vehNo As String, st As String
+        For r = 1 To tbl.DataBodyRange.Rows.Count
+            rowCid = Trim$(CStr(tbl.DataBodyRange.Cells(r, 2).Value & ""))
+            vehNo = Trim$(CStr(tbl.DataBodyRange.Cells(r, 4).Value & ""))
+            st = LCase$(Trim$(CStr(tbl.DataBodyRange.Cells(r, 6).Value & "")))
+            If StrComp(rowCid, cidStr, vbTextCompare) = 0 And vehNo <> "" And st <> "inactive" Then
+                If Not seenMap.Exists(UCase$(vehNo)) Then
+                    seenMap.Add UCase$(vehNo), True
+                    Me.lstCustVehicles.AddItem vehNo
+                    vehCnt = vehCnt + 1
+                End If
+            End If
+        Next r
+    End If
+
+    If vehCnt = 1 Then
+        Me.lstCustVehicles.ListIndex = 1
+    ElseIf vehCnt > 1 Then
+        Me.lstCustVehicles.ListIndex = 0
+    Else
+        Me.lstCustVehicles.ListIndex = -1
+    End If
+End Sub
+
 Private Sub UpdatePreviewFromSelection()
     On Error Resume Next
     Dim idx As Long
@@ -14533,6 +16365,7 @@ Private Sub UpdatePreviewFromSelection()
             Exit For
         End If
     Next i
+    LoadVehiclesForCustomer selId
 End Sub
 
 Private Sub txtQuery_Change()
@@ -14547,6 +16380,49 @@ Private Sub lstCustomers_DblClick(ByVal Cancel As MSForms.ReturnBoolean)
     btnApplyCust_Click
 End Sub
 
+Private Sub lstCustVehicles_DblClick(ByVal Cancel As MSForms.ReturnBoolean)
+    btnApplyCust_Click
+End Sub
+
+Private Sub btnQuickAddCustVeh_Click()
+    On Error GoTo ErrHandler
+    Dim idx As Long
+    idx = Me.lstCustomers.ListIndex
+    If idx < 0 Then
+        Me.lblCustErr.Caption = "Select a customer first before adding a vehicle."
+        Exit Sub
+    End If
+    Dim selId As String, selName As String
+    selId = Trim(CStr(Me.lstCustomers.List(idx, 0)))
+    selName = Trim(CStr(Me.lstCustomers.List(idx, 1)))
+
+    Dim vehNo As String
+    vehNo = Trim(InputBox("Enter new Vehicle / Gari No. for " & selName & " (" & selId & "):", "Add Customer Vehicle"))
+    If vehNo = "" Then Exit Sub
+
+    Dim vehType As String
+    vehType = Trim(InputBox("Optional Vehicle Type (e.g. Jeep, Microbus, Pickup, Truck):", "Add Customer Vehicle", ""))
+
+    Dim alreadyEx As Boolean
+    If Not modAutoBill.UpsertCustomerVehicle(selId, vehNo, vehType, alreadyEx) Then
+        Me.lblCustErr.Caption = "Could not save vehicle '" & vehNo & "'."
+        Exit Sub
+    End If
+
+    LoadVehiclesForCustomer selId
+    Dim vi As Long
+    For vi = 1 To Me.lstCustVehicles.ListCount - 1
+        If StrComp(Trim$(CStr(Me.lstCustVehicles.List(vi))), vehNo, vbTextCompare) = 0 Then
+            Me.lstCustVehicles.ListIndex = vi
+            Exit For
+        End If
+    Next vi
+    Me.lblCustErr.Caption = ""
+    Exit Sub
+ErrHandler:
+    Me.lblCustErr.Caption = "Add vehicle error: " & Err.Description
+End Sub
+
 Private Sub btnApplyCust_Click()
     On Error GoTo ErrHandler
     Dim idx As Long
@@ -14555,10 +16431,17 @@ Private Sub btnApplyCust_Click()
         Me.lblCustErr.Caption = "Please select a customer from the list."
         Exit Sub
     End If
-    Dim selId As String
+    Dim selId As String, selVeh As String
     selId = Trim(CStr(Me.lstCustomers.List(idx, 0)))
+    selVeh = ""
+    If Me.lstCustVehicles.ListIndex >= 0 Then
+        selVeh = Trim$(CStr(Me.lstCustVehicles.List(Me.lstCustVehicles.ListIndex)))
+        If StrComp(selVeh, "(All / Multiple Vehicles)", vbTextCompare) = 0 Then
+            selVeh = "Multiple Vehicles (See Topsheet)"
+        End If
+    End If
     Unload Me
-    modAutoBill.ApplyCustomerToCreditMemo selId
+    modAutoBill.ApplyCustomerToCreditMemo selId, selVeh
     Exit Sub
 ErrHandler:
     Me.lblCustErr.Caption = "Apply error: " & Err.Description
@@ -15199,7 +17082,7 @@ def inject_code_into_component(vb_proj, component_name: str, code: str) -> None:
 
 
 def build_item_entry_form(vb_proj) -> None:
-    """Programmatically create frmItemEntry MSForms UserForm and inject its VBA code."""
+    """Programmatically create frmItemEntry ('Bill Data Entry') MSForms UserForm and inject its VBA code."""
     for idx in range(vb_proj.VBComponents.Count, 0, -1):
         comp = vb_proj.VBComponents.Item(idx)
         if comp.Name == "frmItemEntry":
@@ -15208,9 +17091,10 @@ def build_item_entry_form(vb_proj) -> None:
 
     uf = vb_proj.VBComponents.Add(3)  # vbext_ct_MSForm
     uf.Name = "frmItemEntry"
-    uf.Properties("Caption").Value = "Product Item Entry — M/S Sarker Brothers"
-    uf.Properties("Width").Value = 340
-    uf.Properties("Height").Value = 275
+    uf.Properties("Caption").Value = "Bill Data Entry"
+    uf.Properties("StartUpPosition").Value = 0
+    uf.Properties("Width").Value = 336
+    uf.Properties("Height").Value = 360
     uf.Properties("BackColor").Value = bgr(CANVAS_BG)
 
     des = uf.Designer
@@ -15243,40 +17127,102 @@ def build_item_entry_form(vb_proj) -> None:
         c.TabIndex = tab_idx
         return c
 
-    add_lbl("lblHeader", "ADD / UPDATE BILL ITEM", 16, 12, 300, 18, size=11.0, bold=True, color_hex=DEEP_SLATE)
-    add_lbl("lblCode", "Product Code", 16, 40, 85, 14)
-    add_txt("txtCode", 16, 56, 85, 22, tab_idx=1)
+    add_lbl("lblHeader", "BILL DATA ENTRY", 14, 10, 308, 18, size=11.5, bold=True, color_hex=DEEP_SLATE)
 
-    add_lbl("lblProduct", "Product Name (Searchable)", 112, 40, 204, 14)
-    cbo = des.Controls.Add("Forms.ComboBox.1", "cboProduct")
-    cbo.Left = 112
-    cbo.Top = 56
-    cbo.Width = 204
+    # Exact 1-to-6 Field Order & TabIndex
+    add_lbl("lblProductCode", "1. Product Code", 14, 36, 104, 14, color_hex=BUILDX_ORANGE)
+    add_txt("txtProductCode", 14, 52, 104, 22, tab_idx=1)
+
+    add_lbl("lblProductName", "2. Product Name (Searchable)", 126, 36, 196, 14)
+    cbo = des.Controls.Add("Forms.ComboBox.1", "cboProductName")
+    cbo.Left = 126
+    cbo.Top = 52
+    cbo.Width = 196
     cbo.Height = 22
     cbo.BackColor = bgr(PURE_WHITE)
     cbo.ForeColor = bgr(DEEP_SLATE)
     cbo.Font.Name = "Calibri"
     cbo.Font.Size = 10
-    cbo.MatchEntry = 1  # fmMatchEntryComplete
+    cbo.MatchEntry = 2  # fmMatchEntryNone
+    cbo.MatchRequired = False
     cbo.Style = 0       # fmStyleDropDownCombo
     cbo.TabIndex = 2
 
-    add_lbl("lblDesc", "Description / Slip Ref (Optional)", 16, 88, 300, 14)
-    add_txt("txtDesc", 16, 104, 300, 22, tab_idx=3)
+    lst_pm = des.Controls.Add("Forms.ListBox.1", "lstProductMatches")
+    lst_pm.Left = 126
+    lst_pm.Top = 74
+    lst_pm.Width = 196
+    lst_pm.Height = 104
+    lst_pm.ColumnCount = 3
+    lst_pm.ColumnWidths = "32;116;40"
+    lst_pm.BackColor = bgr(PURE_WHITE)
+    lst_pm.ForeColor = bgr(DEEP_SLATE)
+    lst_pm.BorderStyle = 1
+    lst_pm.BorderColor = bgr(BORDER_SLATE)
+    lst_pm.Font.Name = "Calibri"
+    lst_pm.Font.Size = 9.0
+    lst_pm.Visible = False
+    lst_pm.TabStop = False
 
-    add_lbl("lblQty", "Quantity", 16, 136, 142, 14)
-    add_txt("txtQty", 16, 152, 142, 22, tab_idx=4)
+    add_lbl("lblQty", "3. Product Quantity (> 0)", 14, 82, 148, 14, color_hex=DEEP_SLATE)
+    add_txt("txtQty", 14, 98, 148, 22, tab_idx=3)
 
-    add_lbl("lblPrice", "Unit Price", 174, 136, 142, 14)
-    add_txt("txtPrice", 174, 152, 142, 22, tab_idx=5)
+    add_lbl("lblIndentNo", "4. Indent / Slip No. (For Topsheet)", 170, 82, 152, 14)
+    add_txt("txtIndentNo", 170, 98, 152, 22, tab_idx=4)
 
-    add_lbl("lblStatus", "", 16, 182, 300, 16, size=8.5, bold=False, color_hex=EMERALD_TEXT)
+    add_lbl("lblDescription", "5. Description (Printed on Credit Memo Bill Copy)", 14, 128, 308, 14)
+    add_txt("txtDescription", 14, 144, 308, 22, tab_idx=5)
+
+    add_lbl("lblUnitPrice", "6. Unit Price (Editable)", 14, 174, 148, 14)
+    add_txt("txtUnitPrice", 14, 190, 148, 22, tab_idx=6)
+
+    add_lbl("lblItemVehicle", "7. Vehicle No. (Indent)", 170, 174, 152, 14)
+    cv_it = des.Controls.Add("Forms.ComboBox.1", "cboItemVehicle")
+    cv_it.Left = 170
+    cv_it.Top = 190
+    cv_it.Width = 152
+    cv_it.Height = 22
+    cv_it.BackColor = bgr(PURE_WHITE)
+    cv_it.ForeColor = bgr(DEEP_SLATE)
+    cv_it.Font.Name = "Calibri"
+    cv_it.Font.Size = 9.5
+    cv_it.MatchEntry = 1
+    cv_it.Style = 0
+    cv_it.TabIndex = 7
+
+    chk_keep = des.Controls.Add("Forms.CheckBox.1", "chkKeepSameProduct")
+    chk_keep.Caption = "Keep same product for multi indent"
+    chk_keep.Left = 14
+    chk_keep.Top = 220
+    chk_keep.Width = 308
+    chk_keep.Height = 18
+    chk_keep.BackStyle = 0
+    chk_keep.ForeColor = bgr(DEEP_SLATE)
+    chk_keep.Font.Name = "Calibri"
+    chk_keep.Font.Size = 9.0
+    chk_keep.Font.Bold = True
+    chk_keep.TabIndex = 8
+
+    chk_sep = des.Controls.Add("Forms.CheckBox.1", "chkSeparateIndent")
+    chk_sep.Caption = "Keep each for separate row"
+    chk_sep.Left = 14
+    chk_sep.Top = 240
+    chk_sep.Width = 308
+    chk_sep.Height = 18
+    chk_sep.BackStyle = 0
+    chk_sep.ForeColor = bgr(SLATE_700)
+    chk_sep.Font.Name = "Calibri"
+    chk_sep.Font.Size = 9.0
+    chk_sep.Font.Bold = True
+    chk_sep.TabIndex = 9
+
+    add_lbl("lblStatus", "", 14, 266, 308, 20, size=8.5, bold=False, color_hex=EMERALD_TEXT)
 
     btn_add = des.Controls.Add("Forms.CommandButton.1", "btnAdd")
-    btn_add.Caption = "+ Add / Update Item"
-    btn_add.Left = 16
-    btn_add.Top = 206
-    btn_add.Width = 184
+    btn_add.Caption = "+ Add Entry & Next"
+    btn_add.Left = 14
+    btn_add.Top = 294
+    btn_add.Width = 196
     btn_add.Height = 28
     btn_add.BackColor = bgr(BUILDX_ORANGE)
     btn_add.ForeColor = bgr(PURE_WHITE)
@@ -15284,13 +17230,13 @@ def build_item_entry_form(vb_proj) -> None:
     btn_add.Font.Size = 10
     btn_add.Font.Bold = True
     btn_add.Default = True
-    btn_add.TabIndex = 6
+    btn_add.TabIndex = 10
 
     btn_close = des.Controls.Add("Forms.CommandButton.1", "btnClose")
-    btn_close.Caption = "Close Entry"
-    btn_close.Left = 210
-    btn_close.Top = 206
-    btn_close.Width = 106
+    btn_close.Caption = "Done / Close"
+    btn_close.Left = 218
+    btn_close.Top = 294
+    btn_close.Width = 104
     btn_close.Height = 28
     btn_close.BackColor = bgr(PURE_WHITE)
     btn_close.ForeColor = bgr(SLATE_700)
@@ -15298,7 +17244,7 @@ def build_item_entry_form(vb_proj) -> None:
     btn_close.Font.Size = 9.5
     btn_close.Font.Bold = True
     btn_close.Cancel = True
-    btn_close.TabIndex = 7
+    btn_close.TabIndex = 11
 
     cm = uf.CodeModule
     if cm.CountOfLines > 0:
@@ -16066,8 +18012,8 @@ def build_daily_sale_entry_form(vb_proj) -> None:
     uf = vb_proj.VBComponents.Add(3)
     uf.Name = "frmDailySaleEntry"
     uf.Properties("Caption").Value = "Day-Wise Sales Entry — BuildX"
-    uf.Properties("Width").Value = 474
-    uf.Properties("Height").Value = 442
+    uf.Properties("Width").Value = 480
+    uf.Properties("Height").Value = 532
     uf.Properties("BackColor").Value = bgr(CANVAS_BG)
 
     des = uf.Designer
@@ -16076,7 +18022,7 @@ def build_daily_sale_entry_form(vb_proj) -> None:
     hdr_bg.Caption = ""
     hdr_bg.Left = 0
     hdr_bg.Top = 0
-    hdr_bg.Width = 474
+    hdr_bg.Width = 480
     hdr_bg.Height = 42
     hdr_bg.BackStyle = 1
     hdr_bg.BackColor = bgr(PEARL_SLATE)
@@ -16085,7 +18031,7 @@ def build_daily_sale_entry_form(vb_proj) -> None:
     accent.Caption = ""
     accent.Left = 0
     accent.Top = 42
-    accent.Width = 474
+    accent.Width = 480
     accent.Height = 3
     accent.BackStyle = 1
     accent.BackColor = bgr(BUILDX_ORANGE)
@@ -16107,15 +18053,15 @@ def build_daily_sale_entry_form(vb_proj) -> None:
         return c
 
     add_lbl("lblDailyHdr", "DAY-WISE SALES ENTRY (POPUP)", 14, 10, 290, 18, size=11.0, bold=True, color_hex=DEEP_SLATE)
-    add_lbl("lblDailyMode", "MODE: NEW ENTRY", 310, 12, 146, 16, size=9.0, bold=True, color_hex=BUILDX_ORANGE, align=3)
+    add_lbl("lblDailyMode", "MODE: NEW ENTRY", 310, 12, 156, 16, size=9.0, bold=True, color_hex=BUILDX_ORANGE, align=3)
 
-    add_lbl("lblSearchName", "Search Customer Name (Type 2+ letters):", 14, 52, 260, 14)
-    add_lbl("lblMatchCount", "", 330, 52, 126, 14, size=8.5, bold=True, color_hex=EMERALD_TEXT, align=3)
-
+    # Row 1: Search Customer Name (Left ~65%) + Entry Date * & Pick (Right ~33%)
+    add_lbl("lblSearchName", "Search Customer Name (Type 2+ letters):", 14, 52, 212, 14)
+    add_lbl("lblMatchCount", "", 228, 52, 78, 14, size=8.5, bold=True, color_hex=EMERALD_TEXT, align=3)
     ts = des.Controls.Add("Forms.TextBox.1", "txtSearchName")
     ts.Left = 14
     ts.Top = 68
-    ts.Width = 442
+    ts.Width = 292
     ts.Height = 22
     ts.BackColor = bgr(INPUT_YELLOW)
     ts.ForeColor = bgr(DEEP_SLATE)
@@ -16123,51 +18069,23 @@ def build_daily_sale_entry_form(vb_proj) -> None:
     ts.Font.Size = 10
     ts.TabIndex = 1
 
-    add_lbl("lblMatchHdr", "ID      |  Customer / Organization Name                                |  Phone", 14, 94, 442, 13, size=8.0, bold=True, color_hex=MUTED_SLATE)
-
-    lb = des.Controls.Add("Forms.ListBox.1", "lstCustomerMatches")
-    lb.Left = 14
-    lb.Top = 108
-    lb.Width = 442
-    lb.Height = 98
-    lb.ColumnCount = 3
-    lb.ColumnWidths = "46;264;122"
-    lb.BackColor = bgr(PURE_WHITE)
-    lb.ForeColor = bgr(DEEP_SLATE)
-    lb.Font.Name = "Calibri"
-    lb.Font.Size = 9.0
-    lb.TabIndex = 2
-
-    # Row: Customer ID + Entry Date + Vehicle No
-    add_lbl("lblCustID", "Customer ID *", 14, 214, 96, 14)
-    tc = des.Controls.Add("Forms.TextBox.1", "txtCustomerID")
-    tc.Left = 14
-    tc.Top = 230
-    tc.Width = 96
-    tc.Height = 22
-    tc.BackColor = bgr(INPUT_YELLOW)
-    tc.ForeColor = bgr(DEEP_SLATE)
-    tc.Font.Name = "Calibri"
-    tc.Font.Size = 10
-    tc.TabIndex = 3
-
-    add_lbl("lblEntryDate", "Entry Date *", 120, 214, 120, 14)
+    add_lbl("lblEntryDate", "Entry Date *", 316, 52, 150, 14, color_hex=BUILDX_ORANGE)
     td = des.Controls.Add("Forms.TextBox.1", "txtEntryDate")
-    td.Left = 120
-    td.Top = 230
-    td.Width = 86
+    td.Left = 316
+    td.Top = 68
+    td.Width = 112
     td.Height = 22
     td.BackColor = bgr(INPUT_YELLOW)
     td.ForeColor = bgr(DEEP_SLATE)
     td.Font.Name = "Calibri"
     td.Font.Size = 10
-    td.TabIndex = 4
+    td.TabIndex = 2
 
     bdp = des.Controls.Add("Forms.CommandButton.1", "btnDailyDatePick")
     bdp.Caption = "Pick"
-    bdp.Left = 208
-    bdp.Top = 230
-    bdp.Width = 32
+    bdp.Left = 432
+    bdp.Top = 68
+    bdp.Width = 34
     bdp.Height = 22
     bdp.BackColor = bgr(BUILDX_ORANGE_SOFT)
     bdp.ForeColor = bgr(BUILDX_ORANGE)
@@ -16176,11 +18094,39 @@ def build_daily_sale_entry_form(vb_proj) -> None:
     bdp.Font.Bold = True
     bdp.TabStop = False
 
-    add_lbl("lblVehNo", "Vehicle / Gari No.", 250, 214, 206, 14)
+    # Row 2: Customer search results ListBox
+    add_lbl("lblMatchHdr", "ID      |  Customer / Organization Name                                    |  Phone", 14, 96, 452, 13, size=8.0, bold=True, color_hex=MUTED_SLATE)
+    lb = des.Controls.Add("Forms.ListBox.1", "lstCustomerMatches")
+    lb.Left = 14
+    lb.Top = 110
+    lb.Width = 452
+    lb.Height = 78
+    lb.ColumnCount = 3
+    lb.ColumnWidths = "46;274;120"
+    lb.BackColor = bgr(PURE_WHITE)
+    lb.ForeColor = bgr(DEEP_SLATE)
+    lb.Font.Name = "Calibri"
+    lb.Font.Size = 9.0
+    lb.TabIndex = 3
+
+    # Row 3: Customer ID * + Vehicle / Gari No.
+    add_lbl("lblCustID", "Customer ID *", 14, 194, 144, 14)
+    tc = des.Controls.Add("Forms.TextBox.1", "txtCustomerID")
+    tc.Left = 14
+    tc.Top = 210
+    tc.Width = 144
+    tc.Height = 22
+    tc.BackColor = bgr(INPUT_YELLOW)
+    tc.ForeColor = bgr(DEEP_SLATE)
+    tc.Font.Name = "Calibri"
+    tc.Font.Size = 10
+    tc.TabIndex = 4
+
+    add_lbl("lblVehNo", "Vehicle / Gari No.", 168, 194, 298, 14)
     cv = des.Controls.Add("Forms.ComboBox.1", "cboVehicleNo")
-    cv.Left = 250
-    cv.Top = 230
-    cv.Width = 206
+    cv.Left = 168
+    cv.Top = 210
+    cv.Width = 298
     cv.Height = 22
     cv.BackColor = bgr(INPUT_YELLOW)
     cv.ForeColor = bgr(DEEP_SLATE)
@@ -16189,38 +18135,56 @@ def build_daily_sale_entry_form(vb_proj) -> None:
     cv.MatchEntry = 1
     cv.TabIndex = 5
 
-    # Row: Product + Slip No
-    add_lbl("lblProd", "Product *", 14, 258, 226, 14)
+    # Row 4: Product Code + Product Name *
+    add_lbl("lblProdCode", "Product Code", 14, 238, 144, 14, color_hex=BUILDX_ORANGE)
+    tpc = des.Controls.Add("Forms.TextBox.1", "txtProductCode")
+    tpc.Left = 14
+    tpc.Top = 254
+    tpc.Width = 144
+    tpc.Height = 22
+    tpc.BackColor = bgr(INPUT_YELLOW)
+    tpc.ForeColor = bgr(DEEP_SLATE)
+    tpc.Font.Name = "Calibri"
+    tpc.Font.Size = 10
+    tpc.TabIndex = 6
+
+    add_lbl("lblProd", "Product Name * (Searchable)", 168, 238, 298, 14)
     cp = des.Controls.Add("Forms.ComboBox.1", "cboProduct")
-    cp.Left = 14
-    cp.Top = 274
-    cp.Width = 226
+    cp.Left = 168
+    cp.Top = 254
+    cp.Width = 298
     cp.Height = 22
     cp.BackColor = bgr(INPUT_YELLOW)
     cp.ForeColor = bgr(DEEP_SLATE)
     cp.Font.Name = "Calibri"
     cp.Font.Size = 10
-    cp.MatchEntry = 1
-    cp.TabIndex = 6
+    cp.MatchEntry = 2
+    cp.MatchRequired = False
+    cp.Style = 0
+    cp.TabIndex = 7
 
-    add_lbl("lblSlip", "Slip / Challan No.", 250, 258, 206, 14)
-    tsl = des.Controls.Add("Forms.TextBox.1", "txtSlipNo")
-    tsl.Left = 250
-    tsl.Top = 274
-    tsl.Width = 206
-    tsl.Height = 22
-    tsl.BackColor = bgr(INPUT_YELLOW)
-    tsl.ForeColor = bgr(DEEP_SLATE)
-    tsl.Font.Name = "Calibri"
-    tsl.Font.Size = 10
-    tsl.TabIndex = 7
+    lst_dpm = des.Controls.Add("Forms.ListBox.1", "lstDailyProductMatches")
+    lst_dpm.Left = 168
+    lst_dpm.Top = 276
+    lst_dpm.Width = 298
+    lst_dpm.Height = 110
+    lst_dpm.ColumnCount = 3
+    lst_dpm.ColumnWidths = "42;186;58"
+    lst_dpm.BackColor = bgr(PURE_WHITE)
+    lst_dpm.ForeColor = bgr(DEEP_SLATE)
+    lst_dpm.BorderStyle = 1
+    lst_dpm.BorderColor = bgr(BORDER_SLATE)
+    lst_dpm.Font.Name = "Calibri"
+    lst_dpm.Font.Size = 9.0
+    lst_dpm.Visible = False
+    lst_dpm.TabStop = False
 
-    # Row: Qty + Rate + Live Amount Preview
-    add_lbl("lblQty", "Quantity *", 14, 302, 110, 14)
+    # Row 5: Product Quantity * + Indent / Slip No.
+    add_lbl("lblQty", "Product Quantity *", 14, 282, 216, 14)
     tq = des.Controls.Add("Forms.TextBox.1", "txtQty")
     tq.Left = 14
-    tq.Top = 318
-    tq.Width = 110
+    tq.Top = 298
+    tq.Width = 216
     tq.Height = 22
     tq.BackColor = bgr(INPUT_YELLOW)
     tq.ForeColor = bgr(DEEP_SLATE)
@@ -16228,23 +18192,49 @@ def build_daily_sale_entry_form(vb_proj) -> None:
     tq.Font.Size = 10
     tq.TabIndex = 8
 
-    add_lbl("lblRate", "Unit Rate *", 134, 302, 110, 14)
+    add_lbl("lblSlip", "Indent / Slip No.", 240, 282, 226, 14)
+    tsl = des.Controls.Add("Forms.TextBox.1", "txtSlipNo")
+    tsl.Left = 240
+    tsl.Top = 298
+    tsl.Width = 226
+    tsl.Height = 22
+    tsl.BackColor = bgr(INPUT_YELLOW)
+    tsl.ForeColor = bgr(DEEP_SLATE)
+    tsl.Font.Name = "Calibri"
+    tsl.Font.Size = 10
+    tsl.TabIndex = 9
+
+    # Row 6: Description (For Credit Memo)
+    add_lbl("lblDescription", "Description (For Credit Memo)", 14, 326, 452, 14)
+    tdsc = des.Controls.Add("Forms.TextBox.1", "txtDescription")
+    tdsc.Left = 14
+    tdsc.Top = 342
+    tdsc.Width = 452
+    tdsc.Height = 22
+    tdsc.BackColor = bgr(INPUT_YELLOW)
+    tdsc.ForeColor = bgr(DEEP_SLATE)
+    tdsc.Font.Name = "Calibri"
+    tdsc.Font.Size = 10
+    tdsc.TabIndex = 10
+
+    # Row 7: Unit Rate * + Amount Preview
+    add_lbl("lblRate", "Unit Rate *", 14, 370, 180, 14)
     tr = des.Controls.Add("Forms.TextBox.1", "txtRate")
-    tr.Left = 134
-    tr.Top = 318
-    tr.Width = 110
+    tr.Left = 14
+    tr.Top = 386
+    tr.Width = 180
     tr.Height = 22
     tr.BackColor = bgr(INPUT_YELLOW)
     tr.ForeColor = bgr(DEEP_SLATE)
     tr.Font.Name = "Calibri"
     tr.Font.Size = 10
-    tr.TabIndex = 9
+    tr.TabIndex = 11
 
     la = des.Controls.Add("Forms.Label.1", "lblAmount")
     la.Caption = "Amount Preview: 0.00"
-    la.Left = 254
-    la.Top = 318
-    la.Width = 202
+    la.Left = 206
+    la.Top = 386
+    la.Width = 260
     la.Height = 22
     la.BackStyle = 1
     la.BackColor = bgr(BUILDX_ORANGE_SOFT)
@@ -16256,13 +18246,40 @@ def build_daily_sale_entry_form(vb_proj) -> None:
     la.Font.Bold = True
     la.TextAlign = 2
 
-    add_lbl("lblDailyErr", "", 14, 348, 442, 16, size=8.5, bold=True, color_hex=CRIMSON_TEXT)
+    # Row 8: Two mutually-exclusive sticky checkboxes
+    chk_cp = des.Controls.Add("Forms.CheckBox.1", "chkKeepSameCustProd")
+    chk_cp.Caption = "Keep same customer & product (multi indent)"
+    chk_cp.Left = 14
+    chk_cp.Top = 414
+    chk_cp.Width = 452
+    chk_cp.Height = 18
+    chk_cp.BackStyle = 0
+    chk_cp.ForeColor = bgr(DEEP_SLATE)
+    chk_cp.Font.Name = "Calibri"
+    chk_cp.Font.Size = 9.0
+    chk_cp.Font.Bold = True
+    chk_cp.TabIndex = 12
+
+    chk_c = des.Controls.Add("Forms.CheckBox.1", "chkKeepSameCust")
+    chk_c.Caption = "Keep same customer (multi product & indent)"
+    chk_c.Left = 14
+    chk_c.Top = 434
+    chk_c.Width = 452
+    chk_c.Height = 18
+    chk_c.BackStyle = 0
+    chk_c.ForeColor = bgr(SLATE_700)
+    chk_c.Font.Name = "Calibri"
+    chk_c.Font.Size = 9.0
+    chk_c.Font.Bold = True
+    chk_c.TabIndex = 13
+
+    add_lbl("lblDailyErr", "", 14, 454, 452, 14, size=8.5, bold=True, color_hex=CRIMSON_TEXT)
 
     bs = des.Controls.Add("Forms.CommandButton.1", "cmdSaveEntry")
     bs.Caption = "+ Save Daily Entry"
     bs.Left = 14
-    bs.Top = 370
-    bs.Width = 210
+    bs.Top = 472
+    bs.Width = 220
     bs.Height = 28
     bs.BackColor = bgr(BUILDX_ORANGE)
     bs.ForeColor = bgr(PURE_WHITE)
@@ -16270,13 +18287,13 @@ def build_daily_sale_entry_form(vb_proj) -> None:
     bs.Font.Size = 10
     bs.Font.Bold = True
     bs.Default = True
-    bs.TabIndex = 10
+    bs.TabIndex = 14
 
     bc = des.Controls.Add("Forms.CommandButton.1", "cmdCancel")
     bc.Caption = "Close"
     bc.Left = 356
-    bc.Top = 370
-    bc.Width = 100
+    bc.Top = 472
+    bc.Width = 110
     bc.Height = 28
     bc.BackColor = bgr(PURE_WHITE)
     bc.ForeColor = bgr(SLATE_700)
@@ -16284,7 +18301,7 @@ def build_daily_sale_entry_form(vb_proj) -> None:
     bc.Font.Size = 9.5
     bc.Font.Bold = True
     bc.Cancel = True
-    bc.TabIndex = 11
+    bc.TabIndex = 15
 
     cm = uf.CodeModule
     if cm.CountOfLines > 0:
@@ -16444,9 +18461,9 @@ def build_customer_search_form(vb_proj) -> None:
 
     uf = vb_proj.VBComponents.Add(3)
     uf.Name = "frmCustomerSearch"
-    uf.Properties("Caption").Value = "Search & Select Customer — Credit Memo"
-    uf.Properties("Width").Value = 472
-    uf.Properties("Height").Value = 324
+    uf.Properties("Caption").Value = "Search & Select Customer & Vehicle — Credit Memo"
+    uf.Properties("Width").Value = 654
+    uf.Properties("Height").Value = 342
     uf.Properties("BackColor").Value = bgr(CANVAS_BG)
     des = uf.Designer
 
@@ -16466,14 +18483,14 @@ def build_customer_search_form(vb_proj) -> None:
         c.TextAlign = align
         return c
 
-    add_lbl("lblCustTitle", "SEARCH CUSTOMER BY NAME, ID, OR PHONE", 14, 10, 320, 16, size=10.5, bold=True, color_hex=DEEP_SLATE)
-    add_lbl("lblCustCount", "0 match(es)", 344, 11, 112, 14, size=8.5, bold=True, color_hex=EMERALD_TEXT, align=3)
+    add_lbl("lblCustTitle", "SEARCH CUSTOMER BY NAME, ID, OR PHONE", 14, 10, 300, 16, size=10.5, bold=True, color_hex=DEEP_SLATE)
+    add_lbl("lblCustCount", "0 match(es)", 320, 11, 114, 14, size=8.5, bold=True, color_hex=EMERALD_TEXT, align=3)
 
     add_lbl("lblQuery", "Type Name / ID / Phone (live filter):", 14, 32, 300, 14, size=8.8)
     tq = des.Controls.Add("Forms.TextBox.1", "txtQuery")
     tq.Left = 14
     tq.Top = 48
-    tq.Width = 442
+    tq.Width = 420
     tq.Height = 22
     tq.BackColor = bgr(INPUT_YELLOW)
     tq.ForeColor = bgr(DEEP_SLATE)
@@ -16481,29 +18498,55 @@ def build_customer_search_form(vb_proj) -> None:
     tq.Font.Size = 10.5
     tq.TabIndex = 0
 
-    add_lbl("lblListHdr", "ID      | Customer Name                                        | Phone                  | Present Due", 14, 76, 442, 14, size=8.5, bold=True, color_hex=SLATE_700)
+    add_lbl("lblListHdr", "ID      | Customer Name                                      | Phone                  | Present Due", 14, 76, 420, 14, size=8.5, bold=True, color_hex=SLATE_700)
     lb = des.Controls.Add("Forms.ListBox.1", "lstCustomers")
     lb.Left = 14
     lb.Top = 92
-    lb.Width = 442
-    lb.Height = 140
+    lb.Width = 420
+    lb.Height = 148
     lb.ColumnCount = 4
-    lb.ColumnWidths = "48 pt;196 pt;88 pt;86 pt"
+    lb.ColumnWidths = "46 pt;188 pt;86 pt;84 pt"
     lb.BackColor = bgr(PURE_WHITE)
     lb.ForeColor = bgr(DEEP_SLATE)
     lb.Font.Name = "Calibri"
     lb.Font.Size = 9.5
     lb.TabIndex = 1
 
-    prev = add_lbl("lblCustDetails", "", 14, 238, 442, 15, size=8.5, bold=False, color_hex=SLATE_700)
+    add_lbl("lblVehListHdr", "Vehicle / Gari No. (Active)", 444, 76, 196, 14, size=8.5, bold=True, color_hex=BUILDX_ORANGE)
+    lv = des.Controls.Add("Forms.ListBox.1", "lstCustVehicles")
+    lv.Left = 444
+    lv.Top = 92
+    lv.Width = 196
+    lv.Height = 118
+    lv.ColumnCount = 1
+    lv.BackColor = bgr(PURE_WHITE)
+    lv.ForeColor = bgr(DEEP_SLATE)
+    lv.Font.Name = "Calibri"
+    lv.Font.Size = 9.5
+    lv.TabIndex = 2
+
+    bv_add = des.Controls.Add("Forms.CommandButton.1", "btnQuickAddCustVeh")
+    bv_add.Caption = "+ Add Vehicle"
+    bv_add.Left = 444
+    bv_add.Top = 214
+    bv_add.Width = 196
+    bv_add.Height = 24
+    bv_add.BackColor = bgr(EMERALD_TEXT)
+    bv_add.ForeColor = bgr(PURE_WHITE)
+    bv_add.Font.Name = "Calibri"
+    bv_add.Font.Size = 9.0
+    bv_add.Font.Bold = True
+    bv_add.TabIndex = 3
+
+    prev = add_lbl("lblCustDetails", "", 14, 246, 626, 16, size=8.5, bold=False, color_hex=SLATE_700)
     prev.BackStyle = 1
     prev.BackColor = bgr(PURE_WHITE)
-    add_lbl("lblCustErr", "", 14, 255, 442, 13, size=8.2, bold=True, color_hex=CRIMSON_TEXT)
+    add_lbl("lblCustErr", "", 14, 264, 626, 14, size=8.2, bold=True, color_hex=CRIMSON_TEXT)
 
     ba = des.Controls.Add("Forms.CommandButton.1", "btnApplyCust")
-    ba.Caption = "Select Customer"
+    ba.Caption = "Select Customer & Vehicle"
     ba.Left = 14
-    ba.Top = 270
+    ba.Top = 282
     ba.Width = 220
     ba.Height = 26
     ba.BackColor = bgr(BUILDX_ORANGE)
@@ -16512,12 +18555,12 @@ def build_customer_search_form(vb_proj) -> None:
     ba.Font.Size = 10
     ba.Font.Bold = True
     ba.Default = True
-    ba.TabIndex = 2
+    ba.TabIndex = 4
 
     bc = des.Controls.Add("Forms.CommandButton.1", "btnCloseCust")
     bc.Caption = "Close"
-    bc.Left = 346
-    bc.Top = 270
+    bc.Left = 530
+    bc.Top = 282
     bc.Width = 110
     bc.Height = 26
     bc.BackColor = bgr(PURE_WHITE)
@@ -16526,7 +18569,7 @@ def build_customer_search_form(vb_proj) -> None:
     bc.Font.Size = 9.5
     bc.Font.Bold = True
     bc.Cancel = True
-    bc.TabIndex = 3
+    bc.TabIndex = 5
 
     cm = uf.CodeModule
     if cm.CountOfLines > 0:
@@ -16734,14 +18777,15 @@ def build_memo_item_edit_form(vb_proj) -> None:
 
     add_lbl("lblEditStatus", "", 14, 264, 388, 15, size=8.5, bold=False, color_hex=SLATE_700)
 
-    add_btn("btnUpdateLine", "Update Line", 14, 286, 122, 25, BUILDX_ORANGE, PURE_WHITE, tab_idx=8, is_def=True)
-    add_btn("btnAddNewLine", "+ Add New", 142, 286, 104, 25, EMERALD_TEXT, PURE_WHITE, tab_idx=9)
-    add_btn("btnInsertAbove", "Insert Line Above", 252, 286, 150, 25, BUILDX_ORANGE_SOFT, BUILDX_ORANGE, tab_idx=10)
+    add_btn("btnUpdateLine", "Update Line", 14, 286, 86, 25, BUILDX_ORANGE, PURE_WHITE, tab_idx=8, is_def=True, size=8.8)
+    add_btn("btnUpdateAndCommit", "Update && Save DB", 104, 286, 108, 25, EMERALD_TEXT, PURE_WHITE, tab_idx=9, size=8.8)
+    add_btn("btnAddNewLine", "+ Add New", 216, 286, 82, 25, BUILDX_ORANGE_SOFT, BUILDX_ORANGE, tab_idx=10, size=8.8)
+    add_btn("btnInsertAbove", "Insert Above", 302, 286, 100, 25, PEARL_SLATE, DEEP_SLATE, tab_idx=11, size=8.8)
 
-    add_btn("btnMoveUp", "Move Up", 14, 318, 78, 24, PURE_WHITE, SLATE_700, tab_idx=11, size=9.0)
-    add_btn("btnMoveDown", "Move Down", 98, 318, 88, 24, PURE_WHITE, SLATE_700, tab_idx=12, size=9.0)
-    add_btn("btnDeleteLine", "Delete Line", 192, 318, 112, 24, CRIMSON_BG, CRIMSON_TEXT, tab_idx=13, size=9.0)
-    add_btn("btnCloseEdit", "Close", 310, 318, 92, 24, PURE_WHITE, SLATE_700, tab_idx=14, size=9.0, is_cancel=True)
+    add_btn("btnMoveUp", "Move Up", 14, 318, 78, 24, PURE_WHITE, SLATE_700, tab_idx=12, size=9.0)
+    add_btn("btnMoveDown", "Move Down", 98, 318, 88, 24, PURE_WHITE, SLATE_700, tab_idx=13, size=9.0)
+    add_btn("btnDeleteLine", "Delete Line", 192, 318, 112, 24, CRIMSON_BG, CRIMSON_TEXT, tab_idx=14, size=9.0)
+    add_btn("btnCloseEdit", "Close", 310, 318, 92, 24, PURE_WHITE, SLATE_700, tab_idx=15, size=9.0, is_cancel=True)
 
     cm = uf.CodeModule
     if cm.CountOfLines > 0:
@@ -16974,7 +19018,7 @@ SIDEBAR_NAV_ITEMS = (
     ("btnNav_Payments", "10  Payments", "Nav_Payments", "11_Payment_Register"),
     ("btnNav_Customers", "11  Customers (B/F)", "Nav_Customers", "08_Customer_Master"),
     ("btnNav_Vehicles", "12  Vehicles", "Nav_Vehicles", "10_Vehicle_Master"),
-    ("btnNav_Products", "13  Products & Rates", "Nav_Products", "09_Product_Master"),
+    ("btnNav_Products", "13  Product", "Nav_Products", "09_Product_Master"),
     ("btnNav_BillRegister", "14  Bill Register", "Nav_BillRegister", "06_Bill_Register"),
     ("btnNav_BillItems", "15  Bill Items DB", "Nav_BillItems", "07_Bill_Items_DB"),
     ("btnNav_Settings", "16  Settings & Logos", "Nav_Settings", "Settings"),
@@ -16992,7 +19036,7 @@ SIDEBAR_PAGE_TITLES = {
     "06_Bill_Register": "Bill Register Database",
     "07_Bill_Items_DB": "Bill Line Items Database",
     "08_Customer_Master": "Customer Master & Opening Balances (B/F)",
-    "09_Product_Master": "Product & Fuel Rate Master",
+    "09_Product_Master": "Product & Rate Master",
     "10_Vehicle_Master": "Customer Vehicle Registry",
     "11_Payment_Register": "Payment Receipts & IT Register",
     "12_Customer_Ledger": "Customer Statement & Ledger",
@@ -17102,8 +19146,8 @@ def render_unified_sidebar_rail(
         acc.Weight = -4138
         acc.Color = bgr(BUILDX_ORANGE)
 
-    y = float(ws.Range(f"B{top_start_row}").Top) + 4.0
-    cta_h = 21.0 if is_dashboard else 22.0
+    y = float(ws.Range(f"B{top_start_row}").Top) + 5.0
+    cta_h = 22.5
     create_styled_button(
         ws=ws,
         shape_name="btnNav_CTA_NewMemo",
@@ -17124,11 +19168,47 @@ def render_unified_sidebar_rail(
         placement=3,
         print_object=False,
     )
-    y += (25.0 if is_dashboard else 26.0)
+    y += 29.0
 
-    btn_h = 16.5 if is_dashboard else 17.5
-    btn_pitch = 18.0 if is_dashboard else 19.0
-    for shp_name, caption, macro_name, target_sheet in SIDEBAR_NAV_ITEMS:
+    def add_rail_section(sec_name: str, sec_title: str) -> None:
+        nonlocal y
+        sec_lbl = ws.Shapes.AddShape(1, sb_left, y, sb_width, 11.5)
+        sec_lbl.Name = sec_name
+        sec_lbl.Placement = 3
+        try:
+            sec_lbl.DrawingObject.PrintObject = False
+        except Exception:
+            pass
+        sec_lbl.Fill.Visible = 0
+        sec_lbl.Line.Visible = 0
+        stf_s = sec_lbl.TextFrame2
+        stf_s.VerticalAnchor = 3
+        stf_s.WordWrap = 0
+        stf_s.MarginLeft = 4
+        stf_s.MarginRight = 2
+        stf_s.MarginTop = 0
+        stf_s.MarginBottom = 0
+        str_s = stf_s.TextRange
+        str_s.Text = sec_title
+        str_s.ParagraphFormat.Alignment = 1
+        str_s.Font.Name = "Calibri"
+        str_s.Font.Size = 7.2
+        str_s.Font.Bold = -1
+        str_s.Font.Fill.ForeColor.RGB = bgr(MUTED_LIGHT)
+        y += 12.0
+
+    btn_h = 17.5
+    btn_pitch = 19.5
+    for idx_nav, (shp_name, caption, macro_name, target_sheet) in enumerate(SIDEBAR_NAV_ITEMS):
+        if idx_nav == 0:
+            add_rail_section("lblSidebar_Sec1", "CORE BILLING")
+        elif idx_nav == 6:
+            y += 5.0
+            add_rail_section("lblSidebar_Sec2", "ACCOUNTS & MASTERS")
+        elif idx_nav == 13:
+            y += 5.0
+            add_rail_section("lblSidebar_Sec3", "SYSTEM & SETUP")
+
         is_active = (target_sheet == active_sheet_name)
         create_styled_button(
             ws=ws,
@@ -17146,15 +19226,15 @@ def render_unified_sidebar_rail(
             font_size=8.4,
             bold=is_active,
             align=1,
-            margin_left=8.0,
-            margin_right=4.0,
-            corner_radius=0.16,
+            margin_left=9.0,
+            margin_right=5.0,
+            corner_radius=0.18,
             placement=3,
             print_object=False,
         )
         y += btn_pitch
 
-    y += 4.0
+    y += 5.0
     if is_dashboard:
         sess_lbl = ws.Shapes.AddShape(5, sb_left, y, sb_width, 18.0)
         sess_lbl.Name = "lblDash_ActiveUser"
@@ -17319,11 +19399,13 @@ def build_sidebar_and_top_header_and_freeze_panes(excel, wb) -> None:
         ws.Columns("A").ColumnWidth = 2.0
         ws.Columns("B").ColumnWidth = 25.0
         ws.Columns("C").ColumnWidth = 2.0
+        if sname == "06_Bill_Register":
+            ws.Rows("14:5002").RowHeight = 15.0
 
         render_unified_sidebar_rail(ws, active_sheet_name=sname, top_start_row=3, is_dashboard=False)
 
         # Row 1 (D1:CZ1): Slim Crisp White Top Header Bar w/ #CBD5E1 bottom border
-        ws.Rows(1).RowHeight = 30.0
+        ws.Rows(1).RowHeight = 32.0
         r1 = ws.Range("D1:CZ1")
         r1.UnMerge()
         r1.ClearContents()
@@ -17373,14 +19455,14 @@ def build_sidebar_and_top_header_and_freeze_panes(excel, wb) -> None:
             caption="+ New Credit Memo",
             macro_name="Nav_NewCreditMemo",
             left=560.0,
-            top=5.0,
-            width=90.0,
+            top=6.0,
+            width=92.0,
             height=20.0,
             fill_hex=BUILDX_ORANGE_SOFT,
             text_hex=BUILDX_ORANGE,
             border_hex=BUILDX_ORANGE,
             border_pt=0.9,
-            font_size=8.0,
+            font_size=7.9,
             bold=True,
             align=2,
             margin_left=2.0,
@@ -17394,8 +19476,8 @@ def build_sidebar_and_top_header_and_freeze_panes(excel, wb) -> None:
             shape_name="btnTopHdr_Backup",
             caption="BACKUP NOW",
             macro_name="CreateManualBackup",
-            left=656.0,
-            top=5.0,
+            left=658.0,
+            top=6.0,
             width=72.0,
             height=20.0,
             fill_hex=EMERALD_TEXT,
@@ -18326,6 +20408,8 @@ def scale_workbook_ranges_and_explorer(wb) -> None:
     ws_reg.Range("M7:M5002").NumberFormat = "#,##0.00"
     ws_reg.Range("Q7:R5002").NumberFormat = "#,##0.00"
     ws_reg.Range("Q7:R5002").HorizontalAlignment = -4152
+    ws_reg.Rows("7:13").RowHeight = 20.0
+    ws_reg.Rows("14:5002").RowHeight = 15.0
 
     ws_cust = wb.Worksheets("08_Customer_Master")
     ws_cust.Range("A8").Formula = "=IF(COUNTA(A11:A5002)=0,1001,MAX(A11:A5002)+1)"
@@ -20209,7 +22293,7 @@ def create_daily_sales_log_sheet(wb) -> None:
     col_widths = {
         "A": 14.0, "B": 13.0, "C": 18.5, "D": 24.0, "E": 18.0,
         "F": 19.0, "G": 15.0, "H": 11.0, "I": 12.0, "J": 13.5,
-        "K": 18.5, "L": 16.0,
+        "K": 18.5, "L": 16.0, "M": 24.0,
     }
     for col, w in col_widths.items():
         ws.Columns(col).ColumnWidth = w
@@ -20386,6 +22470,7 @@ def create_daily_sales_log_sheet(wb) -> None:
         ("J10", "Rate", -4152),
         ("K10", "Amount", -4152),
         ("L10", "Status", -4108),
+        ("M10", "Description", -4131),
     )
     for addr, htxt, ha in tbl_hdrs:
         c = ws.Range(addr)
@@ -20410,8 +22495,9 @@ def create_daily_sales_log_sheet(wb) -> None:
     ws.Range("I11:K11").HorizontalAlignment = -4152
     ws.Range("K11").Formula = '=IF(OR(I11="",J11=""),0,ROUND(I11*J11,2))'
     ws.Range("L11").HorizontalAlignment = -4108
+    ws.Range("M11").HorizontalAlignment = -4131
 
-    tbl = ws.ListObjects.Add(1, ws.Range("A10:L11"), None, 1)
+    tbl = ws.ListObjects.Add(1, ws.Range("A10:M11"), None, 1)
     tbl.Name = "tblDailySales"
     try:
         tbl.TableStyle = "TableStyleLight1"
@@ -20633,6 +22719,124 @@ def create_discount_ledger_sheet(wb) -> None:
         pass
 
 
+def create_indent_db_sheet(wb) -> None:
+    """Create 20_Indent_DB (xlSheetVeryHidden granular indent table storing every individual indent row for Topsheet Mode 1/2)."""
+    for idx in range(wb.Worksheets.Count, 0, -1):
+        if wb.Worksheets(idx).Name == "20_Indent_DB":
+            wb.Worksheets(idx).Delete()
+            break
+
+    ws = wb.Worksheets.Add()
+    ws.Name = "20_Indent_DB"
+    ws.Move(None, wb.Worksheets("19_Discount_Ledger"))
+
+    ws.Cells.Font.Name = "Calibri"
+    ws.Cells.Font.Size = 9.5
+    ws.Range("A1:O1").Merge()
+    ws.Range("A1").Value = "BUILDX GRANULAR BILL INDENTS DATABASE (SYSTEM MANAGED)"
+    ws.Range("A1").Font.Size = 11.0
+    ws.Range("A1").Font.Bold = True
+    ws.Range("A1").Interior.Color = bgr(PEARL_SLATE)
+
+    headers = (
+        "Indent ID",
+        "Memo No",
+        "Serial No",
+        "Indent Date",
+        "Customer ID",
+        "Vehicle No",
+        "Indent / Slip No",
+        "Product Code",
+        "Product Name",
+        "Description",
+        "Qty",
+        "Unit Price",
+        "Amount",
+        "Bill Month",
+        "Group Key",
+    )
+    for idx_h, h_txt in enumerate(headers, start=1):
+        c = ws.Cells(6, idx_h)
+        c.Value = h_txt
+        c.Font.Bold = True
+        c.Interior.Color = bgr(COOL_SLATE)
+
+    ws.Columns("A").NumberFormat = "@"
+    ws.Columns("B").NumberFormat = "@"
+    ws.Columns("C").NumberFormat = "0"
+    ws.Columns("D").NumberFormat = "dd-mmm-yyyy"
+    ws.Columns("E").NumberFormat = "0"
+    ws.Columns("F").NumberFormat = "@"
+    ws.Columns("G").NumberFormat = "@"
+    ws.Columns("H").NumberFormat = "0"
+    ws.Columns("I").NumberFormat = "@"
+    ws.Columns("J").NumberFormat = "@"
+    ws.Columns("K").NumberFormat = "#,##0.00"
+    ws.Columns("L").NumberFormat = "#,##0.00"
+    ws.Columns("M").NumberFormat = "#,##0.00"
+    ws.Columns("N").NumberFormat = "@"
+    ws.Columns("O").NumberFormat = "@"
+    ws.Visible = 2  # xlSheetVeryHidden
+
+
+def backfill_indent_db_from_demo_bills(wb) -> None:
+    """Seed 20_Indent_DB from existing 06_Bill_Register + 07_Bill_Items_DB rows in FINAL so demo bills render cleanly in both Topsheet modes."""
+    if "20_Indent_DB" not in {ws.Name for ws in wb.Worksheets}:
+        return
+    ws_ind = wb.Worksheets("20_Indent_DB")
+    ws_reg = wb.Worksheets("06_Bill_Register")
+    ws_itm = wb.Worksheets("07_Bill_Items_DB")
+
+    last_ind = ws_ind.Cells(ws_ind.Rows.Count, 2).End(-4162).Row
+    if last_ind >= 7:
+        ws_ind.Range(f"A7:O{last_ind}").ClearContents()
+
+    last_reg = ws_reg.Cells(ws_reg.Rows.Count, 4).End(-4162).Row
+    reg_meta: dict[str, tuple[object, str, object, str]] = {}
+    for r in range(7, last_reg + 1):
+        mno = str(ws_reg.Cells(r, 4).Value or "").strip()
+        if mno:
+            dt_v = ws_reg.Cells(r, 5).Value
+            mon_v = str(ws_reg.Cells(r, 6).Value or "").strip()
+            cid_v = ws_reg.Cells(r, 7).Value
+            veh_v = str(ws_reg.Cells(r, 9).Value or "").strip()
+            reg_meta[mno.upper()] = (dt_v, mon_v, cid_v, veh_v)
+
+    last_itm = ws_itm.Cells(ws_itm.Rows.Count, 5).End(-4162).Row
+    seq_by_memo: dict[str, int] = {}
+    out_row = 7
+    for r in range(7, last_itm + 1):
+        mno = str(ws_itm.Cells(r, 5).Value or "").strip()
+        pname = str(ws_itm.Cells(r, 7).Value or "").strip()
+        if not mno or not pname:
+            continue
+        m_key = mno.upper()
+        seq = seq_by_memo.get(m_key, 0) + 1
+        seq_by_memo[m_key] = seq
+        dt_v, mon_v, cid_v, veh_v = reg_meta.get(m_key, (None, str(ws_itm.Cells(r, 12).Value or ""), "", ""))
+        qty_v = float(ws_itm.Cells(r, 9).Value or 0.0)
+        rate_v = float(ws_itm.Cells(r, 10).Value or 0.0)
+        desc_v = str(ws_itm.Cells(r, 8).Value or "").strip()
+        pcode_v = ws_itm.Cells(r, 6).Value
+        ws_ind.Cells(out_row, 1).Value = f"{mno}-I{seq:03d}"
+        ws_ind.Cells(out_row, 2).Value = mno
+        ws_ind.Cells(out_row, 3).Value = seq
+        if dt_v is not None:
+            ws_ind.Cells(out_row, 4).Value = dt_v
+        ws_ind.Cells(out_row, 5).Value = cid_v
+        ws_ind.Cells(out_row, 6).Value = veh_v
+        ws_ind.Cells(out_row, 7).Value = f"SLIP-{seq:02d}"
+        ws_ind.Cells(out_row, 8).Value = pcode_v
+        ws_ind.Cells(out_row, 9).Value = pname
+        ws_ind.Cells(out_row, 10).Value = desc_v
+        ws_ind.Cells(out_row, 11).Value = qty_v
+        ws_ind.Cells(out_row, 12).Value = rate_v
+        ws_ind.Cells(out_row, 13).Formula = f"=ROUND(K{out_row}*L{out_row},2)"
+        ws_ind.Cells(out_row, 14).Value = mon_v or str(ws_itm.Cells(r, 12).Value or "")
+        ws_ind.Cells(out_row, 15).Value = f"{pname.upper()}|{rate_v:.2f}"
+        out_row += 1
+
+
 def apply_software_footers(wb) -> None:
     """Place subtle 8pt Italic software footer on interactive/system sheets and brand-identity PageSetup footers on printable sheets."""
     footer_text = f"{SOFTWARE_NAME} ({APP_VERSION}) — {SOFTWARE_SUBTITLE}  |  Developed by MD. Sohel Rana (WhatsApp: +880 1711-370852 | Mail: buildxengineeringltd@gmail.com)"
@@ -20703,7 +22907,7 @@ def style_sheet_banners_and_tables(wb) -> None:
         "Settings": ("A3:N4", None, [], "B6:F19"),
         "14_User_Admin": ("A3:R4", None, [(6, "A6:F6"), (6, "H6:R6")], "A6:F7"),
         "15_Audit_Log": ("A3:G4", "A5:G5", [(6, "A6:G6")], "A6:G8"),
-        "17_Daily_Sales_Log": ("A3:L4", None, [(10, "A10:L10")], "A10:L11"),
+        "17_Daily_Sales_Log": ("A3:M4", None, [(10, "A10:M10")], "A10:M11"),
     }
 
     for sname, (banner_addr, sub_addr, hdr_rows, table_addr) in banner_sheets.items():
@@ -20864,6 +23068,7 @@ def polish_printable_sheets(wb) -> None:
     memo_col_widths = {
         "A": 7.0, "B": 13.0, "C": 10.0, "D": 10.0, "E": 13.0, "F": 9.0,
         "G": 11.0, "H": 10.5, "I": 13.0, "J": 13.0, "K": 12.0, "L": 13.0,
+        "M": 13.0, "N": 12.0, "O": 12.5, "P": 12.5,
     }
     for col_l, col_w in memo_col_widths.items():
         ws_memo.Columns(col_l).ColumnWidth = col_w
@@ -21044,7 +23249,9 @@ def polish_printable_sheets(wb) -> None:
     subj_rng = ws_memo.Range("C17:K17")
     ws_memo.Range("C17").Formula = (
         '=IF(TRIM(J15)="","Bill of fuel & lubricants supplied to your motor vehicle(s)",'
-        '"Bill of fuel & lubricants supplied to your motor vehicle (Vehicle No: "&TRIM(J15)&")")'
+        'IF(ISNUMBER(SEARCH("Multiple",TRIM(J15))),'
+        '"Bill of fuel & lubricants supplied to your motor vehicles (See Topsheet)",'
+        '"Bill of fuel & lubricants supplied to your motor vehicle (Vehicle No: "&TRIM(J15)&")"))'
     )
     subj_rng.Font.Size = 11.0
     subj_rng.Font.Bold = True
@@ -21454,14 +23661,28 @@ def polish_printable_sheets(wb) -> None:
     ws_memo.Range("O19:P19").Interior.Color = bgr(COOL_SLATE)
     set_edge(ws_memo.Range("O19:P19"), 9, BUILDX_ORANGE, line_style=1, weight=-4138)
 
-    ws_memo.Range("O30:P34").Merge()
-    ws_memo.Range("O30").Value = "Tip: Double-click any item row (20-34) or use these buttons to Edit, Delete, or Reorder lines."
-    ws_memo.Range("O30").Font.Size = 7.5
-    ws_memo.Range("O30").Font.Italic = True
-    ws_memo.Range("O30").Font.Color = bgr(MUTED_SLATE)
-    ws_memo.Range("O30").WrapText = True
+    ws_memo.Range("Q8").Value = "VISIBLE"
+    ws_memo.Range("Q9").Value = 0
+    ws_memo.Columns("Q").Hidden = True
+    ws_memo.Columns("R:AA").Hidden = True
+
+    ws_memo.Range("O30:P30").Merge()
+    ws_memo.Range("O30").Formula = '=IF(Q8="HIDDEN","Description: HIDDEN","Description: SHOWN")'
+    ws_memo.Range("O30").Font.Size = 8.0
+    ws_memo.Range("O30").Font.Bold = True
+    ws_memo.Range("O30").Font.Color = bgr(SLATE_700)
     ws_memo.Range("O30").HorizontalAlignment = -4108
     ws_memo.Range("O30").VerticalAlignment = -4108
+    ws_memo.Range("O30:P30").Interior.Color = bgr(PEARL_SLATE)
+
+    ws_memo.Range("O31:P34").Merge()
+    ws_memo.Range("O31").Value = "Tip: Double-click any item row (20-34) or click 'Edit Indent' to edit & save to DB."
+    ws_memo.Range("O31").Font.Size = 7.5
+    ws_memo.Range("O31").Font.Italic = True
+    ws_memo.Range("O31").Font.Color = bgr(MUTED_SLATE)
+    ws_memo.Range("O31").WrapText = True
+    ws_memo.Range("O31").HorizontalAlignment = -4108
+    ws_memo.Range("O31").VerticalAlignment = -4108
 
     # Non-Print Business Owner Multi-Account Selector Panel (M35:P41 — strictly outside A3:K48)
     acc_panel = ws_memo.Range("M35:P48")
@@ -21520,9 +23741,11 @@ def polish_printable_sheets(wb) -> None:
     set_grid_borders(ws_memo.Range("M38:P38"), BUILDX_ORANGE_BORDER, weight=2)
 
     for ar in range(39, 42):
+        ws_memo.Rows(ar).RowHeight = 26.0
         ws_memo.Range(f"M{ar}:P{ar}").Merge()
         ws_memo.Range(f"M{ar}").Font.Size = 7.5
         ws_memo.Range(f"M{ar}").Font.Color = bgr(SLATE_700)
+        ws_memo.Range(f"M{ar}").WrapText = True
         ws_memo.Range(f"M{ar}").HorizontalAlignment = -4131
         ws_memo.Range(f"M{ar}").VerticalAlignment = -4108
         ws_memo.Range(f"M{ar}:P{ar}").Interior.Color = bgr(PURE_WHITE if ar % 2 == 1 else BTN_INACTIVE_BG)
@@ -21671,6 +23894,8 @@ def polish_printable_sheets(wb) -> None:
         r.VerticalAlignment = -4108
     set_edge(ws_top.Range("A8:K8"), 8, BORDER_SLATE, line_style=1, weight=2)
     set_edge(ws_top.Range("A8:K8"), 9, BORDER_SLATE, line_style=1, weight=2)
+    ws_top.Range("X8").Value = "SUMMARY"
+    ws_top.Columns("X").Hidden = True
 
     ws_cust_id = wb.Worksheets("08_Customer_Master")
     ws_cust_id.Range("A8").NumberFormat = "0"
@@ -21695,36 +23920,35 @@ def apply_action_buttons(wb) -> None:
         font_size=7.8, print_object=False,
     )
 
-    panel_left = float(ws_memo.Range("M8").Left) + 2.0
-    panel_width = float(ws_memo.Range("M8:P8").Width) - 4.0
-    top_start = float(ws_memo.Range("M8").Top) + 2.0
-    bot_end = float(ws_memo.Range("M18").Top) + float(ws_memo.Range("M18").Height) - 2.0
-    btn_h = 20.5
-    gap = max(2.5, (bot_end - top_start - 7 * btn_h) / 6.0)
+    panel_left = float(ws_memo.Range("M8").Left) + 4.0
+    panel_width = float(ws_memo.Range("M8:P8").Width) - 8.0
+    top_start = float(ws_memo.Range("M8").Top) + 4.0
+    btn_h = 19.0
+    gap = 3.5
     half_gap = 4.0
     half_w = (panel_width - half_gap) / 2.0
     search_w = panel_width * 0.57
     date_w = panel_width - search_w - half_gap
 
     memo_btn_rows = [
-        [(0.0, panel_width, "btnOpenItemEntry", "+ Open Item Entry", "OpenItemEntryBox", BUILDX_ORANGE, PURE_WHITE, BUILDX_ORANGE_DARK, 1.25)],
+        [(0.0, panel_width, "btnOpenItemEntry", "Product Entry", "OpenItemEntryBox", BUILDX_ORANGE, PURE_WHITE, BUILDX_ORANGE_DARK, 1.0)],
         [
-            (0.0, search_w, "btnSearchMemoCustomer", "Search Customer", "OpenMemoCustomerSearch", EMERALD_TEXT, PURE_WHITE, EMERALD_DARK, 1.15),
-            (search_w + half_gap, date_w, "btnPickMemoDate", "Pick Date", "PickMemoBillDate", BTN_INACTIVE_BG, SLATE_800, BORDER_SLATE, 0.9),
+            (0.0, search_w, "btnSearchMemoCustomer", "Search Customer", "OpenMemoCustomerSearch", EMERALD_TEXT, PURE_WHITE, EMERALD_DARK, 0.95),
+            (search_w + half_gap, date_w, "btnPickMemoDate", "Pick Date", "PickMemoBillDate", BTN_INACTIVE_BG, SLATE_800, BORDER_SLATE, 0.85),
         ],
-        [(0.0, panel_width, "btnGenMonthlyBill", "Gen. Monthly Bill", "OpenMonthlyBillGenerator", BUILDX_ORANGE_SOFT, BUILDX_ORANGE, BUILDX_ORANGE, 1.0)],
-        [(0.0, panel_width, "btnSaveUpdateBill", "Save / Update Bill", "SaveOrUpdateBill", BUILDX_ORANGE, PURE_WHITE, BUILDX_ORANGE_DARK, 1.25)],
+        [(0.0, panel_width, "btnGenMonthlyBill", "Gen. Monthly Bill", "OpenMonthlyBillGenerator", BUILDX_ORANGE_SOFT, BUILDX_ORANGE, BUILDX_ORANGE, 0.9)],
+        [(0.0, panel_width, "btnSaveUpdateBill", "Save / Update Bill", "SaveOrUpdateBill", BUILDX_ORANGE, PURE_WHITE, BUILDX_ORANGE_DARK, 1.0)],
         [
-            (0.0, half_w, "btnPrintCreditMemo", "Print Bill", "PrintCreditMemo", DEEP_SLATE, PURE_WHITE, "#020617", 1.25),
-            (half_w + half_gap, half_w, "btnExportMemoPDF", "Export PDF", "ExportMemoPDF", EMERALD_TEXT, PURE_WHITE, EMERALD_DARK, 1.25),
-        ],
-        [
-            (0.0, half_w, "btnNewClearBill", "New / Clear", "NewClearBill", BTN_INACTIVE_BG, SLATE_800, BORDER_SLATE, 0.9),
-            (half_w + half_gap, half_w, "btnLoadBillByMemo", "Load Bill", "LoadBillByMemo", BTN_INACTIVE_BG, SLATE_800, BORDER_SLATE, 0.9),
+            (0.0, half_w, "btnPrintCreditMemo", "Print Bill", "PrintCreditMemo", DEEP_SLATE, PURE_WHITE, "#020617", 0.95),
+            (half_w + half_gap, half_w, "btnExportMemoPDF", "Export PDF", "ExportMemoPDF", EMERALD_TEXT, PURE_WHITE, EMERALD_DARK, 0.95),
         ],
         [
-            (0.0, half_w, "btnOpenMonthlyBills", "Monthly Bills", "OpenMonthlyBillsFromMemo", BUILDX_ORANGE_SOFT, BUILDX_ORANGE, BUILDX_ORANGE, 1.0),
-            (half_w + half_gap, half_w, "btnOpenTopsheetFromMemo", "Topsheet", "OpenTopsheetFromMemo", DEEP_SLATE, PURE_WHITE, "#020617", 1.15),
+            (0.0, half_w, "btnNewClearBill", "New / Clear", "NewClearBill", BTN_INACTIVE_BG, SLATE_800, BORDER_SLATE, 0.85),
+            (half_w + half_gap, half_w, "btnLoadBillByMemo", "Load Bill", "LoadBillByMemo", BTN_INACTIVE_BG, SLATE_800, BORDER_SLATE, 0.85),
+        ],
+        [
+            (0.0, half_w, "btnOpenMonthlyBills", "Monthly Bills", "OpenMonthlyBillsFromMemo", BUILDX_ORANGE_SOFT, BUILDX_ORANGE, BUILDX_ORANGE, 0.9),
+            (half_w + half_gap, half_w, "btnOpenTopsheetFromMemo", "Topsheet", "OpenTopsheetFromMemo", DEEP_SLATE, PURE_WHITE, "#020617", 0.95),
         ],
     ]
     for r_idx, row_specs in enumerate(memo_btn_rows):
@@ -21743,7 +23967,7 @@ def apply_action_buttons(wb) -> None:
                 text_hex=txt_h,
                 border_hex=bdr_h,
                 border_pt=bdr_pt,
-                font_size=9.0 if b_w < panel_width * 0.7 else 9.5,
+                font_size=8.2 if b_w < panel_width * 0.7 else 8.5,
                 bold=True,
                 align=2,
                 corner_radius=0.22,
@@ -21751,26 +23975,60 @@ def apply_action_buttons(wb) -> None:
                 print_object=False,
             )
 
-    remove_shapes_by_prefix(ws_memo, ("btnSelectAccount", "btnSelectOwnerAccount", "btnResetMemoDiscount", "btnMemoItem_"))
-    add_button_over_range(
-        ws_memo, "M36:P36", "btnSelectOwnerAccount", "Select Owner Account", "SelectBillOwnerAccount",
-        fill_hex=BUILDX_ORANGE_SOFT, text_hex=BUILDX_ORANGE, border_hex=BUILDX_ORANGE, border_pt=1.0,
+    remove_shapes_by_prefix(ws_memo, ("btnSelectAccount", "btnSelectOwnerAccount", "btnResetMemoDiscount", "btnMemoItem_", "btnToggleDescIndent"))
+    ws_memo.Rows(36).RowHeight = 23.0
+    create_styled_button(
+        ws=ws_memo,
+        shape_name="btnSelectOwnerAccount",
+        caption="Select Owner Account",
+        macro_name="SelectBillOwnerAccount",
+        left=float(ws_memo.Range("M36").Left) + 4.0,
+        top=float(ws_memo.Range("M36").Top) + (float(ws_memo.Range("M36").Height) - 18.0) / 2.0,
+        width=max(10.0, float(ws_memo.Range("M36:P36").Width) - 8.0),
+        height=18.0,
+        fill_hex=BUILDX_ORANGE_SOFT,
+        text_hex=BUILDX_ORANGE,
+        border_hex=BUILDX_ORANGE,
+        border_pt=0.9,
+        font_size=8.2,
+        bold=True,
+        align=2,
+        corner_radius=0.22,
+        placement=2,
         print_object=False,
     )
-    add_button_over_range(
-        ws_memo, "M47:P48", "btnResetMemoDiscount", "Reset Less (0.00)", "ResetMemoDiscount",
-        fill_hex=BTN_INACTIVE_BG, text_hex=SLATE_800, border_hex=BORDER_SLATE, border_pt=1.0,
-        font_size=8.2, print_object=False,
+    create_styled_button(
+        ws=ws_memo,
+        shape_name="btnResetMemoDiscount",
+        caption="Reset Less (0.00)",
+        macro_name="ResetMemoDiscount",
+        left=float(ws_memo.Range("M47").Left) + 4.0,
+        top=float(ws_memo.Range("M47").Top) + (float(ws_memo.Range("M47:P48").Height) - 19.0) / 2.0,
+        width=max(10.0, float(ws_memo.Range("M47:P48").Width) - 8.0),
+        height=19.0,
+        fill_hex=BTN_INACTIVE_BG,
+        text_hex=SLATE_800,
+        border_hex=BORDER_SLATE,
+        border_pt=0.9,
+        font_size=8.2,
+        bold=True,
+        align=2,
+        corner_radius=0.22,
+        placement=2,
+        print_object=False,
     )
 
     le_left = float(ws_memo.Range("O20").Left) + 4.0
     le_w = float(ws_memo.Range("O20:P20").Width) - 8.0
-    le_top = float(ws_memo.Range("O20").Top) + 6.0
+    le_top = float(ws_memo.Range("O20").Top) + 4.0
+    le_btn_h = 19.0
+    le_step = 22.5
     for l_idx, (sn, cap, mac, fh, th, bh) in enumerate((
-        ("btnMemoItem_Edit", "Edit Item", "EditSelectedMemoItem", BUILDX_ORANGE, PURE_WHITE, BUILDX_ORANGE_DARK),
+        ("btnMemoItem_Edit", "Edit Indent", "EditSelectedMemoItem", BUILDX_ORANGE, PURE_WHITE, BUILDX_ORANGE_DARK),
         ("btnMemoItem_Delete", "Delete Item", "DeleteSelectedMemoItem", CRIMSON_BG, CRIMSON_TEXT, CRIMSON_TEXT),
         ("btnMemoItem_MoveUp", "Move Up", "MoveMemoItemUp", BTN_INACTIVE_BG, SLATE_800, BORDER_SLATE),
         ("btnMemoItem_MoveDown", "Move Down", "MoveMemoItemDown", BTN_INACTIVE_BG, SLATE_800, BORDER_SLATE),
+        ("btnToggleDescIndent", "Hide Description", "ToggleMemoDescIndent", BTN_INACTIVE_BG, SLATE_800, BORDER_SLATE),
     )):
         create_styled_button(
             ws=ws_memo,
@@ -21778,14 +24036,14 @@ def apply_action_buttons(wb) -> None:
             caption=cap,
             macro_name=mac,
             left=le_left,
-            top=le_top + l_idx * 34.0,
+            top=le_top + l_idx * le_step,
             width=le_w,
-            height=26.0,
+            height=le_btn_h,
             fill_hex=fh,
             text_hex=th,
             border_hex=bh,
-            border_pt=1.0,
-            font_size=8.8,
+            border_pt=0.9,
+            font_size=8.2,
             bold=True,
             align=2,
             corner_radius=0.22,
@@ -21913,8 +24171,30 @@ def apply_action_buttons(wb) -> None:
         px += bw + 8.0
 
     ws_top = wb.Worksheets("04_Topsheet")
-    remove_shapes_by_prefix(ws_top, ("btnGenerateTopsheet", "btnPrintTopsheet"))
+    remove_shapes_by_prefix(ws_top, ("btnTopsheetMode", "btnGenerateTopsheet", "btnPrintTopsheet"))
     top_btn_x = float(ws_top.Columns("L").Left) + 10.0
+    create_styled_button(
+        ws=ws_top,
+        shape_name="btnTopsheetMode",
+        caption="Mode: Vehicle Summary",
+        macro_name="ToggleTopsheetMode",
+        left=top_btn_x,
+        top=float(ws_top.Rows(6).Top) + 1.0,
+        width=148.0,
+        height=23.0,
+        fill_hex=BUILDX_ORANGE_SOFT,
+        text_hex=BUILDX_ORANGE,
+        border_hex=BUILDX_ORANGE,
+        border_pt=1.15,
+        font_size=8.6,
+        bold=True,
+        align=2,
+        margin_left=4.0,
+        margin_right=4.0,
+        corner_radius=0.22,
+        placement=3,
+        print_object=False,
+    )
     create_styled_button(
         ws=ws_top,
         shape_name="btnGenerateTopsheet",
@@ -21922,7 +24202,7 @@ def apply_action_buttons(wb) -> None:
         macro_name="GenerateDynamicTopsheet",
         left=top_btn_x,
         top=float(ws_top.Rows(8).Top) + 0.5,
-        width=132.0,
+        width=148.0,
         height=23.0,
         fill_hex=BUILDX_ORANGE,
         text_hex=PURE_WHITE,
@@ -21944,7 +24224,7 @@ def apply_action_buttons(wb) -> None:
         macro_name="PrintTopsheetPreview",
         left=top_btn_x,
         top=float(ws_top.Rows(10).Top) + 2.0,
-        width=132.0,
+        width=148.0,
         height=24.0,
         fill_hex=DEEP_SLATE,
         text_hex=PURE_WHITE,
@@ -22270,30 +24550,41 @@ def apply_formula_locking_yellow_inputs_and_protection(excel, wb, sheet_pass: st
     # 2. Designate manual input cells per sheet (all non-dashboard sheets shifted +3 cols by A:C Sidebar)
     if "03_Credit_Memo" in sheet_names:
         ws_m = wb.Worksheets("03_Credit_Memo")
-        mark_manual_input(ws_m, "M15:N15", add_recessed_border=True)
-        for addr in ("F35:G35", "P20:P34"):
+        # Keep BILL DETAILS (M11:N15), Item Table (D20:N34), Total Indent (F35:G35), and calculations locked & white
+        for addr in ("P20:P34",):
             mark_manual_input(ws_m, addr, add_recessed_border=False)
         mark_manual_input(ws_m, "R37:S37", add_recessed_border=True)
         mark_manual_input(ws_m, "R43:S43", add_recessed_border=True)
-        # Item table manual columns (keep RefreshMemoItemBorders clean horizontal hairlines, no vertical cages)
-        mark_manual_input(ws_m, "E20:K34", add_recessed_border=False)
-        # Lock auto-generated Customer ID, Memo No., Bill Date, and Bill Month in non-input Pearl Slate
-        ws_m.Range("M11:N13").Locked = True
-        ws_m.Range("M11:N13").FormulaHidden = False
-        ws_m.Range("M11:N13").Interior.Color = bgr(PEARL_SLATE)
-        ws_m.Range("M14:N14").Locked = True
-        ws_m.Range("M14:N14").FormulaHidden = True
-        ws_m.Range("M14:N14").Interior.Color = bgr(PEARL_SLATE)
-        # Lock VAT % & IT % cells (L36:L37) against manual/paisa overrides; synced strictly from Customer Master & Add VAT & IT button
-        ws_m.Range("L36:L37").Locked = True
-        ws_m.Range("L36:L37").FormulaHidden = False
-        ws_m.Range("L36:L37").Interior.Color = bgr(PURE_WHITE)
-        # Ensure formula & auto-sync cells remain Locked & Hidden (keep GRAND TOTAL K39:N39 subtle #F3F4F6)
-        for lock_addr in ("F3:L6", "F11:I15", "F17:N17", "D20:D34", "L20:N34", "J35", "F36:J39", "M35:N38", "F42:J45", "L41:N45", "D47:N49"):
+
+        # VAT % / IT %, Signatory & Notes remain unlocked & cleanly editable on monochrome white
+        for free_white in ("L36:L37", "L44:N45", "D47:N48"):
+            fw = ws_m.Range(free_white)
+            fw.Locked = False
+            fw.FormulaHidden = False
+            fw.Interior.Color = bgr(PURE_WHITE)
+
+        # Keep critical calculated formulas (Bill Month M14, Customer lookups F12:I15, Subject F17, Item Code/Rate/Amt, Totals & SpellTaka) + static labels/hidden buffers protected
+        ws_m.Range("M11:N15").Locked = True
+        ws_m.Range("M11:N15").FormulaHidden = True
+        ws_m.Range("M11:N15").Interior.Color = bgr(PURE_WHITE)
+        ws_m.Range("F35:G35").Locked = True
+        ws_m.Range("F35:G35").FormulaHidden = True
+        ws_m.Range("F35:G35").Interior.Color = bgr(PURE_WHITE)
+        ws_m.Range("T8:T9").Locked = True
+        ws_m.Range("T8:T9").FormulaHidden = True
+        ws_m.Columns("T").Hidden = True
+        ws_m.Range("U1:AD600").Locked = True
+        ws_m.Range("U1:AD600").FormulaHidden = True
+        ws_m.Columns("U:AD").Hidden = True
+        for lock_addr in ("F3:L6", "D8:N10", "D11:I15", "K11:L15", "D17:N19", "D20:N34", "Q20:Q34", "D35:E35", "H35:J35", "F36:J39", "K35:N38", "D36:E39", "D41:K45", "L41:N43", "D49:N49", "P3:S19", "R19:S34", "P35:S36", "P37:Q38", "R38:S38", "P39:S42", "P43:Q43", "P44:S48"):
             lr = ws_m.Range(lock_addr)
             lr.Locked = True
             lr.FormulaHidden = True
-            lr.Interior.Color = bgr(PURE_WHITE)
+        # Re-unlock L36:L37 inside K35:N38 range so VAT% & IT% stay freely editable
+        ws_m.Range("L36:L37").Locked = False
+        ws_m.Range("L36:L37").FormulaHidden = False
+        for white_lock in ("F3:L6", "F11:I15", "F17:N17", "D20:N34", "J35", "F36:J39", "M35:N38", "F42:I45", "L41:N43", "D49:N49"):
+            ws_m.Range(white_lock).Interior.Color = bgr(PURE_WHITE)
         gt_lock = ws_m.Range("M39:N39")
         gt_lock.Locked = True
         gt_lock.FormulaHidden = True
@@ -22307,6 +24598,9 @@ def apply_formula_locking_yellow_inputs_and_protection(excel, wb, sheet_pass: st
         mark_manual_input(ws_t, "E8", add_recessed_border=True)
         mark_manual_input(ws_t, "L8", add_recessed_border=True)
         mark_manual_input(ws_t, "N8", add_recessed_border=True)
+        ws_t.Range("AA8").Locked = False
+        ws_t.Range("AA8").FormulaHidden = False
+        ws_t.Columns("AA").Hidden = True
 
     if "05_Bill_Explorer" in sheet_names:
         ws_e = wb.Worksheets("05_Bill_Explorer")
@@ -22445,16 +24739,19 @@ def apply_formula_locking_yellow_inputs_and_protection(excel, wb, sheet_pass: st
         ws_dr = wb.Worksheets("18_Daily_Summary_Report")
         mark_manual_input(ws_dr, "F8", add_recessed_border=True)
 
-    # Ensure persistent Dark Navy Sidebar A1:C1000 stays Locked + Hidden on ALL 20 sheets
+    # Ensure persistent Dark Navy Sidebar A1:C1000 stays Locked + Hidden on ALL 20 visible sheets
     for ws_sb in wb.Worksheets:
-        ws_sb.Range("A1:C1000").Locked = True
-        ws_sb.Range("A1:C1000").FormulaHidden = True
+        if int(ws_sb.Visible) == -1:
+            ws_sb.Range("A1:C1000").Locked = True
+            ws_sb.Range("A1:C1000").FormulaHidden = True
 
     # 3. Apply Tamper-Proof Protection + Software View across EVERY sheet (preserving FreezePanes)
     for ws in wb.Worksheets:
-        ws.Activate()
-        excel.ActiveWindow.DisplayHeadings = False
-        excel.ActiveWindow.DisplayGridlines = False
+        if int(ws.Visible) == -1:
+            ws.Activate()
+            excel.ActiveWindow.DisplayHeadings = False
+            excel.ActiveWindow.DisplayGridlines = False
+        ws.EnableSelection = 0  # xlNoRestrictions: allow clicking locked rows for Edit/Delete/Move buttons
         ws.Protect(
             Password=sheet_pass,
             DrawingObjects=True,
@@ -22563,11 +24860,16 @@ def export_release_package(base_dir: Path, src_final_path: Path, sheet_pass: str
         for col_l in ("D", "E", "G", "I", "J", "M", "O", "Q", "T"):
             ws_reg.Range(f"{col_l}7:{col_l}{last_reg}").ClearContents()
 
-        # 2. Clear demo items on 07_Bill_Items_DB (preserve Col K formula)
+        # 2. Clear demo items on 07_Bill_Items_DB (preserve Col K formula) & 20_Indent_DB
         ws_itm = wb.Worksheets("07_Bill_Items_DB")
         last_itm = max(7, ws_itm.Cells(ws_itm.Rows.Count, "E").End(-4162).Row, ws_itm.Cells(ws_itm.Rows.Count, "D").End(-4162).Row)
         for col_l in ("D", "E", "F", "G", "H", "I", "J", "L"):
             ws_itm.Range(f"{col_l}7:{col_l}{last_itm}").ClearContents()
+
+        if "20_Indent_DB" in {ws_chk.Name for ws_chk in wb.Worksheets}:
+            ws_ind_r = wb.Worksheets("20_Indent_DB")
+            last_ind_r = max(7, ws_ind_r.Cells(ws_ind_r.Rows.Count, "B").End(-4162).Row)
+            ws_ind_r.Range(f"A7:O{last_ind_r}").ClearContents()
 
         # 3. Clear demo payments on 11_Payment_Register (keep tblPayments & Col 4 formula)
         ws_pay = wb.Worksheets("11_Payment_Register")
@@ -22584,7 +24886,7 @@ def export_release_package(base_dir: Path, src_final_path: Path, sheet_pass: str
         while tbl_ds.ListRows.Count > 1:
             tbl_ds.ListRows(tbl_ds.ListRows.Count).Delete()
         if not (tbl_ds.DataBodyRange is None):
-            for c_idx in (1, 2, 4, 6, 7, 8, 9, 10, 12):
+            for c_idx in (1, 2, 4, 6, 7, 8, 9, 10, 12, 13):
                 tbl_ds.DataBodyRange.Cells(1, c_idx).ClearContents()
 
         # 5. Clear demo-bill vehicles on 10_Vehicle_Master (keep tblVehicles & Cols 1, 3 formulas)
@@ -22733,10 +25035,9 @@ def export_release_package(base_dir: Path, src_final_path: Path, sheet_pass: str
         "download_url": f"https://github.com/buildxit/buildx-pump-billing/releases/download/{APP_VERSION}/{rel_xlsm.name}",
         "sha256": sha256_hex,
         "changelog": [
-            "v2.4.7 Transparent Memo Discount & Month-Wise Discount Ledger: Added dedicated Less / Discount row (Row 38) inside Credit Memo printable summary (auto-hides on Print/PDF when 0.00) with J39 = MAX(0, Subtotal + VAT + IT - Less) & live SpellTaka sync",
-            "Reconciled 06_Bill_Register columns: Subtotal (H) + VAT Amt (J) + IT Amt (M) = Gross Total (R), and Gross Total (R) - Less Amt (Q) = Net Grand Total (K), plus Dashboard TOTAL BILLED (NET) Gross & Discount breakdown",
-            "Added protected 19_Discount_Ledger sheet (20/20 sheets protected w/ UserInterfaceOnly) showing Gross/Discount/Net KPIs, Month-Wise Discount Summary table, and Click-to-Drilldown Customer Discount Breakdown (double-click opens Memo)",
-            "Retained locked Customer Master Auto VAT% & IT%, 1-click 'Add VAT & IT' button, BUILDX_SHEET_PASS protection & clean client release bundle in Releases/v2.4.7/",
+            "v2.4.8 UX, Data Model & 2-Way Topsheet Release: Refined unified Left Sidebar ('13  Product'), renamed Credit Memo 'Product Entry' button -> 'Bill Data Entry' UserForm (exact 1-6 TabIndex: Code, Searchable Product Name, Qty, Indent/Slip No., Description, Unit Price), added 'Keep same product for multi indent' & 'Keep each for separate row' checkboxes, added price-aware auto-merge on Credit Memo while preserving every granular indent row in protected 20_Indent_DB, upgraded 04_Topsheet with 2-way Mode 1 (Vehicle-Wise Summary) & Mode 2 (Vehicle & Indent-Wise Detail) reporting, and unlocked Credit Memo bill header/body editing under UserInterfaceOnly protection.",
+            "Retained v2.4.7 transparent Less / Discount Row 38 (auto-hides on Print/PDF when 0.00), K+M+P=U and U-T=N 06_Bill_Register reconciliation, and 19_Discount_Ledger click-to-drilldown.",
+            "Retained locked UserInterfaceOnly BUILDX_SHEET_PASS protection, Customer Master Auto VAT%/IT% & 'Add VAT & IT' helper, and clean zero-demo release bundle in Releases/v2.4.8/.",
         ],
         "migration_notes": (
             "Never overwrite your active workbook in place. Keep your existing file closed during launch, "
@@ -22767,7 +25068,7 @@ def export_release_package(base_dir: Path, src_final_path: Path, sheet_pass: str
         "## Fresh Installation\n"
         f"1. Copy `{rel_xlsm.name}` into a dedicated local folder (e.g., `D:\\BuildX_Billing\\`).\n"
         "2. Enable Macros when Excel opens and sign in with default Admin (`buildx` / `123456` — change password in `Users` right away).\n"
-        "3. The Update Manifest URL (`Settings!C27`) is pre-configured & locked by BuildX to `https://raw.githubusercontent.com/buildxit/buildx-pump-billing/main/Release/latest.json`.\n\n"
+        "3. The Update Manifest URL (`Settings!F27`) is pre-configured & locked by BuildX to `https://raw.githubusercontent.com/buildxit/buildx-pump-billing/main/Release/latest.json`.\n\n"
         "## Data-Safe Upgrade from an Earlier Version\n"
         "1. Open your existing workbook (including legacy `Sarker_Brothers_Auto_Bill_System_*.xlsm`) and click `Settings -> Backup Now` (or `Check Update -> Backup & Download Update`, which saves the new release inside `Updates\\` and generates `Updates\\Update_Runner.vbs`).\n"
         f"2. Open `{rel_xlsm.name}` from `Updates\\` and log in as `Admin` or `Manager`.\n"
@@ -22857,6 +25158,7 @@ def build_final_workbook(base_dir: Path) -> int:
         create_daily_sales_log_sheet(wb)
         create_daily_summary_report_sheet(wb)
         create_discount_ledger_sheet(wb)
+        create_indent_db_sheet(wb)
         print(
             f"[3/7] Created Settings, Vehicles, Payments, Ledger, Due Report, User Admin, Audit Log, Developer Info & Daily Sales Log "
             f"(DevPhoto={dev_img_name or 'MISSING'}, BuildXLogo={logo_img_name or 'MISSING'})",
@@ -22952,6 +25254,7 @@ def build_final_workbook(base_dir: Path) -> int:
         # Restore automatic calculation, embed logos, generate live Topsheet/Ledger/DueReport, protect & calculate
         excel.Calculation = -4105  # xlCalculationAutomatic
         excel.CalculateFull()
+        backfill_indent_db_from_demo_bills(wb)
         embed_default_sbfs_logos(wb, src_path, preserved_right_logo)
         excel.Run("GenerateDynamicTopsheet")
         excel.Run("GenerateCustomerLedger", 1001)

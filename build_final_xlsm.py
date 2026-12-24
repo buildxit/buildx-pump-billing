@@ -38,11 +38,12 @@ from PIL import Image
 SOFTWARE_NAME = "BuildX Pump Manager"
 SOFTWARE_TAGLINE = "The Smarter Way to Manage Your Fuel Business."
 SOFTWARE_SUBTITLE = "Complete Filling Station Management."
-APP_VERSION = "v2.4.8"
-RELEASE_DATE = "2026-12-22"
+APP_VERSION = "v2.4.9"
+RELEASE_DATE = "2026-12-24"
 BUILD_CHANNEL = "Production / Neumorphic 3D"
 VERSION_HISTORY = (
-    ("v2.4.8", "2026-12-22", "Refined unified Left Sidebar spacing & 3-group rhythm across 20 visible sheets ('13  Product'), renamed Credit Memo 'Product Entry' -> 'Bill Data Entry' UserForm with exact 1-6 field order (Code, Searchable Name, Qty, Indent/Slip No., Description, Unit Price), added 'Keep same product for multi indent' & 'Keep each for separate row' toggles, price-aware auto-merge on Credit Memo while preserving all granular indents in hidden protected 20_Indent_DB, added 2-way 04_Topsheet (Vehicle-Wise Summary & Vehicle+Indent-Wise Detail), and unlocked Credit Memo bill body/header editing under UserInterfaceOnly protection."),
+    ("v2.4.9", "2026-12-24", "Full Business Setup (Settings!F6:F19, F25, F32:F34), Owner/Bank Accounts & Logo_Left/Logo_Right migration in ImportDataFromPreviousVersion (w/ B:C/E:F detection & F21/F27 lock), tblUsers/tblAccessMatrix safe migration + BX1$->CA1$ hash upgrade, locked read-only white Credit Memo canvas (M11:N15, D20:N34, F35:G35), right-docked Bill Data Entry (cboProductName focus, cboItemVehicle, 1-letter live search), Search Customer vehicle picker, frmUpdateCenter disk-ready runner check, and fast NewClearBill."),
+    ("v2.4.8", "2026-12-22", "Refined unified Left Sidebar spacing & 3-group rhythm across 20 visible sheets ('13  Product'), added 'Bill Data Entry' (frmItemEntry) & 'Keep same product for multi indent' / 'Keep each for separate row' toggles, price-aware auto-merge on Credit Memo while preserving granular indents in protected 20_Indent_DB, 2-way 04_Topsheet (Summary & Detail), and redesigned frmDailySaleEntry."),
     ("v2.4.7", "2026-12-22", "Added transparent Less / Discount row inside Credit Memo summary block (auto-hides on Print/PDF when 0.00), Gross Total (Col R) - Less Amt (Col Q) = Net Grand Total (Col K) reconciliation in 06_Bill_Register, Dashboard Gross/Discount display, and new 19_Discount_Ledger sheet with month-wise summary & click-to-drilldown customer breakdown."),
     ("v2.4.6", "2026-12-21", "Locked Customer-wise Auto VAT% & IT% on Credit Memo, added 1-click 'Add VAT & IT' toggle/re-apply button beside VAT row, and added non-print Target-Selectable Discount/Less control (Subtotal | VAT | IT | Grand Total) synced with 06_Bill_Register & Audit Log."),
     ("v2.4.5", "2026-12-20", "BuildX Pump Manager v2.4.5 brand release naming (BuildX_Pump_Manager_FINAL.xlsm, BuildX_Pump_Manager_v2.4.5_RELEASE.xlsm, BuildX_Customer/Vehicle_Import_Sample.csv), login logo branding, Auto-Save & 30-file rolling AutoBackup, and zero-demo release export."),
@@ -5874,19 +5875,10 @@ ErrHandler:
     ' Non-fatal logo delete guard
 End Sub
 
-Private Sub InsertAndFitLogo(ByVal ws As Worksheet, ByVal imgPath As String, ByVal targetRangeAddr As String, ByVal shpName As String, ByVal isPrintable As Boolean)
-    Dim wasProt As Boolean
-    wasProt = ws.ProtectContents
-    If wasProt Then ws.Unprotect modSecurity.SHEET_PASS()
-
-    RemoveLogoShape ws, shpName
-
+Private Sub FitLogoShapeToRange(ByVal ws As Worksheet, ByVal shp As Shape, ByVal targetRangeAddr As String, ByVal shpName As String, ByVal isPrintable As Boolean)
     Dim rng As Range
     Set rng = ws.Range(targetRangeAddr)
 
-    Dim shp As Shape
-    Set shp = ws.Shapes.AddPicture(Filename:=imgPath, LinkToFile:=msoFalse, SaveWithDocument:=msoTrue, _
-                                   Left:=rng.Left, Top:=rng.Top, Width:=-1, Height:=-1)
     shp.Name = shpName
     shp.Placement = xlMove
     shp.LockAspectRatio = msoTrue
@@ -5913,6 +5905,55 @@ Private Sub InsertAndFitLogo(ByVal ws As Worksheet, ByVal imgPath As String, ByV
 
     shp.Left = rng.Left + (rng.Width - shp.Width) / 2#
     shp.Top = rng.Top + (rng.Height - shp.Height) / 2#
+End Sub
+
+Public Function SyncCopiedLogoShape(ByVal ws As Worksheet, ByVal srcShp As Shape, ByVal targetRangeAddr As String, ByVal shpName As String, ByVal isPrintable As Boolean) As Boolean
+    On Error GoTo ErrH
+    SyncCopiedLogoShape = False
+    If ws Is Nothing Or srcShp Is Nothing Then Exit Function
+
+    Dim wasProt As Boolean
+    wasProt = ws.ProtectContents
+    If wasProt Then ws.Unprotect modSecurity.SHEET_PASS()
+
+    RemoveLogoShape ws, shpName
+    Dim beforeCnt As Long
+    beforeCnt = ws.Shapes.Count
+
+    srcShp.Copy
+    ws.Activate
+    ws.Cells(3, 4).Select
+    DoEvents
+    ws.Paste
+
+    If ws.Shapes.Count > beforeCnt Then
+        Dim pastedShp As Shape
+        Set pastedShp = ws.Shapes(ws.Shapes.Count)
+        FitLogoShapeToRange ws, pastedShp, targetRangeAddr, shpName, isPrintable
+        SyncCopiedLogoShape = True
+    End If
+
+    If wasProt Then modSecurity.ProtectSheetUIOnly ws
+    Exit Function
+ErrH:
+    On Error Resume Next
+    If Not ws Is Nothing And wasProt And Not ws.ProtectContents Then modSecurity.ProtectSheetUIOnly ws
+End Function
+
+Private Sub InsertAndFitLogo(ByVal ws As Worksheet, ByVal imgPath As String, ByVal targetRangeAddr As String, ByVal shpName As String, ByVal isPrintable As Boolean)
+    Dim wasProt As Boolean
+    wasProt = ws.ProtectContents
+    If wasProt Then ws.Unprotect modSecurity.SHEET_PASS()
+
+    RemoveLogoShape ws, shpName
+
+    Dim rng As Range
+    Set rng = ws.Range(targetRangeAddr)
+
+    Dim shp As Shape
+    Set shp = ws.Shapes.AddPicture(Filename:=imgPath, LinkToFile:=msoFalse, SaveWithDocument:=msoTrue, _
+                                   Left:=rng.Left, Top:=rng.Top, Width:=-1, Height:=-1)
+    FitLogoShapeToRange ws, shp, targetRangeAddr, shpName, isPrintable
 
     If wasProt Then
         modSecurity.ProtectSheetUIOnly ws
@@ -6262,7 +6303,12 @@ Public Function AuthenticateUser(ByVal userId As String, ByVal rawPass As String
 
             Dim storedCode As String
             storedCode = Trim(CStr(tbl.DataBodyRange.Cells(r, 4).Value & ""))
-            If StrComp(storedCode, encodedInput, vbBinaryCompare) = 0 Then
+            Dim isLegacyBx1 As Boolean
+            isLegacyBx1 = (Left(storedCode, 4) = "BX1$" And StrComp(Mid(storedCode, 5), Mid(encodedInput, 5), vbBinaryCompare) = 0)
+            If StrComp(storedCode, encodedInput, vbBinaryCompare) = 0 Or isLegacyBx1 Then
+                If isLegacyBx1 Then
+                    tbl.DataBodyRange.Cells(r, 4).Value = encodedInput
+                End If
                 outRole = Trim(CStr(tbl.DataBodyRange.Cells(r, 3).Value & ""))
                 If outRole = "" Then outRole = "Viewer"
 
@@ -7464,15 +7510,38 @@ Private Function MigrateUsersAndMatrix(ByVal srcWb As Workbook, ByVal tgtWb As W
     wasProt = wsTgt.ProtectContents
     If wasProt Then wsTgt.Unprotect modSecurity.SHEET_PASS()
 
-    Dim lastSrc As Long
-    lastSrc = wsSrc.Cells(wsSrc.Rows.Count, 1 + srcOff).End(xlUp).Row
+    Dim tblUsersSrc As ListObject, tblAccSrc As ListObject
+    On Error Resume Next
+    Set tblUsersSrc = wsSrc.ListObjects("tblUsers")
+    Set tblAccSrc = wsSrc.ListObjects("tblAccessMatrix")
+    On Error GoTo 0
+
     Dim sr As Long, tr As Long, cnt As Long
     cnt = 0
 
-    For sr = hdrSrc + 1 To lastSrc
+    Dim uStartRow As Long, uEndRow As Long
+    If Not tblUsersSrc Is Nothing Then
+        If Not tblUsersSrc.DataBodyRange Is Nothing Then
+            uStartRow = tblUsersSrc.DataBodyRange.Row
+            uEndRow = uStartRow + tblUsersSrc.DataBodyRange.Rows.Count - 1
+        Else
+            uStartRow = 1: uEndRow = 0
+        End If
+    Else
+        uStartRow = hdrSrc + 1
+        uEndRow = wsSrc.Cells(wsSrc.Rows.Count, 1 + srcOff).End(xlUp).Row
+    End If
+
+    For sr = uStartRow To uEndRow
         Dim uid As String
         uid = Trim(CStr(wsSrc.Cells(sr, 1 + srcOff).Value & ""))
-        If uid <> "" Then
+        If uid = "" Then
+            If tblUsersSrc Is Nothing Then Exit For
+        ElseIf InStr(1, uid, "BuildX Pump Manager", vbTextCompare) > 0 Or _
+               InStr(1, uid, "Developed by", vbTextCompare) > 0 Or _
+               InStr(1, uid, "|", vbBinaryCompare) > 0 Then
+            If tblUsersSrc Is Nothing Then Exit For
+        Else
             Dim foundLr As ListRow
             Set foundLr = Nothing
             If Not tblUsersTgt.DataBodyRange Is Nothing Then
@@ -7511,45 +7580,64 @@ Private Function MigrateUsersAndMatrix(ByVal srcWb As Workbook, ByVal tgtWb As W
     Next sr
 
     ' Sync tblAccessMatrix (Columns H:Q in old, K:T with A:C Sidebar)
-    Dim hdrAcc As Long
-    hdrAcc = FindHeaderRow(wsSrc, 8 + srcOff, "User ID", 12)
-    If hdrAcc > 0 Then
-        Dim lastAccSrc As Long
-        lastAccSrc = wsSrc.Cells(wsSrc.Rows.Count, 8 + srcOff).End(xlUp).Row
-        For sr = hdrAcc + 1 To lastAccSrc
-            Dim aUid As String
-            aUid = Trim(CStr(wsSrc.Cells(sr, 8 + srcOff).Value & ""))
-            If aUid <> "" Then
-                Dim accLr As ListRow
-                Set accLr = Nothing
-                If Not tblAccTgt.DataBodyRange Is Nothing Then
-                    For tr = 1 To tblAccTgt.DataBodyRange.Rows.Count
-                        If StrComp(Trim(CStr(tblAccTgt.DataBodyRange.Cells(tr, 1).Value & "")), aUid, vbTextCompare) = 0 Then
-                            Set accLr = tblAccTgt.ListRows(tr)
-                            Exit For
-                        End If
-                    Next tr
-                End If
-                If accLr Is Nothing Then
-                    Set accLr = tblAccTgt.ListRows.Add
-                    accLr.Range.Cells(1, 1).Value = aUid
-                End If
-                Dim colC As Long
-                For colC = 2 To 11
-                    Dim permVal As String
-                    permVal = Trim(CStr(wsSrc.Cells(sr, 7 + srcOff + colC).Value & ""))
-                    If permVal = "" Then
-                        If colC = 11 Then
-                            permVal = "Yes"
-                        Else
-                            permVal = "No"
-                        End If
-                    End If
-                    accLr.Range.Cells(1, colC).Value = permVal
-                Next colC
-            End If
-        Next sr
+    Dim aStartRow As Long, aEndRow As Long
+    If Not tblAccSrc Is Nothing Then
+        If Not tblAccSrc.DataBodyRange Is Nothing Then
+            aStartRow = tblAccSrc.DataBodyRange.Row
+            aEndRow = aStartRow + tblAccSrc.DataBodyRange.Rows.Count - 1
+        Else
+            aStartRow = 1: aEndRow = 0
+        End If
+    Else
+        Dim hdrAcc As Long
+        hdrAcc = FindHeaderRow(wsSrc, 8 + srcOff, "User ID", 12)
+        If hdrAcc > 0 Then
+            aStartRow = hdrAcc + 1
+            aEndRow = wsSrc.Cells(wsSrc.Rows.Count, 8 + srcOff).End(xlUp).Row
+        Else
+            aStartRow = 1: aEndRow = 0
+        End If
     End If
+
+    For sr = aStartRow To aEndRow
+        Dim aUid As String
+        aUid = Trim(CStr(wsSrc.Cells(sr, 8 + srcOff).Value & ""))
+        If aUid = "" Then
+            If tblAccSrc Is Nothing Then Exit For
+        ElseIf InStr(1, aUid, "BuildX Pump Manager", vbTextCompare) > 0 Or _
+               InStr(1, aUid, "Developed by", vbTextCompare) > 0 Or _
+               InStr(1, aUid, "|", vbBinaryCompare) > 0 Then
+            If tblAccSrc Is Nothing Then Exit For
+        Else
+            Dim accLr As ListRow
+            Set accLr = Nothing
+            If Not tblAccTgt.DataBodyRange Is Nothing Then
+                For tr = 1 To tblAccTgt.DataBodyRange.Rows.Count
+                    If StrComp(Trim(CStr(tblAccTgt.DataBodyRange.Cells(tr, 1).Value & "")), aUid, vbTextCompare) = 0 Then
+                        Set accLr = tblAccTgt.ListRows(tr)
+                        Exit For
+                    End If
+                Next tr
+            End If
+            If accLr Is Nothing Then
+                Set accLr = tblAccTgt.ListRows.Add
+                accLr.Range.Cells(1, 1).Value = aUid
+            End If
+            Dim colC As Long
+            For colC = 2 To 11
+                Dim permVal As String
+                permVal = Trim(CStr(wsSrc.Cells(sr, 7 + srcOff + colC).Value & ""))
+                If permVal = "" Then
+                    If colC = 11 Then
+                        permVal = "Yes"
+                    Else
+                        permVal = "No"
+                    End If
+                End If
+                accLr.Range.Cells(1, colC).Value = permVal
+            Next colC
+        End If
+    Next sr
 
     If wasProt Then ProtectTargetSheet wsTgt
     MigrateUsersAndMatrix = cnt
@@ -7637,6 +7725,182 @@ Private Function MigrateAuditLogs(ByVal srcWb As Workbook, ByVal tgtWb As Workbo
 
     If wasProt Then ProtectTargetSheet wsTgt
     MigrateAuditLogs = cnt
+End Function
+
+Private Function FindLogoShapeInWb(ByVal wb As Workbook, ByVal shpName As String) As Shape
+    On Error Resume Next
+    Set FindLogoShapeInWb = Nothing
+    Dim sName As Variant, i As Long
+    For Each sName In Array("Settings", "03_Credit_Memo", "04_Topsheet")
+        If SheetExistsInWb(wb, CStr(sName)) Then
+            Dim ws As Worksheet
+            Set ws = wb.Worksheets(CStr(sName))
+            For i = 1 To ws.Shapes.Count
+                If StrComp(ws.Shapes(i).Name, shpName, vbTextCompare) = 0 Then
+                    Set FindLogoShapeInWb = ws.Shapes(i)
+                    Exit Function
+                End If
+            Next i
+        End If
+    Next sName
+End Function
+
+Private Function MigrateBusinessSettings(ByVal srcWb As Workbook, ByVal tgtWb As Workbook, ByRef warnOut As String) As Long
+    On Error GoTo ErrH
+    MigrateBusinessSettings = 0
+    warnOut = ""
+
+    Dim srcSheetName As String
+    srcSheetName = ""
+    Dim cand As Variant
+    For Each cand In Array("Settings", "16_Settings", "Settings & Logos")
+        If SheetExistsInWb(srcWb, CStr(cand)) Then
+            srcSheetName = CStr(cand)
+            Exit For
+        End If
+    Next cand
+    If srcSheetName = "" Or Not SheetExistsInWb(tgtWb, "Settings") Then
+        warnOut = "Settings sheet not found in source workbook."
+        Exit Function
+    End If
+
+    Dim wsSrc As Worksheet, wsTgt As Worksheet
+    Set wsSrc = srcWb.Worksheets(srcSheetName)
+    Set wsTgt = tgtWb.Worksheets("Settings")
+
+    ' Detect pre-shift (Col B/C) vs post-shift (Col E/F) layout dynamically
+    Dim srcLblCol As Long, srcValCol As Long, rScan As Long, cScan As Long
+    srcLblCol = 0: srcValCol = 0
+    If InStr(1, Trim(CStr(wsSrc.Range("E6").Value & "")), "Business Name", vbTextCompare) > 0 Or _
+       InStr(1, Trim(CStr(wsSrc.Range("E5").Value & "")), "BUSINESS SETUP", vbTextCompare) > 0 Then
+        srcLblCol = 5: srcValCol = 6
+    ElseIf InStr(1, Trim(CStr(wsSrc.Range("B6").Value & "")), "Business Name", vbTextCompare) > 0 Or _
+           InStr(1, Trim(CStr(wsSrc.Range("B5").Value & "")), "BUSINESS SETUP", vbTextCompare) > 0 Then
+        srcLblCol = 2: srcValCol = 3
+    Else
+        For cScan = 1 To 8
+            For rScan = 4 To 25
+                If StrComp(Trim(CStr(wsSrc.Cells(rScan, cScan).Value & "")), "Business Name", vbTextCompare) = 0 Then
+                    srcLblCol = cScan: srcValCol = cScan + 1
+                    Exit For
+                End If
+            Next rScan
+            If srcLblCol > 0 Then Exit For
+        Next cScan
+    End If
+    If srcLblCol = 0 Then
+        warnOut = "Could not detect Business Setup column layout in source Settings."
+        Exit Function
+    End If
+
+    Dim wasProt As Boolean
+    wasProt = wsTgt.ProtectContents
+    If wasProt Then wsTgt.Unprotect modSecurity.SHEET_PASS()
+
+    Dim fieldSpecs As Variant
+    fieldSpecs = Array( _
+        Array("Business Name", 6, False), _
+        Array("Address", 7, False), _
+        Array("Mobile", 8, True), _
+        Array("Email", 9, False), _
+        Array("TIN", 10, True), _
+        Array("BIN", 11, True), _
+        Array("Issued By / From", 12, False), _
+        Array("Bank Account Name", 13, False), _
+        Array("Bank Account No.", 14, True), _
+        Array("Bank & Branch", 15, False), _
+        Array("Routing No.", 16, True), _
+        Array("Bill Footer Note", 17, False), _
+        Array("Dealer Line", 18, False), _
+        Array("TRADE LICENSE No.", 19, True), _
+        Array("Google Drive Backup Path", 25, True), _
+        Array("Signatory Name", 32, True), _
+        Array("Signatory Designation", 33, True), _
+        Array("Signatory Mobile", 34, True) _
+    )
+
+    Dim idx As Long, cnt As Long
+    cnt = 0
+    For idx = LBound(fieldSpecs) To UBound(fieldSpecs)
+        Dim lblKey As String, tgtRow As Long, isTxtCode As Boolean
+        lblKey = CStr(fieldSpecs(idx)(0))
+        tgtRow = CLng(fieldSpecs(idx)(1))
+        isTxtCode = CBool(fieldSpecs(idx)(2))
+
+        Dim srcRow As Long, rFind As Long
+        srcRow = 0
+        For rFind = 4 To 40
+            If StrComp(Trim(CStr(wsSrc.Cells(rFind, srcLblCol).Value & "")), lblKey, vbTextCompare) = 0 Then
+                srcRow = rFind
+                Exit For
+            End If
+        Next rFind
+        If srcRow = 0 Then
+            If StrComp(Trim(CStr(wsSrc.Cells(tgtRow, srcLblCol).Value & "")), lblKey, vbTextCompare) = 0 Then
+                srcRow = tgtRow
+            End If
+        End If
+
+        If srcRow > 0 Then
+            Dim srcVal As String, tgtCur As String
+            srcVal = Trim(CStr(wsSrc.Cells(srcRow, srcValCol).Value & ""))
+            tgtCur = Trim(CStr(wsTgt.Cells(tgtRow, 6).Value & ""))
+            If srcVal <> "" Then
+                If isTxtCode Then wsTgt.Cells(tgtRow, 6).NumberFormat = "@"
+                wsTgt.Cells(tgtRow, 6).Value = srcVal
+                cnt = cnt + 1
+            ElseIf tgtCur = "" Then
+                wsTgt.Cells(tgtRow, 6).Value = ""
+            End If
+        End If
+    Next idx
+
+    If wasProt Then ProtectTargetSheet wsTgt
+    MigrateBusinessSettings = cnt
+    Exit Function
+ErrH:
+    On Error Resume Next
+    If Not wsTgt Is Nothing And wasProt And Not wsTgt.ProtectContents Then ProtectTargetSheet wsTgt
+    warnOut = "Business Setup warning: " & Err.Description
+End Function
+
+Private Function MigrateLogos(ByVal srcWb As Workbook, ByVal tgtWb As Workbook, ByRef warnOut As String) As Long
+    On Error GoTo ErrH
+    MigrateLogos = 0
+    warnOut = ""
+
+    Dim wsSet As Worksheet, wsMemo As Worksheet, wsTop As Worksheet
+    Set wsSet = tgtWb.Worksheets("Settings")
+    Set wsMemo = tgtWb.Worksheets("03_Credit_Memo")
+    Set wsTop = tgtWb.Worksheets("04_Topsheet")
+
+    Dim cnt As Long
+    cnt = 0
+
+    Dim leftShp As Shape
+    Set leftShp = FindLogoShapeInWb(srcWb, "Logo_Left")
+    If Not leftShp Is Nothing Then
+        If modSettings.SyncCopiedLogoShape(wsSet, leftShp, "K6:M12", "Logo_Left", False) Then
+            modSettings.SyncCopiedLogoShape wsMemo, leftShp, "D3:E6", "Logo_Left", True
+            modSettings.SyncCopiedLogoShape wsTop, leftShp, "D3:E6", "Logo_Left", True
+            cnt = cnt + 1
+        End If
+    End If
+
+    Dim rightShp As Shape
+    Set rightShp = FindLogoShapeInWb(srcWb, "Logo_Right")
+    If Not rightShp Is Nothing Then
+        If modSettings.SyncCopiedLogoShape(wsSet, rightShp, "O6:Q12", "Logo_Right", False) Then
+            modSettings.SyncCopiedLogoShape wsMemo, rightShp, "M3:N6", "Logo_Right", True
+            modSettings.SyncCopiedLogoShape wsTop, rightShp, "M3:N6", "Logo_Right", True
+            cnt = cnt + 1
+        End If
+    End If
+
+    MigrateLogos = cnt
+    Exit Function
+ErrH:
+    warnOut = "Logo migration warning: " & Err.Description
 End Function
 
 Private Function MigrateOwnerAccounts(ByVal srcWb As Workbook, ByVal tgtWb As Workbook) As Long
@@ -7783,7 +8047,11 @@ Private Sub MigrateFromOldWorkbookCore(ByVal explicitOldPath As String, ByVal si
     Dim cCust As Long, cProd As Long, cVeh As Long
     Dim cReg As Long, cItems As Long, cPay As Long, cDaily As Long
     Dim cUsers As Long, cAudit As Long
+    Dim cBiz As Long, cLogos As Long
+    Dim bizWarn As String, logoWarn As String
 
+    cBiz = MigrateBusinessSettings(srcWb, ThisWorkbook, bizWarn)
+    cLogos = MigrateLogos(srcWb, ThisWorkbook, logoWarn)
     cCust = MigrateCustomers(srcWb, ThisWorkbook)
     cProd = MigrateProducts(srcWb, ThisWorkbook)
     cVeh = MigrateVehicles(srcWb, ThisWorkbook)
@@ -7801,6 +8069,7 @@ Private Sub MigrateFromOldWorkbookCore(ByVal explicitOldPath As String, ByVal si
     srcWb.Close SaveChanges:=False
     Set srcWb = Nothing
 
+    EnsureLockedManifestCell
     Application.Calculation = xlCalculationAutomatic
     Application.CalculateFull
 
@@ -7808,12 +8077,14 @@ Private Sub MigrateFromOldWorkbookCore(ByVal explicitOldPath As String, ByVal si
     modAccounting.RefreshDueReport
     modAccounting.GenerateCustomerLedger
     modAutoBill.RefreshMemoOwnerInspector
+    modAutoBill.AdjustMemoWrapRowHeights ThisWorkbook.Worksheets("03_Credit_Memo")
     On Error GoTo ErrHandler
 
     Dim srcName As String
     srcName = Mid(srcPath, InStrRev(srcPath, "\") + 1)
     Dim summaryAudit As String
-    summaryAudit = "From=" & srcName & " | Bills=" & cReg & ", Items=" & cItems & ", Cust=" & cCust & _
+    summaryAudit = "From=" & srcName & " | BizSetup=" & cBiz & ", OwnerAcc=" & cOwn & ", Logos=" & cLogos & _
+                   ", Bills=" & cReg & ", Items=" & cItems & ", Cust=" & cCust & _
                    ", Prod=" & cProd & ", Veh=" & cVeh & ", Pay=" & cPay & ", Daily=" & cDaily & _
                    ", Users=" & cUsers & ", Audit=" & cAudit
     modSecurity.LogAudit "Migration", "DATA_MIGRATED", summaryAudit
@@ -7830,10 +8101,18 @@ Private Sub MigrateFromOldWorkbookCore(ByVal explicitOldPath As String, ByVal si
     SafeAutoSaveWorkbook
 
     If Not silentMode Then
+        Dim warnLine As String
+        warnLine = ""
+        If bizWarn <> "" Or logoWarn <> "" Then
+            warnLine = vbCrLf & vbCrLf & "Notes: " & Trim(bizWarn & " " & logoWarn)
+        End If
         MsgBox "Data migration completed safely!" & vbCrLf & vbCrLf & _
                "Source: " & srcName & vbCrLf & _
                "Safety Backup: Backups\" & Mid(preMigPath, InStrRev(preMigPath, "\") + 1) & vbCrLf & vbCrLf & _
                "Imported / Synced Records:" & vbCrLf & _
+               "  - Business Setup Fields: " & cBiz & vbCrLf & _
+               "  - Owner / Bank Accounts: " & cOwn & vbCrLf & _
+               "  - Header Logos: " & cLogos & vbCrLf & _
                "  - Customers & B/F: " & cCust & vbCrLf & _
                "  - Products: " & cProd & vbCrLf & _
                "  - Vehicles: " & cVeh & vbCrLf & _
@@ -7842,7 +8121,7 @@ Private Sub MigrateFromOldWorkbookCore(ByVal explicitOldPath As String, ByVal si
                "  - Payment Receipts: " & cPay & vbCrLf & _
                "  - Daily Sales Entries: " & cDaily & vbCrLf & _
                "  - Users & Access Matrix: " & cUsers & vbCrLf & _
-               "  - Audit Log Entries: " & cAudit, _
+               "  - Audit Log Entries: " & cAudit & warnLine, _
                vbInformation, "Safe Data Migration Complete"
     End If
     Exit Sub
@@ -16847,10 +17126,22 @@ Private Sub UserForm_Initialize()
         Me.txtChangelog.Text = "- General stability, performance and security enhancements."
     End If
     Me.lblSupportNote.Caption = "Offline / Manual Help? BuildX Support WhatsApp: " & modBackupVersion.SUPPORT_WHATSAPP
-    Me.lblUpdStatus.Caption = "Click 'Backup & Download Update' to save release to Updates\ (open workbook is never overwritten)."
-    Me.lblUpdStatus.ForeColor = RGB(71, 85, 105)
     Me.btnDownloadUpdate.Enabled = (Trim(modBackupVersion.gUpdDownloadUrl) <> "")
     Me.btnLaunchRunner.Enabled = False
+    Me.lblUpdStatus.Caption = "Click 'Backup & Download Update' to save release to Updates\ (open workbook is never overwritten)."
+    Me.lblUpdStatus.ForeColor = RGB(71, 85, 105)
+
+    Dim runnerChk As String, pkgChk As String
+    If ThisWorkbook.Path <> "" And Trim(modBackupVersion.gUpdLatestVer) <> "" Then
+        runnerChk = ThisWorkbook.Path & "\Updates\Update_Runner.vbs"
+        pkgChk = ThisWorkbook.Path & "\Updates\BuildX_Pump_Manager_" & Trim(modBackupVersion.gUpdLatestVer) & "_RELEASE.xlsm"
+        If Dir(runnerChk) <> "" And Dir(pkgChk) <> "" Then
+            modBackupVersion.gUpdRunnerPath = runnerChk
+            Me.btnLaunchRunner.Enabled = True
+            Me.lblUpdStatus.ForeColor = RGB(5, 150, 105)
+            Me.lblUpdStatus.Caption = "Downloaded package & Updates\Update_Runner.vbs ready on disk."
+        End If
+    End If
 End Sub
 
 Private Sub btnDownloadUpdate_Click()
@@ -25035,9 +25326,10 @@ def export_release_package(base_dir: Path, src_final_path: Path, sheet_pass: str
         "download_url": f"https://github.com/buildxit/buildx-pump-billing/releases/download/{APP_VERSION}/{rel_xlsm.name}",
         "sha256": sha256_hex,
         "changelog": [
-            "v2.4.8 UX, Data Model & 2-Way Topsheet Release: Refined unified Left Sidebar ('13  Product'), renamed Credit Memo 'Product Entry' button -> 'Bill Data Entry' UserForm (exact 1-6 TabIndex: Code, Searchable Product Name, Qty, Indent/Slip No., Description, Unit Price), added 'Keep same product for multi indent' & 'Keep each for separate row' checkboxes, added price-aware auto-merge on Credit Memo while preserving every granular indent row in protected 20_Indent_DB, upgraded 04_Topsheet with 2-way Mode 1 (Vehicle-Wise Summary) & Mode 2 (Vehicle & Indent-Wise Detail) reporting, and unlocked Credit Memo bill header/body editing under UserInterfaceOnly protection.",
-            "Retained v2.4.7 transparent Less / Discount Row 38 (auto-hides on Print/PDF when 0.00), K+M+P=U and U-T=N 06_Bill_Register reconciliation, and 19_Discount_Ledger click-to-drilldown.",
-            "Retained locked UserInterfaceOnly BUILDX_SHEET_PASS protection, Customer Master Auto VAT%/IT% & 'Add VAT & IT' helper, and clean zero-demo release bundle in Releases/v2.4.8/.",
+            "v2.4.9 Full Business Setup Migration, Locked Credit Memo Canvas & Live Search Release: Upgraded ImportDataFromPreviousVersion to migrate all Business Setup fields (Settings!F6:F19, F25, F32:F34 with pre-shift B:C and post-shift E:F detection), Owner/Bank Accounts (tblOwnerAccounts), and Logo_Left/Logo_Right header logos across Settings, 03_Credit_Memo, and 04_Topsheet while keeping F21/F27 and system cells locked.",
+            "Fixed tblUsers/tblAccessMatrix migration bounds and added automatic BX1$->CA1$ password hash compatibility on login so users migrated from v2.4.5+ authenticate seamlessly.",
+            "Locked read-only white canvas on 03_Credit_Memo (M11:N15 BILL DETAILS, D20:N34 Item Table, F35:G35 Total Indent) under UserInterfaceOnly protection with xlNoRestrictions row selection for Edit/Delete/Move.",
+            "Docked Bill Data Entry (frmItemEntry) over P:S Automation Panel with cboProductName auto-focus, 1-7 Tab flow including auto-defaulted cboItemVehicle, 1-letter live substring search on both frmItemEntry and frmDailySaleEntry, live active-vehicle picker inside Search Customer, redesigned frmDailySaleEntry (tblDailySales col 13 Description + sticky checkboxes), 2-way 04_Topsheet (Summary/Detail), fast NewClearBill (<1s), and frmUpdateCenter disk-ready Update_Runner detection."
         ],
         "migration_notes": (
             "Never overwrite your active workbook in place. Keep your existing file closed during launch, "

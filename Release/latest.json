@@ -1,17 +1,18 @@
 {
-  "version": "v2.4.8",
-  "filename": "BuildX_Pump_Manager_v2.4.8_RELEASE.xlsm",
-  "released_at": "2026-12-22",
+  "version": "v2.4.9",
+  "filename": "BuildX_Pump_Manager_v2.4.9_RELEASE.xlsm",
+  "released_at": "2026-12-24",
   "product": "BuildX Pump Manager",
   "tagline": "The Smarter Way to Manage Your Fuel Business.",
   "subtitle": "Complete Filling Station Management.",
   "station": "M/S. SARKER BROTHERS FILLING STATION",
-  "download_url": "https://github.com/buildxit/buildx-pump-billing/releases/download/v2.4.8/BuildX_Pump_Manager_v2.4.8_RELEASE.xlsm",
-  "sha256": "39055eed35f91923e49ceb8f99ec56d635f9ae0bc27d1d4e96c707f019949c8c",
+  "download_url": "https://github.com/buildxit/buildx-pump-billing/releases/download/v2.4.9/BuildX_Pump_Manager_v2.4.9_RELEASE.xlsm",
+  "sha256": "782f5b072e4bc8d056332891367f8936569e4d0b83a3e209571e26ad3854eacb",
   "changelog": [
-    "v2.4.8 UX, Data Model & 2-Way Topsheet Release: Refined unified Left Sidebar ('13  Product'), renamed Credit Memo 'Product Entry' button -> 'Bill Data Entry' UserForm (exact 1-6 TabIndex: Code, Searchable Product Name, Qty, Indent/Slip No., Description, Unit Price), added 'Keep same product for multi indent' & 'Keep each for separate row' checkboxes, added price-aware auto-merge on Credit Memo while preserving every granular indent row in protected 20_Indent_DB, upgraded 04_Topsheet with 2-way Mode 1 (Vehicle-Wise Summary) & Mode 2 (Vehicle & Indent-Wise Detail) reporting, and unlocked Credit Memo bill header/body editing under UserInterfaceOnly protection.",
-    "Retained v2.4.7 transparent Less / Discount Row 38 (auto-hides on Print/PDF when 0.00), K+M+P=U and U-T=N 06_Bill_Register reconciliation, and 19_Discount_Ledger click-to-drilldown.",
-    "Retained locked UserInterfaceOnly BUILDX_SHEET_PASS protection, Customer Master Auto VAT%/IT% & 'Add VAT & IT' helper, and clean zero-demo release bundle in Releases/v2.4.8/."
+    "v2.4.9 Full Business Setup Migration, Locked Credit Memo Canvas & Live Search Release: Upgraded ImportDataFromPreviousVersion to migrate all Business Setup fields (Settings!F6:F19, F25, F32:F34 with pre-shift B:C and post-shift E:F detection), Owner/Bank Accounts (tblOwnerAccounts), and Logo_Left/Logo_Right header logos across Settings, 03_Credit_Memo, and 04_Topsheet while keeping F21/F27 and system cells locked.",
+    "Fixed tblUsers/tblAccessMatrix migration bounds and added automatic BX1$->CA1$ password hash compatibility on login so users migrated from v2.4.5+ authenticate seamlessly.",
+    "Locked read-only white canvas on 03_Credit_Memo (M11:N15 BILL DETAILS, D20:N34 Item Table, F35:G35 Total Indent) under UserInterfaceOnly protection with xlNoRestrictions row selection for Edit/Delete/Move.",
+    "Docked Bill Data Entry (frmItemEntry) over P:S Automation Panel with cboProductName auto-focus, 1-7 Tab flow including auto-defaulted cboItemVehicle, 1-letter live substring search on both frmItemEntry and frmDailySaleEntry, live active-vehicle picker inside Search Customer, redesigned frmDailySaleEntry (tblDailySales col 13 Description + sticky checkboxes), 2-way 04_Topsheet (Summary/Detail), fast NewClearBill (<1s), and frmUpdateCenter disk-ready Update_Runner detection."
   ],
   "migration_notes": "Never overwrite your active workbook in place. Keep your existing file closed during launch, open the downloaded release from Updates\\, log in, and use Settings -> Import Old Data (ImportDataFromPreviousVersion) to safely transfer historical bills, items, customers, payments, daily sales, and owner accounts.",
   "support": {

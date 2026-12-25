@@ -38,10 +38,11 @@ from PIL import Image
 SOFTWARE_NAME = "BuildX Pump Manager"
 SOFTWARE_TAGLINE = "The Smarter Way to Manage Your Fuel Business."
 SOFTWARE_SUBTITLE = "Complete Filling Station Management."
-APP_VERSION = "v2.4.9"
-RELEASE_DATE = "2026-12-24"
+APP_VERSION = "v2.4.10"
+RELEASE_DATE = "2026-12-25"
 BUILD_CHANNEL = "Production / Neumorphic 3D"
 VERSION_HISTORY = (
+    ("v2.4.10", "2026-12-25", "Atomic one-file auto-upgrade & old-file cleanup via Update_Runner.vbs (backup -> silent headless migrate -> verify -> remove old -> clean Updates\\ -> launch new), 12pt left sidebar menu, live user badge + Logout + Check Update buttons in sidebar, hidden Update Manifest URL in Settings & Update Center, and version-free business-only Credit Memo footer."),
     ("v2.4.9", "2026-12-24", "Full Business Setup (Settings!F6:F19, F25, F32:F34), Owner/Bank Accounts & Logo_Left/Logo_Right migration in ImportDataFromPreviousVersion (w/ B:C/E:F detection & F21/F27 lock), tblUsers/tblAccessMatrix safe migration + BX1$->CA1$ hash upgrade, locked read-only white Credit Memo canvas (M11:N15, D20:N34, F35:G35), right-docked Bill Data Entry (cboProductName focus, cboItemVehicle, 1-letter live search), Search Customer vehicle picker, frmUpdateCenter disk-ready runner check, and fast NewClearBill."),
     ("v2.4.8", "2026-12-22", "Refined unified Left Sidebar spacing & 3-group rhythm across 20 visible sheets ('13  Product'), added 'Bill Data Entry' (frmItemEntry) & 'Keep same product for multi indent' / 'Keep each for separate row' toggles, price-aware auto-merge on Credit Memo while preserving granular indents in protected 20_Indent_DB, 2-way 04_Topsheet (Summary & Detail), and redesigned frmDailySaleEntry."),
     ("v2.4.7", "2026-12-22", "Added transparent Less / Discount row inside Credit Memo summary block (auto-hides on Print/PDF when 0.00), Gross Total (Col R) - Less Amt (Col Q) = Net Grand Total (Col K) reconciliation in 06_Bill_Register, Dashboard Gross/Discount display, and new 19_Discount_Ledger sheet with month-wise summary & click-to-drilldown customer breakdown."),
@@ -6118,6 +6119,11 @@ ErrHandler:
     modSecurity.EnableAppModeChrome
 End Sub
 
+Private Sub Workbook_SheetActivate(ByVal Sh As Object)
+    On Error Resume Next
+    modSecurity.RefreshSidebarUserBadge Sh
+End Sub
+
 Private Sub Workbook_BeforePrint(Cancel As Boolean)
     On Error Resume Next
     If ActiveSheet.Name = "03_Credit_Memo" Or ActiveSheet.Name = "04_Topsheet" Or ActiveSheet.Name = "12_Customer_Ledger" Or ActiveSheet.Name = "13_Due_Report" Or ActiveSheet.Name = "18_Daily_Summary_Report" Or ActiveSheet.Name = "19_Discount_Ledger" Then
@@ -6423,10 +6429,55 @@ ErrHandler:
     HasPermission = False
 End Function
 
+Private Sub SetBadgeOnSheet(ByVal ws As Worksheet, ByVal badgeTxt As String)
+    On Error Resume Next
+    Dim shp As Shape
+    Dim shpName As String
+    shpName = IIf(ws.Name = "02_Dashboard", "lblDash_ActiveUser", "lblNav_ActiveUser")
+    Set shp = ws.Shapes(shpName)
+    If shp Is Nothing Then Exit Sub
+
+    Err.Clear
+    shp.TextFrame.Characters.Text = badgeTxt
+    If Err.Number <> 0 And ws.ProtectContents Then
+        Err.Clear
+        ws.Unprotect SHEET_PASS()
+        shp.TextFrame.Characters.Text = badgeTxt
+        ws.Protect Password:=SHEET_PASS(), UserInterfaceOnly:=True, DrawingObjects:=True, Contents:=True, AllowFiltering:=True, AllowSorting:=True
+    End If
+End Sub
+
+Public Sub RefreshSidebarUserBadge(Optional ByVal targetWs As Object = Nothing)
+    On Error Resume Next
+    Dim badgeTxt As String
+    If gIsLoggedIn And Trim(gCurrentUser) <> "" Then
+        badgeTxt = "User: " & Trim(gCurrentUser) & IIf(Trim(gCurrentRole) <> "", " (" & Trim(gCurrentRole) & ")", "")
+    Else
+        badgeTxt = "Not Logged In"
+    End If
+
+    Dim ws As Worksheet
+    If Not targetWs Is Nothing Then
+        If TypeName(targetWs) = "Worksheet" Then
+            Set ws = targetWs
+            SetBadgeOnSheet ws, badgeTxt
+        End If
+        Exit Sub
+    End If
+
+    For Each ws In ThisWorkbook.Worksheets
+        SetBadgeOnSheet ws, badgeTxt
+    Next ws
+End Sub
+
 Public Sub ApplyUserVisibilityAndBadge()
     On Error Resume Next
     Dim isAdmin As Boolean
-    isAdmin = (StrComp(Trim(gCurrentRole), "Admin", vbTextCompare) = 0) Or HasPermission("Can_Admin_Audit", False)
+    If gIsLoggedIn Then
+        isAdmin = (StrComp(Trim(gCurrentRole), "Admin", vbTextCompare) = 0) Or HasPermission("Can_Admin_Audit", False)
+    Else
+        isAdmin = False
+    End If
 
     Dim visMode As XlSheetVisibility
     visMode = IIf(isAdmin, xlSheetVisible, xlSheetVeryHidden)
@@ -6434,17 +6485,7 @@ Public Sub ApplyUserVisibilityAndBadge()
     ThisWorkbook.Worksheets("14_User_Admin").Visible = visMode
     ThisWorkbook.Worksheets("15_Audit_Log").Visible = visMode
 
-    Dim wsDash As Worksheet
-    Set wsDash = ThisWorkbook.Worksheets("02_Dashboard")
-    Dim shp As Shape
-    Set shp = wsDash.Shapes("lblDash_ActiveUser")
-    If Not shp Is Nothing Then
-        If gIsLoggedIn Then
-            shp.TextFrame2.TextRange.Text = "User: " & gCurrentUser & " (" & gCurrentRole & ")"
-        Else
-            shp.TextFrame2.TextRange.Text = "Not Logged In"
-        End If
-    End If
+    RefreshSidebarUserBadge
 End Sub
 
 Public Sub LogAudit(ByVal modName As String, ByVal actName As String, ByVal detailText As String)
@@ -6619,8 +6660,8 @@ End Sub
 
 MOD_BACKUP_VERSION_VBA = r'''Option Explicit
 
-Public Const APP_VERSION As String = "v2.4.8"
-Public Const RELEASE_DATE As String = "2026-12-22"
+Public Const APP_VERSION As String = "v2.4.10"
+Public Const RELEASE_DATE As String = "2026-12-25"
 Public Const BUILD_CHANNEL As String = "Production / Neumorphic 3D"
 Public Const SUPPORT_WHATSAPP As String = "01711-370852"
 Private Const DEFAULT_MANIFEST_URL As String = "https://raw.githubusercontent.com/buildxit/buildx-pump-billing/main/Release/latest.json"
@@ -6638,6 +6679,7 @@ Public gUpdExtractedXlsm As String
 Public gUpdRunnerPath As String
 Public gUpdLastError As String
 Public gUpdExpectedSha256 As String
+Public gLastMigSummary As String
 
 Public Sub CreateManualBackup()
     On Error GoTo ErrHandler
@@ -7745,6 +7787,22 @@ Private Function FindLogoShapeInWb(ByVal wb As Workbook, ByVal shpName As String
     Next sName
 End Function
 
+Private Function StripVersionFromFooterNote(ByVal noteTxt As String) As String
+    Dim s As String
+    s = Trim(noteTxt)
+    Dim posV As Long
+    posV = InStr(1, s, "  v2.", vbTextCompare)
+    If posV = 0 Then posV = InStr(1, s, ChrW(8226) & " v2.", vbTextCompare)
+    If posV = 0 Then posV = InStr(1, s, "| v2.", vbTextCompare)
+    If posV > 1 Then
+        s = Trim(Left(s, posV - 1))
+        Do While Len(s) > 0 And (Right(s, 1) = ChrW(8226) Or Right(s, 1) = "|" Or Right(s, 1) = " ")
+            s = Left(s, Len(s) - 1)
+        Loop
+    End If
+    StripVersionFromFooterNote = Trim(s)
+End Function
+
 Private Function MigrateBusinessSettings(ByVal srcWb As Workbook, ByVal tgtWb As Workbook, ByRef warnOut As String) As Long
     On Error GoTo ErrH
     MigrateBusinessSettings = 0
@@ -7846,6 +7904,7 @@ Private Function MigrateBusinessSettings(ByVal srcWb As Workbook, ByVal tgtWb As
             srcVal = Trim(CStr(wsSrc.Cells(srcRow, srcValCol).Value & ""))
             tgtCur = Trim(CStr(wsTgt.Cells(tgtRow, 6).Value & ""))
             If srcVal <> "" Then
+                If tgtRow = 17 Then srcVal = StripVersionFromFooterNote(srcVal)
                 If isTxtCode Then wsTgt.Cells(tgtRow, 6).NumberFormat = "@"
                 wsTgt.Cells(tgtRow, 6).Value = srcVal
                 cnt = cnt + 1
@@ -7961,6 +8020,60 @@ End Sub
 
 Public Sub ImportDataFromPreviousVersionFile(ByVal srcPath As String, Optional ByVal silentMode As Boolean = False)
     MigrateFromOldWorkbookCore srcPath, silentMode
+End Sub
+
+Public Sub SilentUpgradeFromPreviousWorkbook(ByVal oldBackupPath As String, ByVal statusOutPath As String)
+    On Error GoTo ErrHandler
+    Dim prevUser As String, prevRole As String, prevLogged As Boolean
+    prevUser = modSecurity.gCurrentUser
+    prevRole = modSecurity.gCurrentRole
+    prevLogged = modSecurity.gIsLoggedIn
+
+    modSecurity.gCurrentUser = "SYSTEM_UPGRADE"
+    modSecurity.gCurrentRole = "Admin"
+    modSecurity.gIsLoggedIn = True
+
+    gLastMigSummary = ""
+    MigrateFromOldWorkbookCore oldBackupPath, True
+
+    modSecurity.gCurrentUser = prevUser
+    modSecurity.gCurrentRole = prevRole
+    modSecurity.gIsLoggedIn = prevLogged
+    modSecurity.ApplyUserVisibilityAndBadge
+
+    ' Verify tblUsers has no bogus footer row
+    Dim wsU As Worksheet, tblU As ListObject, rU As Long
+    Set wsU = ThisWorkbook.Worksheets("14_User_Admin")
+    Set tblU = wsU.ListObjects("tblUsers")
+    If Not tblU.DataBodyRange Is Nothing Then
+        For rU = tblU.DataBodyRange.Rows.Count To 1 Step -1
+            Dim uTxt As String
+            uTxt = Trim(CStr(tblU.DataBodyRange.Cells(rU, 1).Value & ""))
+            If InStr(1, uTxt, "BuildX Pump Manager", vbTextCompare) > 0 Or InStr(1, uTxt, "|", vbBinaryCompare) > 0 Then
+                Err.Raise vbObjectError + 5301, "SilentUpgradeFromPreviousWorkbook", "Unexpected footer row detected in tblUsers."
+            End If
+        Next rU
+    End If
+
+    ThisWorkbook.Save
+
+    Dim fNum As Integer
+    fNum = FreeFile
+    Open statusOutPath For Output As #fNum
+    Print #fNum, "OK|" & APP_VERSION & "|" & gLastMigSummary
+    Close #fNum
+    Exit Sub
+
+ErrHandler:
+    On Error Resume Next
+    modSecurity.gCurrentUser = prevUser
+    modSecurity.gCurrentRole = prevRole
+    modSecurity.gIsLoggedIn = prevLogged
+    Dim fErr As Integer
+    fErr = FreeFile
+    Open statusOutPath For Output As #fErr
+    Print #fErr, "ERR|SilentUpgrade|" & Err.Description
+    Close #fErr
 End Sub
 
 Public Sub MigrateFromOldWorkbook()
@@ -8087,6 +8200,9 @@ Private Sub MigrateFromOldWorkbookCore(ByVal explicitOldPath As String, ByVal si
                    ", Bills=" & cReg & ", Items=" & cItems & ", Cust=" & cCust & _
                    ", Prod=" & cProd & ", Veh=" & cVeh & ", Pay=" & cPay & ", Daily=" & cDaily & _
                    ", Users=" & cUsers & ", Audit=" & cAudit
+    gLastMigSummary = "cust=" & cCust & "|prod=" & cProd & "|veh=" & cVeh & "|bills=" & cReg & _
+                      "|indents=" & cIndents & "|pay=" & cPay & "|daily=" & cDaily & _
+                      "|biz=" & cBiz & "|logos=" & cLogos & "|users=" & cUsers
     modSecurity.LogAudit "Migration", "DATA_MIGRATED", summaryAudit
 
     Application.AutomationSecurity = prevSec
@@ -8400,9 +8516,8 @@ Public Sub EnsureLockedManifestCell()
         wsSet.Range("F27").Value = DEFAULT_MANIFEST_URL
     End If
     wsSet.Range("F27:H27").Locked = True
-    wsSet.Range("F27:H27").FormulaHidden = False
-    wsSet.Range("F27:H27").Interior.Color = RGB(238, 242, 246)
-    wsSet.Range("F27:H27").Font.Color = RGB(51, 65, 85)
+    wsSet.Range("F27:H27").FormulaHidden = True
+    wsSet.Rows(27).Hidden = True
 
     If needProtect Or True Then
         modSecurity.ProtectSheetUIOnly wsSet
@@ -8582,41 +8697,220 @@ Private Function FindFirstXlsmRecursive(ByVal fso As Object, ByVal folderObj As 
     End If
 End Function
 
+Private Function WriteUpdateJobFile(ByVal updatesDir As String, ByVal oldPath As String, ByVal backupPath As String, _
+                                    ByVal stagedNewPath As String, ByVal targetNewPath As String, _
+                                    ByVal expectedSha As String, ByVal oldVer As String, ByVal newVer As String, _
+                                    ByVal expectedOldSize As Long) As String
+    On Error GoTo ErrHandler
+    Dim jobPath As String
+    jobPath = updatesDir & "\update_job.txt"
+    Dim fNum As Integer
+    fNum = FreeFile
+    Open jobPath For Output As #fNum
+    Print #fNum, "oldPath=" & oldPath
+    Print #fNum, "backupPath=" & backupPath
+    Print #fNum, "stagedNewPath=" & stagedNewPath
+    Print #fNum, "targetNewPath=" & targetNewPath
+    Print #fNum, "expectedSha256=" & LCase(Trim(expectedSha))
+    Print #fNum, "oldVer=" & oldVer
+    Print #fNum, "newVer=" & newVer
+    Print #fNum, "expectedOldSize=" & CStr(expectedOldSize)
+    Close #fNum
+    WriteUpdateJobFile = jobPath
+    Exit Function
+ErrHandler:
+    On Error Resume Next
+    Close #fNum
+    WriteUpdateJobFile = ""
+End Function
+
 Private Function CreateUpdateRunnerVbs(ByVal updatesDir As String, ByVal targetXlsmPath As String, _
                                        ByVal backupDir As String, ByVal targetVer As String) As String
     On Error GoTo ErrHandler
     Dim vbsPath As String
     vbsPath = updatesDir & "\Update_Runner.vbs"
 
-    Dim escXlsm As String, escName As String, escPrev As String, escBk As String, escVer As String
-    escXlsm = Replace(targetXlsmPath, """", """""")
-    escName = Replace(Mid(targetXlsmPath, InStrRev(targetXlsmPath, "\") + 1), """", """""")
-    escPrev = Replace(ThisWorkbook.FullName, """", """""")
-    escBk = Replace(backupDir, """", """""")
-    escVer = Replace(IIf(Trim(targetVer) <> "", targetVer, "New Release"), """", """""")
-
     Dim sb As String
-    sb = "' BuildX Safe Release Launcher & Migration Helper" & vbCrLf & _
+    sb = "' BuildX Atomic One-File Auto-Upgrade Runner" & vbCrLf & _
          "Option Explicit" & vbCrLf & _
-         "WScript.Sleep 1500" & vbCrLf & _
-         "Dim fso, xlApp, wbNew, msg" & vbCrLf & _
+         "Dim fso, wsh, scriptDir, updatesDir, appDir, logPath, jobPath, silentRun" & vbCrLf & _
          "Set fso = CreateObject(""Scripting.FileSystemObject"")" & vbCrLf & _
-         "If Not fso.FileExists(""" & escXlsm & """) Then" & vbCrLf & _
-         "    MsgBox ""Downloaded update file was not found:"" & vbCrLf & """ & escXlsm & """ & vbCrLf & vbCrLf & ""Support WhatsApp: " & SUPPORT_WHATSAPP & """, vbCritical, ""BuildX Update Runner""" & vbCrLf & _
+         "Set wsh = CreateObject(""WScript.Shell"")" & vbCrLf & _
+         "scriptDir = fso.GetParentFolderName(WScript.ScriptFullName)" & vbCrLf & _
+         "updatesDir = scriptDir" & vbCrLf & _
+         "logPath = updatesDir & ""\update_log.txt""" & vbCrLf & _
+         "jobPath = updatesDir & ""\update_job.txt""" & vbCrLf & _
+         "silentRun = WScript.Arguments.Named.Exists(""silent"")" & vbCrLf & vbCrLf
+    sb = sb & "Sub LogLine(txt)" & vbCrLf & _
+         "    On Error Resume Next" & vbCrLf & _
+         "    Dim ts: Set ts = fso.OpenTextFile(logPath, 8, True)" & vbCrLf & _
+         "    ts.WriteLine Now & "" | "" & txt" & vbCrLf & _
+         "    ts.Close" & vbCrLf & _
+         "End Sub" & vbCrLf & vbCrLf
+    sb = sb & "Sub FailSafe(stepName, errMsg, oldP, bkP, tmpP)" & vbCrLf & _
+         "    On Error Resume Next" & vbCrLf & _
+         "    If tmpP <> """" Then If fso.FileExists(tmpP) Then fso.DeleteFile tmpP, True" & vbCrLf & _
+         "    LogLine ""FAIL | "" & stepName & "" | "" & errMsg" & vbCrLf & _
+         "    If Not silentRun Then" & vbCrLf & _
+         "        MsgBox ""Upgrade stopped safely at ["" & stepName & ""]."" & vbCrLf & vbCrLf & _" & vbCrLf & _
+         "               ""Reason: "" & errMsg & vbCrLf & vbCrLf & _" & vbCrLf & _
+         "               ""Your original workbook is UNTOUCHED:"" & vbCrLf & oldP & vbCrLf & _" & vbCrLf & _
+         "               ""Safety Backup: "" & bkP & vbCrLf & vbCrLf & _" & vbCrLf & _
+         "               ""Support WhatsApp: " & SUPPORT_WHATSAPP & """, vbCritical, ""BuildX Safe Auto-Upgrade""" & vbCrLf & _
+         "    End If" & vbCrLf & _
          "    WScript.Quit 1" & vbCrLf & _
+         "End Sub" & vbCrLf & vbCrLf
+    sb = sb & "Function ComputeSha256(fileP)" & vbCrLf & _
+         "    ComputeSha256 = """"" & vbCrLf & _
+         "    On Error Resume Next" & vbCrLf & _
+         "    Dim tmpF: tmpF = wsh.ExpandEnvironmentStrings(""%TEMP%"") & ""\bx_vbs_sha.txt""" & vbCrLf & _
+         "    wsh.Run ""cmd.exe /c certutil -hashfile """""" & fileP & """""" SHA256 > """""" & tmpF & """""""", 0, True" & vbCrLf & _
+         "    If fso.FileExists(tmpF) Then" & vbCrLf & _
+         "        Dim tf, ln, cl: Set tf = fso.OpenTextFile(tmpF, 1)" & vbCrLf & _
+         "        Do Until tf.AtEndOfStream" & vbCrLf & _
+         "            ln = tf.ReadLine" & vbCrLf & _
+         "            cl = LCase(Replace(Replace(Trim(ln), "" "", """"), vbTab, """"))" & vbCrLf & _
+         "            If Len(cl) = 64 And InStr(1, cl, ""certutil"", 1) = 0 Then ComputeSha256 = cl: Exit Do" & vbCrLf & _
+         "        Loop" & vbCrLf & _
+         "        tf.Close: fso.DeleteFile tmpF, True" & vbCrLf & _
+         "    End If" & vbCrLf & _
+         "End Function" & vbCrLf & vbCrLf
+    sb = sb & "Dim oldPath, backupPath, stagedNewPath, targetNewPath, expectedSha, oldVer, newVer, expectedOldSize" & vbCrLf & _
+         "If fso.FileExists(jobPath) Then" & vbCrLf & _
+         "    Dim jf, jln, eqPos, jk, jv: Set jf = fso.OpenTextFile(jobPath, 1)" & vbCrLf & _
+         "    Do Until jf.AtEndOfStream" & vbCrLf & _
+         "        jln = Trim(jf.ReadLine): eqPos = InStr(jln, ""="")" & vbCrLf & _
+         "        If eqPos > 1 Then" & vbCrLf & _
+         "            jk = LCase(Trim(Left(jln, eqPos - 1))): jv = Trim(Mid(jln, eqPos + 1))" & vbCrLf & _
+         "            Select Case jk" & vbCrLf & _
+         "                Case ""oldpath"": oldPath = jv" & vbCrLf & _
+         "                Case ""backuppath"": backupPath = jv" & vbCrLf & _
+         "                Case ""stagednewpath"": stagedNewPath = jv" & vbCrLf & _
+         "                Case ""targetnewpath"": targetNewPath = jv" & vbCrLf & _
+         "                Case ""expectedsha256"": expectedSha = LCase(jv)" & vbCrLf & _
+         "                Case ""oldver"": oldVer = jv" & vbCrLf & _
+         "                Case ""newver"": newVer = jv" & vbCrLf & _
+         "                Case ""expectedoldsize"": If IsNumeric(jv) Then expectedOldSize = CLng(jv)" & vbCrLf & _
+         "            End Select" & vbCrLf & _
+         "        End If" & vbCrLf & _
+         "    Loop" & vbCrLf & _
+         "    jf.Close" & vbCrLf & _
+         "End If" & vbCrLf
+    sb = sb & "If WScript.Arguments.Named.Exists(""old"") Then oldPath = WScript.Arguments.Named(""old"")" & vbCrLf & _
+         "If WScript.Arguments.Named.Exists(""backup"") Then backupPath = WScript.Arguments.Named(""backup"")" & vbCrLf & _
+         "If WScript.Arguments.Named.Exists(""new"") Then stagedNewPath = WScript.Arguments.Named(""new"")" & vbCrLf & _
+         "If WScript.Arguments.Named.Exists(""target"") Then targetNewPath = WScript.Arguments.Named(""target"")" & vbCrLf & _
+         "If WScript.Arguments.Named.Exists(""sha"") Then expectedSha = LCase(Trim(WScript.Arguments.Named(""sha"")))" & vbCrLf & _
+         "If targetNewPath = """" And oldPath <> """" And stagedNewPath <> """" Then targetNewPath = fso.GetParentFolderName(oldPath) & ""\"" & fso.GetFileName(stagedNewPath)" & vbCrLf & _
+         "If oldPath = """" Or backupPath = """" Or stagedNewPath = """" Or targetNewPath = """" Then FailSafe ""JobConfig"", ""Missing required update_job.txt fields."", oldPath, backupPath, """"" & vbCrLf & vbCrLf & _
+         "LogLine ""START | "" & oldVer & "" -> "" & newVer & "" | old="" & oldPath & "" | staged="" & stagedNewPath" & vbCrLf & vbCrLf
+    sb = sb & "' Step A: Wait up to 45s for Excel lock release on oldPath" & vbCrLf & _
+         "Dim lockFile, waited, unlocked, stmCheck" & vbCrLf & _
+         "lockFile = fso.GetParentFolderName(oldPath) & ""\~$"" & fso.GetFileName(oldPath)" & vbCrLf & _
+         "unlocked = False" & vbCrLf & _
+         "For waited = 0 To 45" & vbCrLf & _
+         "    If Not fso.FileExists(lockFile) Then" & vbCrLf & _
+         "        If Not fso.FileExists(oldPath) Then unlocked = True: Exit For" & vbCrLf & _
+         "        On Error Resume Next" & vbCrLf & _
+         "        Set stmCheck = fso.OpenTextFile(oldPath, 8, False)" & vbCrLf & _
+         "        If Err.Number = 0 Then stmCheck.Close: unlocked = True: Err.Clear: On Error GoTo 0: Exit For" & vbCrLf & _
+         "        Err.Clear: On Error GoTo 0" & vbCrLf & _
+         "    End If" & vbCrLf & _
+         "    WScript.Sleep 1000" & vbCrLf & _
+         "Next" & vbCrLf & _
+         "If Not unlocked Then FailSafe ""StepA_WaitLock"", ""Old workbook is still open/locked in Excel after 45s. Close Excel and re-run."", oldPath, backupPath, """"" & vbCrLf & _
+         "LogLine ""StepA_OK | Lock released""" & vbCrLf & vbCrLf
+    sb = sb & "' Step B: Pre-flight safety gates (Backup + SHA-256)" & vbCrLf & _
+         "If Not fso.FileExists(backupPath) Then FailSafe ""StepB_Backup"", ""Safety backup not found."", oldPath, backupPath, """"" & vbCrLf & _
+         "Dim bkSize: bkSize = fso.GetFile(backupPath).Size" & vbCrLf & _
+         "If bkSize <= 0 Then FailSafe ""StepB_Backup"", ""Safety backup file is empty."", oldPath, backupPath, """"" & vbCrLf & _
+         "If expectedOldSize > 0 And bkSize <> expectedOldSize Then FailSafe ""StepB_Backup"", ""Backup size mismatch (" & """ & bkSize & "" vs "" & expectedOldSize & "")."", oldPath, backupPath, """"" & vbCrLf & _
+         "If Not fso.FileExists(stagedNewPath) Then FailSafe ""StepB_Staged"", ""Staged release file missing."", oldPath, backupPath, """"" & vbCrLf & _
+         "If expectedSha <> """" Then" & vbCrLf & _
+         "    Dim actSha: actSha = ComputeSha256(stagedNewPath)" & vbCrLf & _
+         "    If actSha = """" Or LCase(actSha) <> LCase(expectedSha) Then FailSafe ""StepB_SHA256"", ""SHA-256 verification failed on staged file."", oldPath, backupPath, """"" & vbCrLf & _
          "End If" & vbCrLf & _
-         "msg = ""Downloaded Update Ready (" & escVer & "):"" & vbCrLf & """ & escName & """ & vbCrLf & vbCrLf & _" & vbCrLf & _
-         "      ""Safe Migration Steps:"" & vbCrLf & _" & vbCrLf & _
-         "      ""1. Log in to the new workbook when Excel opens."" & vbCrLf & _" & vbCrLf & _
-         "      ""2. Open Settings -> Click 'Import Old Data' (ImportDataFromPreviousVersion)."" & vbCrLf & _" & vbCrLf & _
-         "      ""3. Pick your previous workbook or latest backup from:"" & vbCrLf & _" & vbCrLf & _
-         "      ""   " & escPrev & """ & vbCrLf & _" & vbCrLf & _
-         "      ""   Backups Folder: " & escBk & """ & vbCrLf & vbCrLf & _" & vbCrLf & _
-         "      ""Need help? BuildX Support WhatsApp: " & SUPPORT_WHATSAPP & """" & vbCrLf & _
-         "MsgBox msg, vbInformation, ""BuildX Safe Update Runner""" & vbCrLf & _
+         "LogLine ""StepB_OK | Backup & SHA256 verified""" & vbCrLf & vbCrLf
+    sb = sb & "' Step C: Silent headless migration into stagedNewPath" & vbCrLf & _
+         "Dim statusPath: statusPath = updatesDir & ""\upgrade_status.txt""" & vbCrLf & _
+         "If fso.FileExists(statusPath) Then fso.DeleteFile statusPath, True" & vbCrLf & _
+         "Dim xlApp, wbNew" & vbCrLf & _
+         "On Error Resume Next" & vbCrLf & _
          "Set xlApp = CreateObject(""Excel.Application"")" & vbCrLf & _
-         "xlApp.Visible = True" & vbCrLf & _
-         "Set wbNew = xlApp.Workbooks.Open(""" & escXlsm & """)" & vbCrLf
+         "If Err.Number <> 0 Or xlApp Is Nothing Then FailSafe ""StepC_Excel"", ""Could not start headless Excel: "" & Err.Description, oldPath, backupPath, """"" & vbCrLf & _
+         "xlApp.Visible = False: xlApp.DisplayAlerts = False: xlApp.ScreenUpdating = False: xlApp.EnableEvents = False: xlApp.AutomationSecurity = 1" & vbCrLf & _
+         "Set wbNew = xlApp.Workbooks.Open(stagedNewPath, 0, False)" & vbCrLf & _
+         "If Err.Number <> 0 Or wbNew Is Nothing Then" & vbCrLf & _
+         "    Dim oErr: oErr = Err.Description: xlApp.Quit: On Error GoTo 0" & vbCrLf & _
+         "    FailSafe ""StepC_Open"", ""Could not open staged workbook: "" & oErr, oldPath, backupPath, """"" & vbCrLf & _
+         "End If" & vbCrLf
+    sb = sb & "xlApp.Run ""'"" & fso.GetFileName(stagedNewPath) & ""'!modBackupVersion.SilentUpgradeFromPreviousWorkbook"", backupPath, statusPath" & vbCrLf & _
+         "If Err.Number <> 0 Then" & vbCrLf & _
+         "    Dim rErr: rErr = Err.Description: wbNew.Close False: xlApp.Quit: On Error GoTo 0" & vbCrLf & _
+         "    FailSafe ""StepC_Migrate"", ""Silent migration error: "" & rErr, oldPath, backupPath, """"" & vbCrLf & _
+         "End If" & vbCrLf & _
+         "wbNew.Close False: xlApp.Quit: Set wbNew = Nothing: Set xlApp = Nothing" & vbCrLf & _
+         "On Error GoTo 0" & vbCrLf & _
+         "WScript.Sleep 1000" & vbCrLf & _
+         "If Not fso.FileExists(statusPath) Then FailSafe ""StepC_Status"", ""Migration status file was not created."", oldPath, backupPath, """"" & vbCrLf & _
+         "Dim stTxt: stTxt = Trim(fso.OpenTextFile(statusPath, 1).ReadAll)" & vbCrLf & _
+         "If Left(stTxt, 3) <> ""OK|"" Then FailSafe ""StepC_Verify"", ""Migration reported failure: "" & stTxt, oldPath, backupPath, """"" & vbCrLf & _
+         "Dim stagedSize: stagedSize = fso.GetFile(stagedNewPath).Size" & vbCrLf & _
+         "If stagedSize <= 0 Then FailSafe ""StepC_Verify"", ""Migrated staged file size is 0."", oldPath, backupPath, """"" & vbCrLf & _
+         "LogLine ""StepC_OK | "" & Replace(Replace(stTxt, vbCr, """"), vbLf, """")" & vbCrLf & vbCrLf
+    sb = sb & "' Step D: Atomic replace & delete old (ONLY after Step C passes)" & vbCrLf & _
+         "Dim tmpTarget: tmpTarget = targetNewPath & "".bx_tmp""" & vbCrLf & _
+         "On Error Resume Next" & vbCrLf & _
+         "If fso.FileExists(tmpTarget) Then fso.DeleteFile tmpTarget, True" & vbCrLf & _
+         "fso.CopyFile stagedNewPath, tmpTarget, True" & vbCrLf & _
+         "If Err.Number <> 0 Or Not fso.FileExists(tmpTarget) Then" & vbCrLf & _
+         "    Dim cpErr: cpErr = Err.Description: On Error GoTo 0" & vbCrLf & _
+         "    FailSafe ""StepD_CopyTmp"", ""Failed staging new file in target folder: "" & cpErr, oldPath, backupPath, tmpTarget" & vbCrLf & _
+         "End If" & vbCrLf & _
+         "If fso.GetFile(tmpTarget).Size <> stagedSize Then" & vbCrLf & _
+         "    On Error GoTo 0: FailSafe ""StepD_SizeTmp"", ""Target temp file size mismatch."", oldPath, backupPath, tmpTarget" & vbCrLf & _
+         "End If" & vbCrLf & _
+         "If LCase(targetNewPath) = LCase(oldPath) Then" & vbCrLf & _
+         "    If fso.FileExists(oldPath) Then fso.DeleteFile oldPath, True" & vbCrLf & _
+         "    fso.MoveFile tmpTarget, targetNewPath" & vbCrLf
+    sb = sb & "Else" & vbCrLf & _
+         "    If fso.FileExists(targetNewPath) Then fso.DeleteFile targetNewPath, True" & vbCrLf & _
+         "    fso.MoveFile tmpTarget, targetNewPath" & vbCrLf & _
+         "    If Not fso.FileExists(targetNewPath) Or fso.GetFile(targetNewPath).Size <> stagedSize Then" & vbCrLf & _
+         "        On Error GoTo 0: FailSafe ""StepD_VerifyNew"", ""New file placement verification failed."", oldPath, backupPath, tmpTarget" & vbCrLf & _
+         "    End If" & vbCrLf & _
+         "    Dim delTry: For delTry = 1 To 10" & vbCrLf & _
+         "        If Not fso.FileExists(oldPath) Then Exit For" & vbCrLf & _
+         "        Err.Clear: fso.DeleteFile oldPath, True" & vbCrLf & _
+         "        If Err.Number = 0 Then Exit For" & vbCrLf & _
+         "        WScript.Sleep 1000" & vbCrLf & _
+         "    Next" & vbCrLf & _
+         "End If" & vbCrLf
+    sb = sb & "If fso.FileExists(stagedNewPath) Then fso.DeleteFile stagedNewPath, True" & vbCrLf & _
+         "If fso.FileExists(statusPath) Then fso.DeleteFile statusPath, True" & vbCrLf & _
+         "If fso.FileExists(jobPath) Then fso.DeleteFile jobPath, True" & vbCrLf & _
+         "On Error GoTo 0" & vbCrLf & _
+         "LogLine ""StepD_OK | Replaced -> "" & targetNewPath" & vbCrLf & vbCrLf & _
+         "' Update Desktop shortcut if pointing to oldPath" & vbCrLf & _
+         "On Error Resume Next" & vbCrLf & _
+         "Dim dsk, dFile, sc: dsk = wsh.SpecialFolders(""Desktop"")" & vbCrLf & _
+         "For Each dFile In fso.GetFolder(dsk).Files" & vbCrLf & _
+         "    If LCase(fso.GetExtensionName(dFile.Name)) = ""lnk"" Then" & vbCrLf & _
+         "        Set sc = wsh.CreateShortcut(dFile.Path)" & vbCrLf & _
+         "        If LCase(Trim(sc.TargetPath)) = LCase(Trim(oldPath)) Then sc.TargetPath = targetNewPath: sc.Save" & vbCrLf & _
+         "    End If" & vbCrLf & _
+         "Next" & vbCrLf & _
+         "On Error GoTo 0" & vbCrLf & vbCrLf
+    sb = sb & "' Step E: Complete & open new workbook visibly for login" & vbCrLf & _
+         "If Not silentRun Then" & vbCrLf & _
+         "    MsgBox ""Upgrade completed successfully!"" & vbCrLf & vbCrLf & _" & vbCrLf & _
+         "           ""New Version Ready: "" & fso.GetFileName(targetNewPath) & vbCrLf & _" & vbCrLf & _
+         "           ""Safety Backup: "" & backupPath & vbCrLf & _" & vbCrLf & _
+         "           ""Migration Status: "" & Replace(Replace(stTxt, vbCr, """"), vbLf, """") & vbCrLf & vbCrLf & _" & vbCrLf & _
+         "           ""Click OK to open the new workbook and log in."", vbInformation, ""BuildX Auto-Upgrade Complete""" & vbCrLf & _
+         "    Dim xlVis: Set xlVis = CreateObject(""Excel.Application"")" & vbCrLf & _
+         "    xlVis.Visible = True: xlVis.Workbooks.Open targetNewPath" & vbCrLf & _
+         "End If" & vbCrLf
 
     Dim fNum As Integer
     fNum = FreeFile
@@ -8675,7 +8969,14 @@ Public Function DownloadUpdateToFolder(Optional ByVal dlUrl As String = "", _
         Exit Function
     End If
 
-    ' 1. Pre-update Backup FIRST (keep newest 15 snapshots)
+    ' 1. Save active workbook & create verified Pre-Update Backup FIRST (keep newest 15 snapshots)
+    If ThisWorkbook.ReadOnly Then
+        gUpdLastError = "Workbook is Read-Only. Close any duplicate copy or move to a writable folder first."
+        If Not silentMode Then MsgBox gUpdLastError, vbExclamation, "BuildX Downloader"
+        Exit Function
+    End If
+    ThisWorkbook.Save
+
     Dim backupDir As String
     backupDir = ThisWorkbook.Path & "\Backups"
     If Dir(backupDir, vbDirectory) = "" Then MkDir backupDir
@@ -8683,10 +8984,17 @@ Public Function DownloadUpdateToFolder(Optional ByVal dlUrl As String = "", _
     curClean = APP_VERSION
     If Left(LCase(curClean), 1) = "v" Then curClean = Mid(curClean, 2)
     Dim preSnap As String
-    preSnap = backupDir & "\BuildX_PreUpdate_v" & curClean & "_" & Format(Now, "yyyymmdd_hhnnss") & ".xlsm"
+    preSnap = backupDir & "\PreUpdate_v" & curClean & "_" & Format(Now, "yyyymmdd_hhnnss") & ".xlsm"
     ThisWorkbook.SaveCopyAs preSnap
     ThisWorkbook.SaveCopyAs backupDir & "\BuildX_Pump_Manager_LATEST_BACKUP.xlsm"
-    RotateNamedBackups backupDir, "BuildX_PreUpdate_*.xlsm", 15
+    RotateNamedBackups backupDir, "PreUpdate_*.xlsm", 15
+    Dim expectedOldSz As Long
+    expectedOldSz = FileLen(preSnap)
+    If Dir(preSnap) = "" Or expectedOldSz <= 0 Then
+        gUpdLastError = "Pre-update backup verification failed."
+        If Not silentMode Then MsgBox gUpdLastError, vbCritical, "Backup Failed"
+        Exit Function
+    End If
 
     ' 2. Prepare Updates\ folder (NEVER overwrite currently open workbook in place)
     Dim updatesDir As String
@@ -8820,6 +9128,12 @@ Public Function DownloadUpdateToFolder(Optional ByVal dlUrl As String = "", _
 
     gUpdExtractedXlsm = runnableXlsm
     If runnableXlsm <> "" Then
+        On Error Resume Next
+        Kill runnableXlsm & ":Zone.Identifier"
+        On Error GoTo ErrHandler
+        Dim targetInMain As String
+        targetInMain = ThisWorkbook.Path & "\" & Mid(runnableXlsm, InStrRev(runnableXlsm, "\") + 1)
+        WriteUpdateJobFile updatesDir, ThisWorkbook.FullName, preSnap, runnableXlsm, targetInMain, expHash, APP_VERSION, verTag, expectedOldSz
         gUpdRunnerPath = CreateUpdateRunnerVbs(updatesDir, runnableXlsm, backupDir, verTag)
     End If
 
@@ -17119,16 +17433,17 @@ Private Sub UserForm_Initialize()
     On Error Resume Next
     Me.lblUpdVersions.Caption = "Current: " & modBackupVersion.APP_VERSION & "   ->   New Release: " & modBackupVersion.gUpdLatestVer & _
                                 IIf(modBackupVersion.gUpdReleaseDate <> "", "  (" & modBackupVersion.gUpdReleaseDate & ")", "")
-    Me.lblUpdSource.Caption = "Manifest: " & modBackupVersion.gUpdManifestSource
+    Me.lblUpdSource.Visible = False
+    Me.lblUpdSource.Caption = ""
     If Trim(modBackupVersion.gUpdChangelog) <> "" Then
         Me.txtChangelog.Text = modBackupVersion.gUpdChangelog
     Else
         Me.txtChangelog.Text = "- General stability, performance and security enhancements."
     End If
-    Me.lblSupportNote.Caption = "Offline / Manual Help? BuildX Support WhatsApp: " & modBackupVersion.SUPPORT_WHATSAPP
+    Me.lblSupportNote.Caption = "Auto-backups to Backups\, migrates data, removes old file, and opens new version."
     Me.btnDownloadUpdate.Enabled = (Trim(modBackupVersion.gUpdDownloadUrl) <> "")
     Me.btnLaunchRunner.Enabled = False
-    Me.lblUpdStatus.Caption = "Click 'Backup & Download Update' to save release to Updates\ (open workbook is never overwritten)."
+    Me.lblUpdStatus.Caption = "Click 'Backup & Download Update' to stage release in Updates\ (old workbook is backed up first)."
     Me.lblUpdStatus.ForeColor = RGB(71, 85, 105)
 
     Dim runnerChk As String, pkgChk As String
@@ -17175,9 +17490,14 @@ End Sub
 
 Private Sub btnLaunchRunner_Click()
     On Error Resume Next
-    If MsgBox("Launch Update_Runner.vbs to open the new version and guide safe data migration (ImportDataFromPreviousVersion)?", vbYesNo + vbQuestion, "Launch Update Runner") = vbYes Then
+    If MsgBox("Launch atomic upgrade now? Excel will close this workbook, migrate your data into the new version, keep a backup in Backups\, and reopen the upgraded workbook.", vbYesNo + vbQuestion, "Launch Auto-Upgrade") = vbYes Then
         modBackupVersion.LaunchUpdateRunnerScript False
         Unload Me
+        modSecurity.RestoreExcelChrome
+        Dim closeAppToo As Boolean
+        closeAppToo = (Application.Workbooks.Count <= 1)
+        ThisWorkbook.Close SaveChanges:=False
+        If closeAppToo Then Application.Quit
     End If
 End Sub
 
@@ -19117,7 +19437,8 @@ def build_update_center_form(vb_proj) -> None:
 
     add_lbl("lblUpdTitle", f"{SOFTWARE_NAME.upper()} — UPDATE AVAILABLE", 14, 10, 440, 18, size=11.0, bold=True, color_hex=BUILDX_ORANGE)
     add_lbl("lblUpdVersions", "Current -> Latest", 14, 29, 440, 16, size=9.5, bold=True, color_hex=DEEP_SLATE)
-    add_lbl("lblUpdSource", f"{SOFTWARE_TAGLINE}  •  Manifest:", 14, 46, 440, 14, size=8.0, bold=False, color_hex=MUTED_SLATE)
+    src_lbl = add_lbl("lblUpdSource", "", 14, 46, 440, 14, size=8.0, bold=False, color_hex=MUTED_SLATE)
+    src_lbl.Visible = False
     add_lbl("lblUpdClHdr", f"Release Changelog ({SOFTWARE_SUBTITLE}):", 14, 64, 440, 14, size=8.8, bold=True, color_hex=SLATE_700)
 
     txt = des.Controls.Add("Forms.TextBox.1", "txtChangelog")
@@ -19273,7 +19594,7 @@ def insert_left_sidebar_columns(excel, wb) -> None:
         ws.Columns("B").Hidden = False
         ws.Columns("C").Hidden = False
         ws.Columns("A").ColumnWidth = 2.0
-        ws.Columns("B").ColumnWidth = 25.0
+        ws.Columns("B").ColumnWidth = 31.0
         ws.Columns("C").ColumnWidth = 2.0
 
         sidebar_w = float(ws.Range("D1").Left)
@@ -19488,16 +19809,16 @@ def render_unified_sidebar_rail(
         str_s.Font.Fill.ForeColor.RGB = bgr(MUTED_LIGHT)
         y += 12.0
 
-    btn_h = 17.5
-    btn_pitch = 19.5
+    btn_h = 20.5
+    btn_pitch = 22.5
     for idx_nav, (shp_name, caption, macro_name, target_sheet) in enumerate(SIDEBAR_NAV_ITEMS):
         if idx_nav == 0:
             add_rail_section("lblSidebar_Sec1", "CORE BILLING")
         elif idx_nav == 6:
-            y += 5.0
+            y += 4.0
             add_rail_section("lblSidebar_Sec2", "ACCOUNTS & MASTERS")
         elif idx_nav == 13:
-            y += 5.0
+            y += 4.0
             add_rail_section("lblSidebar_Sec3", "SYSTEM & SETUP")
 
         is_active = (target_sheet == active_sheet_name)
@@ -19514,11 +19835,11 @@ def render_unified_sidebar_rail(
             text_hex=PURE_WHITE if is_active else SIDEBAR_BTN_TEXT,
             border_hex=SIDEBAR_ACTIVE_BORDER if is_active else SIDEBAR_BTN_BORDER,
             border_pt=1.0 if is_active else 0.75,
-            font_size=8.4,
+            font_size=12.0,
             bold=is_active,
             align=1,
-            margin_left=9.0,
-            margin_right=5.0,
+            margin_left=7.0,
+            margin_right=4.0,
             corner_radius=0.18,
             placement=3,
             print_object=False,
@@ -19526,51 +19847,51 @@ def render_unified_sidebar_rail(
         y += btn_pitch
 
     y += 5.0
-    if is_dashboard:
-        sess_lbl = ws.Shapes.AddShape(5, sb_left, y, sb_width, 18.0)
-        sess_lbl.Name = "lblDash_ActiveUser"
-        sess_lbl.Placement = 3
-        try:
-            sess_lbl.DrawingObject.PrintObject = False
-        except Exception:
-            pass
-        if sess_lbl.Adjustments.Count >= 1:
-            sess_lbl.Adjustments.SetItem(1, 0.22) if hasattr(sess_lbl.Adjustments, "SetItem") else sess_lbl.Adjustments.__setitem__(1, 0.22)
-        sess_lbl.Fill.Visible = -1
-        sess_lbl.Fill.Solid()
-        sess_lbl.Fill.ForeColor.RGB = bgr(SIDEBAR_BTN_INACTIVE)
-        sess_lbl.Line.Visible = -1
-        sess_lbl.Line.ForeColor.RGB = bgr(SIDEBAR_BTN_BORDER)
-        sess_lbl.Line.Weight = 0.75
-        stf = sess_lbl.TextFrame2
-        stf.VerticalAnchor = 3
-        stf.WordWrap = 0
-        stf.MarginLeft = 6
-        stf.MarginRight = 4
-        str_rng = stf.TextRange
-        str_rng.Text = "User: buildx (Admin)"
-        str_rng.ParagraphFormat.Alignment = 1
-        str_rng.Font.Name = "Calibri"
-        str_rng.Font.Size = 8.2
-        str_rng.Font.Bold = -1
-        str_rng.Font.Fill.ForeColor.RGB = bgr(SIDEBAR_BTN_TEXT)
-        y += 21.0
+    sess_lbl = ws.Shapes.AddShape(5, sb_left, y, sb_width, 19.0)
+    sess_lbl.Name = "lblDash_ActiveUser" if is_dashboard else "lblNav_ActiveUser"
+    sess_lbl.Placement = 3
+    try:
+        sess_lbl.DrawingObject.PrintObject = False
+    except Exception:
+        pass
+    if sess_lbl.Adjustments.Count >= 1:
+        sess_lbl.Adjustments.SetItem(1, 0.22) if hasattr(sess_lbl.Adjustments, "SetItem") else sess_lbl.Adjustments.__setitem__(1, 0.22)
+    sess_lbl.Fill.Visible = -1
+    sess_lbl.Fill.Solid()
+    sess_lbl.Fill.ForeColor.RGB = bgr(SIDEBAR_BTN_INACTIVE)
+    sess_lbl.Line.Visible = -1
+    sess_lbl.Line.ForeColor.RGB = bgr(SIDEBAR_BTN_BORDER)
+    sess_lbl.Line.Weight = 0.75
+    stf = sess_lbl.TextFrame2
+    stf.VerticalAnchor = 3
+    stf.WordWrap = 0
+    stf.MarginLeft = 6
+    stf.MarginRight = 4
+    str_rng = stf.TextRange
+    str_rng.Text = "User: buildx (Admin)"
+    str_rng.ParagraphFormat.Alignment = 1
+    str_rng.Font.Name = "Calibri"
+    str_rng.Font.Size = 9.5
+    str_rng.Font.Bold = -1
+    str_rng.Font.Fill.ForeColor.RGB = bgr(SIDEBAR_BTN_TEXT)
+    y += 22.0
 
+    if is_dashboard:
         half_w = (sb_width - 5.0) / 2.0
         create_styled_button(
             ws=ws,
             shape_name="btnDash_SwitchUser",
-            caption="Switch User",
+            caption="Logout",
             macro_name="LogoutAndSwitchUser",
             left=sb_left,
             top=y,
             width=half_w,
-            height=18.0,
+            height=19.0,
             fill_hex=SIDEBAR_BTN_INACTIVE,
             text_hex=SIDEBAR_BTN_TEXT,
             border_hex=SIDEBAR_BTN_BORDER,
             border_pt=0.75,
-            font_size=7.8,
+            font_size=9.5,
             bold=True,
             align=2,
             corner_radius=0.20,
@@ -19585,19 +19906,19 @@ def render_unified_sidebar_rail(
             left=sb_left + half_w + 5.0,
             top=y,
             width=half_w,
-            height=18.0,
+            height=19.0,
             fill_hex=SIDEBAR_BTN_INACTIVE,
             text_hex=SIDEBAR_BTN_TEXT,
             border_hex=SIDEBAR_BTN_BORDER,
             border_pt=0.75,
-            font_size=7.8,
+            font_size=9.5,
             bold=True,
             align=2,
             corner_radius=0.20,
             placement=3,
             print_object=False,
         )
-        y += 21.0
+        y += 22.0
 
         create_styled_button(
             ws=ws,
@@ -19607,19 +19928,41 @@ def render_unified_sidebar_rail(
             left=sb_left,
             top=y,
             width=sb_width,
-            height=19.5,
+            height=20.0,
             fill_hex=EMERALD_TEXT,
             text_hex=PURE_WHITE,
             border_hex=EMERALD_DARK,
             border_pt=0.9,
-            font_size=8.4,
+            font_size=10.5,
             bold=True,
             align=2,
             corner_radius=0.20,
             placement=3,
             print_object=False,
         )
-        y += 22.5
+        y += 23.0
+
+        create_styled_button(
+            ws=ws,
+            shape_name="btnNav_CheckUpdate",
+            caption="Check Update",
+            macro_name="CheckForAppUpdate",
+            left=sb_left,
+            top=y,
+            width=sb_width,
+            height=20.0,
+            fill_hex=BUILDX_ORANGE,
+            text_hex=PURE_WHITE,
+            border_hex=BUILDX_ORANGE_DARK,
+            border_pt=0.9,
+            font_size=10.5,
+            bold=True,
+            align=2,
+            corner_radius=0.20,
+            placement=3,
+            print_object=False,
+        )
+        y += 23.0
 
         ver_pill = ws.Shapes.AddShape(5, sb_left, y, sb_width, 16.5)
         ver_pill.Name = "lblDash_VersionBadge"
@@ -19651,6 +19994,28 @@ def render_unified_sidebar_rail(
     else:
         create_styled_button(
             ws=ws,
+            shape_name="btnNav_Logout",
+            caption="Logout",
+            macro_name="LogoutAndSwitchUser",
+            left=sb_left,
+            top=y,
+            width=sb_width,
+            height=19.0,
+            fill_hex=SIDEBAR_BTN_INACTIVE,
+            text_hex=SIDEBAR_BTN_TEXT,
+            border_hex=SIDEBAR_BTN_BORDER,
+            border_pt=0.75,
+            font_size=10.5,
+            bold=True,
+            align=2,
+            corner_radius=0.20,
+            placement=3,
+            print_object=False,
+        )
+        y += 22.0
+
+        create_styled_button(
+            ws=ws,
             shape_name="btnNav_Backup",
             caption="Backup Now",
             macro_name="CreateManualBackup",
@@ -19662,7 +20027,29 @@ def render_unified_sidebar_rail(
             text_hex=PURE_WHITE,
             border_hex=EMERALD_DARK,
             border_pt=0.9,
-            font_size=8.5,
+            font_size=10.5,
+            bold=True,
+            align=2,
+            corner_radius=0.20,
+            placement=3,
+            print_object=False,
+        )
+        y += 23.0
+
+        create_styled_button(
+            ws=ws,
+            shape_name="btnNav_CheckUpdate",
+            caption="Check Update",
+            macro_name="CheckForAppUpdate",
+            left=sb_left,
+            top=y,
+            width=sb_width,
+            height=20.0,
+            fill_hex=BUILDX_ORANGE,
+            text_hex=PURE_WHITE,
+            border_hex=BUILDX_ORANGE_DARK,
+            border_pt=0.9,
+            font_size=10.5,
             bold=True,
             align=2,
             corner_radius=0.20,
@@ -19688,7 +20075,7 @@ def build_sidebar_and_top_header_and_freeze_panes(excel, wb) -> None:
         ws.Columns("B").Hidden = False
         ws.Columns("C").Hidden = False
         ws.Columns("A").ColumnWidth = 2.0
-        ws.Columns("B").ColumnWidth = 25.0
+        ws.Columns("B").ColumnWidth = 31.0
         ws.Columns("C").ColumnWidth = 2.0
         if sname == "06_Bill_Register":
             ws.Rows("14:5002").RowHeight = 15.0
@@ -19818,7 +20205,7 @@ def redesign_dashboard(excel, wb, base_dir: Optional[Path] = None) -> None:
     excel.ActiveWindow.DisplayHeadings = False
 
     col_widths = {
-        "A": 2.0, "B": 25.0, "C": 2.0,
+        "A": 2.0, "B": 31.0, "C": 2.0,
         "D": 2.5,
         "E": 16.5, "F": 8.5, "G": 13.5, "H": 14.5, "I": 10.5, "J": 12.0,
         "K": 2.5,
@@ -21728,18 +22115,31 @@ def create_settings_sheet(wb) -> None:
     upd_val.HorizontalAlignment = -4131
     upd_val.VerticalAlignment = -4108
     upd_val.Locked = True
+    upd_val.FormulaHidden = True
     set_grid_borders(upd_val, BORDER_SLATE, weight=2)
+    ws.Rows(27).Hidden = True
 
-    ws.Range("F27").Interior.Color = bgr(PEARL_SLATE)
-    ws.Rows(28).RowHeight = 22.0
-    ws.Range("B28:F28").Merge()
-    ws.Range("B28").Value = "Locked by BuildX: Auto-checks BuildX official release manifest (offline-safe). Support WhatsApp: 01711-370852."
-    ws.Range("B28").Font.Size = 8.0
-    ws.Range("B28").Font.Italic = True
-    ws.Range("B28").Font.Color = bgr(MUTED_SLATE)
-    ws.Range("B28").WrapText = True
-    ws.Range("B28").IndentLevel = 1
-    ws.Range("B28").VerticalAlignment = -4108
+    ws.Rows(28).RowHeight = 23.0
+    sw_lbl = ws.Range("B28")
+    sw_lbl.Value = "Software Update"
+    sw_lbl.Font.Size = 9
+    sw_lbl.Font.Bold = True
+    sw_lbl.Font.Color = bgr(SLATE_700)
+    sw_lbl.Interior.Color = bgr(PEARL_SLATE)
+    sw_lbl.IndentLevel = 1
+    sw_lbl.VerticalAlignment = -4108
+    set_grid_borders(sw_lbl, BORDER_SLATE, weight=2)
+
+    ws.Range("C28:E28").Merge()
+    ws.Range("C28").Value = "Official BuildX Auto-Updater (Offline-Safe)"
+    ws.Range("C28:E28").Font.Size = 9.0
+    ws.Range("C28:E28").Font.Bold = True
+    ws.Range("C28:E28").Font.Color = bgr(SLATE_700)
+    ws.Range("C28:E28").Interior.Color = bgr(PURE_WHITE)
+    ws.Range("C28:E28").HorizontalAlignment = -4131
+    ws.Range("C28:E28").VerticalAlignment = -4108
+    set_grid_borders(ws.Range("C28:E28"), BORDER_SLATE, weight=2)
+    ws.Range("F28").Interior.Color = bgr(PEARL_SLATE)
 
     # Row 29: Official Support Contact (Md. Sohel Rana, WhatsApp 01711-370852)
     ws.Rows(29).RowHeight = 22.0
@@ -23834,7 +24234,7 @@ def polish_printable_sheets(wb) -> None:
     set_edge(ws_memo.Range("A47:K48"), 8, BORDER_SLATE, line_style=1, weight=2)
 
     ws_memo.Range("A49:K49").Merge()
-    ws_memo.Range("A49").Formula = '="Thank you for your business with "&C3&"   •   "&Settings!C21'
+    ws_memo.Range("A49").Formula = '="Thank you for your business with "&C3'
     ws_memo.Range("A49:K49").Font.Size = 9.0
     ws_memo.Range("A49:K49").Font.Bold = True
     ws_memo.Range("A49:K49").Font.Italic = False
@@ -24560,7 +24960,7 @@ def apply_action_buttons(wb) -> None:
         print_object=False,
     )
     add_button_over_range(
-        ws_set, "F27", "btnCheckUpdate", "Check Update", "CheckForAppUpdate",
+        ws_set, "F28", "btnCheckUpdate", "Check Update", "CheckForAppUpdate",
         fill_hex=BUILDX_ORANGE, text_hex=PURE_WHITE, border_hex=BUILDX_ORANGE_DARK, border_pt=1.0,
         print_object=False,
     )
@@ -24976,9 +25376,8 @@ def apply_formula_locking_yellow_inputs_and_protection(excel, wb, sheet_pass: st
         mark_manual_input(ws_s, "F25:H25", add_recessed_border=True)
         mark_manual_input(ws_s, "F32:I34", add_recessed_border=True)
         ws_s.Range("F27:H27").Locked = True
-        ws_s.Range("F27:H27").FormulaHidden = False
-        ws_s.Range("F27:H27").Interior.Color = bgr(PEARL_SLATE)
-        ws_s.Range("F27:H27").Font.Color = bgr(SLATE_700)
+        ws_s.Range("F27:H27").FormulaHidden = True
+        ws_s.Rows(27).Hidden = True
         # Row 43 (ACC-01) auto-syncs F43:M43 directly from Settings Business Setup (locked formulas)
         ws_s.Range("E43").Locked = False
         ws_s.Range("E43").FormulaHidden = False
@@ -25291,7 +25690,10 @@ def export_release_package(base_dir: Path, src_final_path: Path, sheet_pass: str
                 break
         if comp_ctrl is not None and comp_ctrl.Enabled:
             comp_ctrl.Execute()
-            time.sleep(0.5)
+            for _ in range(24):
+                time.sleep(0.25)
+                if not comp_ctrl.Enabled:
+                    break
         if comp_ctrl is not None and comp_ctrl.Enabled:
             raise RuntimeError("VBE Compile VBAProject did not complete cleanly (Id=578 still enabled).")
         vbe.MainWindow.Visible = False
@@ -25326,10 +25728,10 @@ def export_release_package(base_dir: Path, src_final_path: Path, sheet_pass: str
         "download_url": f"https://github.com/buildxit/buildx-pump-billing/releases/download/{APP_VERSION}/{rel_xlsm.name}",
         "sha256": sha256_hex,
         "changelog": [
-            "v2.4.9 Full Business Setup Migration, Locked Credit Memo Canvas & Live Search Release: Upgraded ImportDataFromPreviousVersion to migrate all Business Setup fields (Settings!F6:F19, F25, F32:F34 with pre-shift B:C and post-shift E:F detection), Owner/Bank Accounts (tblOwnerAccounts), and Logo_Left/Logo_Right header logos across Settings, 03_Credit_Memo, and 04_Topsheet while keeping F21/F27 and system cells locked.",
-            "Fixed tblUsers/tblAccessMatrix migration bounds and added automatic BX1$->CA1$ password hash compatibility on login so users migrated from v2.4.5+ authenticate seamlessly.",
-            "Locked read-only white canvas on 03_Credit_Memo (M11:N15 BILL DETAILS, D20:N34 Item Table, F35:G35 Total Indent) under UserInterfaceOnly protection with xlNoRestrictions row selection for Edit/Delete/Move.",
-            "Docked Bill Data Entry (frmItemEntry) over P:S Automation Panel with cboProductName auto-focus, 1-7 Tab flow including auto-defaulted cboItemVehicle, 1-letter live substring search on both frmItemEntry and frmDailySaleEntry, live active-vehicle picker inside Search Customer, redesigned frmDailySaleEntry (tblDailySales col 13 Description + sticky checkboxes), 2-way 04_Topsheet (Summary/Detail), fast NewClearBill (<1s), and frmUpdateCenter disk-ready Update_Runner detection."
+            "v2.4.10 Atomic Auto-Upgrade, 12pt Sidebar & Privacy Polish Release: Upgraded Update_Runner.vbs + SilentUpgradeFromPreviousWorkbook for atomic one-file auto-upgrades (creates verified PreUpdate backup, closes old workbook, migrates all Business Setup, Logos, Masters, Bills, Indents & Users headlessly, deletes old file from main folder, cleans Updates\\ staging, updates Desktop shortcut, and launches new version).",
+            "Upgraded persistent left sidebar across all sheets to crisp 12pt menu buttons, added live logged-in User Badge + Logout button, and added a matching Check Update button directly below Backup Now.",
+            "Hidden raw Update Manifest URL in Settings (Row 27 hidden & formula-hidden while keeping Settings!F27 active internally) and in Update Center (frmUpdateCenter).",
+            "Removed software version tag from printable Credit Memo footer ('Thank you for your business with <Business Name>') and stripped trailing version tags from imported Bill Footer Notes."
         ],
         "migration_notes": (
             "Never overwrite your active workbook in place. Keep your existing file closed during launch, "
@@ -25372,6 +25774,185 @@ def export_release_package(base_dir: Path, src_final_path: Path, sheet_pass: str
     # Populate versioned release bundle directory (Releases/<version>/) with clean artifacts & SHA256SUMS.txt
     ver_release_dir = base_dir / "Releases" / APP_VERSION
     ver_release_dir.mkdir(parents=True, exist_ok=True)
+    runner_export = ver_release_dir / "Update_Runner.vbs"
+    runner_vbs_src = (
+        "' BuildX Atomic One-File Auto-Upgrade Runner\n"
+        "Option Explicit\n"
+        "Dim fso, wsh, scriptDir, updatesDir, logPath, jobPath, silentRun\n"
+        "Set fso = CreateObject(\"Scripting.FileSystemObject\")\n"
+        "Set wsh = CreateObject(\"WScript.Shell\")\n"
+        "scriptDir = fso.GetParentFolderName(WScript.ScriptFullName)\n"
+        "updatesDir = scriptDir\n"
+        "logPath = updatesDir & \"\\update_log.txt\"\n"
+        "jobPath = updatesDir & \"\\update_job.txt\"\n"
+        "silentRun = WScript.Arguments.Named.Exists(\"silent\")\n\n"
+        "Sub LogLine(txt)\n"
+        "    On Error Resume Next\n"
+        "    Dim ts: Set ts = fso.OpenTextFile(logPath, 8, True)\n"
+        "    ts.WriteLine Now & \" | \" & txt\n"
+        "    ts.Close\n"
+        "End Sub\n\n"
+        "Sub FailSafe(stepName, errMsg, oldP, bkP, tmpP)\n"
+        "    On Error Resume Next\n"
+        "    If tmpP <> \"\" Then If fso.FileExists(tmpP) Then fso.DeleteFile tmpP, True\n"
+        "    LogLine \"FAIL | \" & stepName & \" | \" & errMsg\n"
+        "    If Not silentRun Then\n"
+        "        MsgBox \"Upgrade stopped safely at [\" & stepName & \"].\" & vbCrLf & vbCrLf & _\n"
+        "               \"Reason: \" & errMsg & vbCrLf & vbCrLf & _\n"
+        "               \"Your original workbook is UNTOUCHED:\" & vbCrLf & oldP & vbCrLf & _\n"
+        "               \"Safety Backup: \" & bkP & vbCrLf & vbCrLf & _\n"
+        "               \"Support WhatsApp: 01711-370852\", vbCritical, \"BuildX Safe Auto-Upgrade\"\n"
+        "    End If\n"
+        "    WScript.Quit 1\n"
+        "End Sub\n\n"
+        "Function ComputeSha256(fileP)\n"
+        "    ComputeSha256 = \"\"\n"
+        "    On Error Resume Next\n"
+        "    Dim tmpF: tmpF = wsh.ExpandEnvironmentStrings(\"%TEMP%\") & \"\\bx_vbs_sha.txt\"\n"
+        "    wsh.Run \"cmd.exe /c certutil -hashfile \"\"\" & fileP & \"\"\" SHA256 > \"\"\" & tmpF & \"\"\"\", 0, True\n"
+        "    If fso.FileExists(tmpF) Then\n"
+        "        Dim tf, ln, cl: Set tf = fso.OpenTextFile(tmpF, 1)\n"
+        "        Do Until tf.AtEndOfStream\n"
+        "            ln = tf.ReadLine\n"
+        "            cl = LCase(Replace(Replace(Trim(ln), \" \", \"\"), vbTab, \"\"))\n"
+        "            If Len(cl) = 64 And InStr(1, cl, \"certutil\", 1) = 0 Then ComputeSha256 = cl: Exit Do\n"
+        "        Loop\n"
+        "        tf.Close: fso.DeleteFile tmpF, True\n"
+        "    End If\n"
+        "End Function\n\n"
+        "Dim oldPath, backupPath, stagedNewPath, targetNewPath, expectedSha, oldVer, newVer, expectedOldSize\n"
+        "If fso.FileExists(jobPath) Then\n"
+        "    Dim jf, jln, eqPos, jk, jv: Set jf = fso.OpenTextFile(jobPath, 1)\n"
+        "    Do Until jf.AtEndOfStream\n"
+        "        jln = Trim(jf.ReadLine): eqPos = InStr(jln, \"=\")\n"
+        "        If eqPos > 1 Then\n"
+        "            jk = LCase(Trim(Left(jln, eqPos - 1))): jv = Trim(Mid(jln, eqPos + 1))\n"
+        "            Select Case jk\n"
+        "                Case \"oldpath\": oldPath = jv\n"
+        "                Case \"backuppath\": backupPath = jv\n"
+        "                Case \"stagednewpath\": stagedNewPath = jv\n"
+        "                Case \"targetnewpath\": targetNewPath = jv\n"
+        "                Case \"expectedsha256\": expectedSha = LCase(jv)\n"
+        "                Case \"oldver\": oldVer = jv\n"
+        "                Case \"newver\": newVer = jv\n"
+        "                Case \"expectedoldsize\": If IsNumeric(jv) Then expectedOldSize = CLng(jv)\n"
+        "            End Select\n"
+        "        End If\n"
+        "    Loop\n"
+        "    jf.Close\n"
+        "End If\n"
+        "If WScript.Arguments.Named.Exists(\"old\") Then oldPath = WScript.Arguments.Named(\"old\")\n"
+        "If WScript.Arguments.Named.Exists(\"backup\") Then backupPath = WScript.Arguments.Named(\"backup\")\n"
+        "If WScript.Arguments.Named.Exists(\"new\") Then stagedNewPath = WScript.Arguments.Named(\"new\")\n"
+        "If WScript.Arguments.Named.Exists(\"target\") Then targetNewPath = WScript.Arguments.Named(\"target\")\n"
+        "If WScript.Arguments.Named.Exists(\"sha\") Then expectedSha = LCase(Trim(WScript.Arguments.Named(\"sha\")))\n"
+        "If targetNewPath = \"\" And oldPath <> \"\" And stagedNewPath <> \"\" Then targetNewPath = fso.GetParentFolderName(oldPath) & \"\\\" & fso.GetFileName(stagedNewPath)\n"
+        "If oldPath = \"\" Or backupPath = \"\" Or stagedNewPath = \"\" Or targetNewPath = \"\" Then FailSafe \"JobConfig\", \"Missing required update_job.txt fields.\", oldPath, backupPath, \"\"\n\n"
+        "LogLine \"START | \" & oldVer & \" -> \" & newVer & \" | old=\" & oldPath & \" | staged=\" & stagedNewPath\n"
+        "Dim lockFile, waited, unlocked, stmCheck\n"
+        "lockFile = fso.GetParentFolderName(oldPath) & \"\\~$\" & fso.GetFileName(oldPath)\n"
+        "unlocked = False\n"
+        "For waited = 0 To 45\n"
+        "    If Not fso.FileExists(lockFile) Then\n"
+        "        If Not fso.FileExists(oldPath) Then unlocked = True: Exit For\n"
+        "        On Error Resume Next\n"
+        "        Set stmCheck = fso.OpenTextFile(oldPath, 8, False)\n"
+        "        If Err.Number = 0 Then stmCheck.Close: unlocked = True: Err.Clear: On Error GoTo 0: Exit For\n"
+        "        Err.Clear: On Error GoTo 0\n"
+        "    End If\n"
+        "    WScript.Sleep 1000\n"
+        "Next\n"
+        "If Not unlocked Then FailSafe \"StepA_WaitLock\", \"Old workbook is still open/locked in Excel after 45s. Close Excel and re-run.\", oldPath, backupPath, \"\"\n"
+        "LogLine \"StepA_OK | Lock released\"\n\n"
+        "If Not fso.FileExists(backupPath) Then FailSafe \"StepB_Backup\", \"Safety backup not found.\", oldPath, backupPath, \"\"\n"
+        "Dim bkSize: bkSize = fso.GetFile(backupPath).Size\n"
+        "If bkSize <= 0 Then FailSafe \"StepB_Backup\", \"Safety backup file is empty.\", oldPath, backupPath, \"\"\n"
+        "If expectedOldSize > 0 And bkSize <> expectedOldSize Then FailSafe \"StepB_Backup\", \"Backup size mismatch (\" & bkSize & \" vs \" & expectedOldSize & \").\", oldPath, backupPath, \"\"\n"
+        "If Not fso.FileExists(stagedNewPath) Then FailSafe \"StepB_Staged\", \"Staged release file missing.\", oldPath, backupPath, \"\"\n"
+        "If expectedSha <> \"\" Then\n"
+        "    Dim actSha: actSha = ComputeSha256(stagedNewPath)\n"
+        "    If actSha = \"\" Or LCase(actSha) <> LCase(expectedSha) Then FailSafe \"StepB_SHA256\", \"SHA-256 verification failed on staged file.\", oldPath, backupPath, \"\"\n"
+        "End If\n"
+        "LogLine \"StepB_OK | Backup & SHA256 verified\"\n\n"
+        "Dim statusPath: statusPath = updatesDir & \"\\upgrade_status.txt\"\n"
+        "If fso.FileExists(statusPath) Then fso.DeleteFile statusPath, True\n"
+        "Dim xlApp, wbNew\n"
+        "On Error Resume Next\n"
+        "Set xlApp = CreateObject(\"Excel.Application\")\n"
+        "If Err.Number <> 0 Or xlApp Is Nothing Then FailSafe \"StepC_Excel\", \"Could not start headless Excel: \" & Err.Description, oldPath, backupPath, \"\"\n"
+        "xlApp.Visible = False: xlApp.DisplayAlerts = False: xlApp.ScreenUpdating = False: xlApp.EnableEvents = False: xlApp.AutomationSecurity = 1\n"
+        "Set wbNew = xlApp.Workbooks.Open(stagedNewPath, 0, False)\n"
+        "If Err.Number <> 0 Or wbNew Is Nothing Then\n"
+        "    Dim oErr: oErr = Err.Description: xlApp.Quit: On Error GoTo 0\n"
+        "    FailSafe \"StepC_Open\", \"Could not open staged workbook: \" & oErr, oldPath, backupPath, \"\"\n"
+        "End If\n"
+        "xlApp.Run \"'\" & fso.GetFileName(stagedNewPath) & \"'!modBackupVersion.SilentUpgradeFromPreviousWorkbook\", backupPath, statusPath\n"
+        "If Err.Number <> 0 Then\n"
+        "    Dim rErr: rErr = Err.Description: wbNew.Close False: xlApp.Quit: On Error GoTo 0\n"
+        "    FailSafe \"StepC_Migrate\", \"Silent migration error: \" & rErr, oldPath, backupPath, \"\"\n"
+        "End If\n"
+        "wbNew.Close False: xlApp.Quit: Set wbNew = Nothing: Set xlApp = Nothing\n"
+        "On Error GoTo 0\n"
+        "WScript.Sleep 1000\n"
+        "If Not fso.FileExists(statusPath) Then FailSafe \"StepC_Status\", \"Migration status file was not created.\", oldPath, backupPath, \"\"\n"
+        "Dim stTxt: stTxt = Trim(fso.OpenTextFile(statusPath, 1).ReadAll)\n"
+        "If Left(stTxt, 3) <> \"OK|\" Then FailSafe \"StepC_Verify\", \"Migration reported failure: \" & stTxt, oldPath, backupPath, \"\"\n"
+        "Dim stagedSize: stagedSize = fso.GetFile(stagedNewPath).Size\n"
+        "If stagedSize <= 0 Then FailSafe \"StepC_Verify\", \"Migrated staged file size is 0.\", oldPath, backupPath, \"\"\n"
+        "LogLine \"StepC_OK | \" & Replace(Replace(stTxt, vbCr, \"\"), vbLf, \"\")\n\n"
+        "Dim tmpTarget: tmpTarget = targetNewPath & \".bx_tmp\"\n"
+        "On Error Resume Next\n"
+        "If fso.FileExists(tmpTarget) Then fso.DeleteFile tmpTarget, True\n"
+        "fso.CopyFile stagedNewPath, tmpTarget, True\n"
+        "If Err.Number <> 0 Or Not fso.FileExists(tmpTarget) Then\n"
+        "    Dim cpErr: cpErr = Err.Description: On Error GoTo 0\n"
+        "    FailSafe \"StepD_CopyTmp\", \"Failed staging new file in target folder: \" & cpErr, oldPath, backupPath, tmpTarget\n"
+        "End If\n"
+        "If fso.GetFile(tmpTarget).Size <> stagedSize Then\n"
+        "    On Error GoTo 0: FailSafe \"StepD_SizeTmp\", \"Target temp file size mismatch.\", oldPath, backupPath, tmpTarget\n"
+        "End If\n"
+        "If LCase(targetNewPath) = LCase(oldPath) Then\n"
+        "    If fso.FileExists(oldPath) Then fso.DeleteFile oldPath, True\n"
+        "    fso.MoveFile tmpTarget, targetNewPath\n"
+        "Else\n"
+        "    If fso.FileExists(targetNewPath) Then fso.DeleteFile targetNewPath, True\n"
+        "    fso.MoveFile tmpTarget, targetNewPath\n"
+        "    If Not fso.FileExists(targetNewPath) Or fso.GetFile(targetNewPath).Size <> stagedSize Then\n"
+        "        On Error GoTo 0: FailSafe \"StepD_VerifyNew\", \"New file placement verification failed.\", oldPath, backupPath, tmpTarget\n"
+        "    End If\n"
+        "    Dim delTry: For delTry = 1 To 10\n"
+        "        If Not fso.FileExists(oldPath) Then Exit For\n"
+        "        Err.Clear: fso.DeleteFile oldPath, True\n"
+        "        If Err.Number = 0 Then Exit For\n"
+        "        WScript.Sleep 1000\n"
+        "    Next\n"
+        "End If\n"
+        "If fso.FileExists(stagedNewPath) Then fso.DeleteFile stagedNewPath, True\n"
+        "If fso.FileExists(statusPath) Then fso.DeleteFile statusPath, True\n"
+        "If fso.FileExists(jobPath) Then fso.DeleteFile jobPath, True\n"
+        "On Error GoTo 0\n"
+        "LogLine \"StepD_OK | Replaced -> \" & targetNewPath\n\n"
+        "On Error Resume Next\n"
+        "Dim dsk, dFile, sc: dsk = wsh.SpecialFolders(\"Desktop\")\n"
+        "For Each dFile In fso.GetFolder(dsk).Files\n"
+        "    If LCase(fso.GetExtensionName(dFile.Name)) = \"lnk\" Then\n"
+        "        Set sc = wsh.CreateShortcut(dFile.Path)\n"
+        "        If LCase(Trim(sc.TargetPath)) = LCase(Trim(oldPath)) Then sc.TargetPath = targetNewPath: sc.Save\n"
+        "    End If\n"
+        "Next\n"
+        "On Error GoTo 0\n\n"
+        "If Not silentRun Then\n"
+        "    MsgBox \"Upgrade completed successfully!\" & vbCrLf & vbCrLf & _\n"
+        "           \"New Version Ready: \" & fso.GetFileName(targetNewPath) & vbCrLf & _\n"
+        "           \"Safety Backup: \" & backupPath & vbCrLf & _\n"
+        "           \"Migration Status: \" & Replace(Replace(stTxt, vbCr, \"\"), vbLf, \"\") & vbCrLf & vbCrLf & _\n"
+        "           \"Click OK to open the new workbook and log in.\", vbInformation, \"BuildX Auto-Upgrade Complete\"\n"
+        "    Dim xlVis: Set xlVis = CreateObject(\"Excel.Application\")\n"
+        "    xlVis.Visible = True: xlVis.Workbooks.Open targetNewPath\n"
+        "End If\n"
+    )
+    runner_export.write_bytes(runner_vbs_src.replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-8"))
+
     bundle_files = [
         rel_xlsm,
         latest_json_path,
@@ -25379,6 +25960,7 @@ def export_release_package(base_dir: Path, src_final_path: Path, sheet_pass: str
         release_dir / "BuildX_Customer_Import_Sample.csv",
         release_dir / "BuildX_Vehicle_Import_Sample.csv",
         release_dir / "BuildX_Product_Import_Sample.csv",
+        runner_export,
     ]
     sha_lines: list[str] = []
     for src_art in bundle_files:
@@ -25596,7 +26178,10 @@ def build_final_workbook(base_dir: Path) -> int:
                 break
         if comp_ctrl is not None and comp_ctrl.Enabled:
             comp_ctrl.Execute()
-            time.sleep(0.5)
+            for _ in range(24):
+                time.sleep(0.25)
+                if not comp_ctrl.Enabled:
+                    break
         if comp_ctrl is not None and comp_ctrl.Enabled:
             raise RuntimeError("VBE Compile VBAProject did not complete cleanly (Id=578 still enabled).")
         vbe.MainWindow.Visible = False

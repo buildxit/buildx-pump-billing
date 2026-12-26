@@ -1,15 +1,15 @@
 {
-  "version": "v2.4.10",
-  "filename": "BuildX_Pump_Manager_v2.4.10_RELEASE.xlsm",
+  "version": "v2.4.11",
+  "filename": "BuildX_Pump_Manager_v2.4.11_RELEASE.xlsm",
   "released_at": "2026-12-25",
   "product": "BuildX Pump Manager",
   "tagline": "The Smarter Way to Manage Your Fuel Business.",
   "subtitle": "Complete Filling Station Management.",
   "station": "M/S. SARKER BROTHERS FILLING STATION",
-  "download_url": "https://github.com/buildxit/buildx-pump-billing/releases/download/v2.4.10/BuildX_Pump_Manager_v2.4.10_RELEASE.xlsm",
-  "sha256": "85b8a8018a9204252a2c3cf2fa3fd2c511dc48e82248ef012b2527d7ceddcc37",
+  "download_url": "https://github.com/buildxit/buildx-pump-billing/releases/download/v2.4.11/BuildX_Pump_Manager_v2.4.11_RELEASE.xlsm",
+  "sha256": "02285d46573354cf39d3f5eb45a771347e2ddbbf58f4f26474f1f3768a389bb4",
   "changelog": [
-    "v2.4.10 Atomic Auto-Upgrade, 12pt Sidebar & Privacy Polish Release: Upgraded Update_Runner.vbs + SilentUpgradeFromPreviousWorkbook for atomic one-file auto-upgrades (creates verified PreUpdate backup, closes old workbook, migrates all Business Setup, Logos, Masters, Bills, Indents & Users headlessly, deletes old file from main folder, cleans Updates\\ staging, updates Desktop shortcut, and launches new version).",
+    "v2.4.11 Bill Details & Topsheet, Migration & Performance Release: Renamed sidebar menu to '06 Bill Details & Topsheet' (12pt clean fit + topbar overlap fix), added 3 distinct report modes on 04_Topsheet (Date-Wise Details, Vehicle-Wise Details, Vehicle-Wise Summary Topsheet w/ dynamic Qty>0 products & Credit Memo-style Signatory), fixed Settings Signatory & header-mapped multi-user/matrix migration, added fast in-memory arrays + badge caching + PrintCommunication=False batching, fast classic Print Preview (safe Close Print Preview back to software view), and multi-page PrintTitleRows + 'Page &P of &N' footers.",
     "Upgraded persistent left sidebar across all sheets to crisp 12pt menu buttons, added live logged-in User Badge + Logout button, and added a matching Check Update button directly below Backup Now.",
     "Hidden raw Update Manifest URL in Settings (Row 27 hidden & formula-hidden while keeping Settings!F27 active internally) and in Update Center (frmUpdateCenter).",
     "Removed software version tag from printable Credit Memo footer ('Thank you for your business with <Business Name>') and stripped trailing version tags from imported Bill Footer Notes."

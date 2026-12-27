@@ -46,10 +46,11 @@ BUILDX_DEV_WHATSAPP_URL = "https://wa.me/8801711370852"
 SOFTWARE_NAME = BUILDX_PRODUCT_NAME
 SOFTWARE_TAGLINE = "The Smarter Way to Manage Your Fuel Business."
 SOFTWARE_SUBTITLE = "Complete Filling Station Management."
-APP_VERSION = "v2.4.13"
+APP_VERSION = "v2.4.14"
 RELEASE_DATE = "2026-12-27"
 BUILD_CHANNEL = "Production / Neumorphic 3D"
 VERSION_HISTORY = (
+    ("v2.4.14", "2026-12-27", "CRITICAL Migration & Runner Hardening: MigrateFromOldWorkbookCore now returns Boolean + outErrMsg so SilentUpgradeFromPreviousWorkbook fails loudly (ERR|, no save) on any error, missing 06_Bill_Register, or reconciliation mismatch; like-for-like component reconciliation across Bills (Subtotal+VAT+IT-Less+Rounding), Payments (count+Paid+IT), Customers (count), and Bill Items (count); synced embedded & exported Update_Runner.vbs with pre-swap openability check (Worksheets>=18) and post-move swap verification."),
     ("v2.4.13", "2026-12-27", "A2Z Audit Hardening: Fixed RELEASE 06_Bill_Register Col M VAT formula loss, propagated Rounding Mode (+N(W)) to Register/Due/Ledger, added Migration Less/Bill Period/V/W copy + fail-loudly count/net verification, preserved buildx Admin password on upgrade, fixed >93-indent AD/AF collision, added Paid bill Admin lock w/ Audit Log, IT deduction & Discount caps, customer-switch staging clear, amount-aware Topsheet cache key, 1-page Ledger FitToPagesTall, and SafeSetEnableEvents nesting counter."),
     ("v2.4.12", "2026-12-26", "Executive 04_Topsheet header with 4-tile KPI ribbon (VEHICLES, TOTAL INDENTS, TOTAL MEMOS, TOTAL PAYABLE), Single-Vehicle filter & print in Vehicle-Wise Details (auto-reset + sanitized PDF filename), conditional Supply Range for cross-month/spillover memos (hidden on regular same-month bills), soft >60-day/future Indent_Date warning, and full Bill_Period + Bill_ID reconciliation."),
     ("v2.4.11", "2026-12-25", "Renamed sidebar to '06 Bill Details & Topsheet' (12pt clean fit + topbar overlap fix), upgraded 04_Topsheet to 3 distinct report modes (Date-Wise Details, Vehicle-Wise Details, Vehicle-Wise Summary Topsheet w/ dynamic Qty>0 products & Credit Memo-style Signatory), fixed Settings Signatory & header-mapped multi-user/matrix migration, added fast in-memory arrays + badge caching + PrintCommunication=False batching, fast classic Print Preview (safe Close Print Preview back to software view), and multi-page PrintTitleRows + 'Page &P of &N' footers."),
@@ -8135,7 +8136,7 @@ End Sub
 
 MOD_BACKUP_VERSION_VBA = r'''Option Explicit
 
-Public Const APP_VERSION As String = "v2.4.13"
+Public Const APP_VERSION As String = "v2.4.14"
 Public Const RELEASE_DATE As String = "2026-12-27"
 Public Const BUILD_CHANNEL As String = "Production / Neumorphic 3D"
 Public Const SUPPORT_WHATSAPP As String = "01711-370852"
@@ -9606,7 +9607,12 @@ Public Sub SilentUpgradeFromPreviousWorkbook(ByVal oldBackupPath As String, ByVa
     modSecurity.gIsLoggedIn = True
 
     gLastMigSummary = ""
-    MigrateFromOldWorkbookCore oldBackupPath, True
+    Dim migErr As String
+    migErr = ""
+    If Not MigrateFromOldWorkbookCore(oldBackupPath, True, migErr) Then
+        If Trim(migErr) = "" Then migErr = "Migration aborted without details."
+        Err.Raise vbObjectError + 5300, "SilentUpgradeFromPreviousWorkbook", migErr
+    End If
 
     modSecurity.gCurrentUser = prevUser
     modSecurity.gCurrentRole = prevRole
@@ -9649,31 +9655,42 @@ ErrHandler:
 End Sub
 
 Public Sub MigrateFromOldWorkbook()
-    MigrateFromOldWorkbookCore "", False
+    Dim mErr As String
+    MigrateFromOldWorkbookCore "", False, mErr
 End Sub
 
-Private Sub MigrateFromOldWorkbookCore(ByVal explicitOldPath As String, ByVal silentMode As Boolean)
+Private Function MigrateFromOldWorkbookCore(ByVal explicitOldPath As String, ByVal silentMode As Boolean, Optional ByRef outErrMsg As String = "") As Boolean
     On Error GoTo ErrHandler
+    MigrateFromOldWorkbookCore = False
+    outErrMsg = ""
     If StrComp(Trim(modSecurity.gCurrentRole), "Cashier", vbTextCompare) = 0 Then
+        outErrMsg = "Access Denied: Cashier role cannot run workbook version migration."
         If Not silentMode Then
-            MsgBox "Access Denied: Cashier role cannot run workbook version migration.", vbExclamation, "Access Control"
+            MsgBox outErrMsg, vbExclamation, "Access Control"
         End If
         modSecurity.LogAudit "Migration", "ACCESS_DENIED_MIGRATION", "Blocked migration attempt for Cashier role"
-        Exit Sub
+        Exit Function
     End If
-    If Not (modSecurity.HasPermission("Can_Settings", Not silentMode) Or StrComp(Trim(modSecurity.gCurrentRole), "Admin", vbTextCompare) = 0) Then Exit Sub
+    If Not (modSecurity.HasPermission("Can_Settings", Not silentMode) Or StrComp(Trim(modSecurity.gCurrentRole), "Admin", vbTextCompare) = 0) Then
+        outErrMsg = "Access Denied: Settings or Admin permission required for migration."
+        Exit Function
+    End If
 
     If ThisWorkbook.Path = "" Then
+        outErrMsg = "Target workbook must be saved locally before migrating data."
         If Not silentMode Then
-            MsgBox "Please save this workbook locally before migrating data.", vbExclamation, "Safe Data Migration"
+            MsgBox outErrMsg, vbExclamation, "Safe Data Migration"
         End If
-        Exit Sub
+        Exit Function
     End If
 
     If Trim(explicitOldPath) = "" And Not silentMode Then
         If MsgBox("Safe Data Migration imports historical records (Customers & B/F, Products, Vehicles, Bills, Line Items, Payments, Daily Sales, Users & Audit Logs) from an older workbook without overwriting new formulas or UI layout." & vbCrLf & vbCrLf & _
                   "A safety backup of the current workbook will be created first. Continue?", _
-                  vbYesNo + vbQuestion, "Safe Data Migration") <> vbYes Then Exit Sub
+                  vbYesNo + vbQuestion, "Safe Data Migration") <> vbYes Then
+            outErrMsg = "Cancelled by user."
+            Exit Function
+        End If
     End If
 
     ' 1. Automatic Safety Backup first (keep newest 15 snapshots)
@@ -9697,18 +9714,26 @@ Private Sub MigrateFromOldWorkbookCore(ByVal explicitOldPath As String, ByVal si
             .AllowMultiSelect = False
             .Filters.Clear
             .Filters.Add "Excel Workbooks", "*.xlsm; *.xlsb; *.xlsx"
-            If .Show <> -1 Then Exit Sub
+            If .Show <> -1 Then
+                outErrMsg = "No source workbook selected."
+                Exit Function
+            End If
         End With
         srcPath = Trim(fd.SelectedItems(1))
     End If
-    If srcPath = "" Then Exit Sub
+    If srcPath = "" Then
+        outErrMsg = "Source workbook path is empty."
+        Exit Function
+    End If
     If Dir(srcPath) = "" Then
-        If Not silentMode Then MsgBox "Selected previous workbook was not found:" & vbCrLf & srcPath, vbExclamation, "Safe Data Migration"
-        Exit Sub
+        outErrMsg = "Selected previous workbook was not found: " & srcPath
+        If Not silentMode Then MsgBox outErrMsg, vbExclamation, "Safe Data Migration"
+        Exit Function
     End If
     If StrComp(srcPath, ThisWorkbook.FullName, vbTextCompare) = 0 Then
-        If Not silentMode Then MsgBox "Please select an older source workbook, not the currently open file.", vbExclamation, "Safe Data Migration"
-        Exit Sub
+        outErrMsg = "Please select an older source workbook, not the currently open file."
+        If Not silentMode Then MsgBox outErrMsg, vbExclamation, "Safe Data Migration"
+        Exit Function
     End If
 
     Dim prevScreen As Boolean, prevAlerts As Boolean, prevEvents As Boolean
@@ -9751,25 +9776,91 @@ Private Sub MigrateFromOldWorkbookCore(ByVal explicitOldPath As String, ByVal si
     Dim cOwn As Long
     cOwn = MigrateOwnerAccounts(srcWb, ThisWorkbook)
 
-    ' Capture source bill count & net total BEFORE closing srcWb for fail-loudly reconciliation
-    Dim srcBillCntChk As Long, srcNetSumChk As Double
-    srcBillCntChk = 0: srcNetSumChk = 0#
-    If SheetExistsInWb(srcWb, "06_Bill_Register") Then
-        Dim wsSrcRChk As Worksheet, srcOffChk As Long, hdrSrcChk As Long, lrSrcChk As Long, rChkS As Long
-        Set wsSrcRChk = srcWb.Worksheets("06_Bill_Register")
-        srcOffChk = 0
-        hdrSrcChk = FindHeaderRow(wsSrcRChk, 1, "Memo No", 12)
-        If hdrSrcChk = 0 Then
-            hdrSrcChk = FindHeaderRow(wsSrcRChk, 4, "Memo No", 12)
-            If hdrSrcChk > 0 Then srcOffChk = 3
+    ' Require 06_Bill_Register in source workbook (fail loudly immediately if missing)
+    If Not SheetExistsInWb(srcWb, "06_Bill_Register") Then
+        Err.Raise vbObjectError + 5303, "MigrateFromOldWorkbookCore", "Missing source 06_Bill_Register"
+    End If
+
+    ' Capture like-for-like source counts & component totals BEFORE closing srcWb
+    Dim srcBillCntChk As Long, srcCompNetChk As Double
+    Dim srcPayCntChk As Long, srcPayAmtChk As Double, srcPayITChk As Double
+    Dim srcCustCntChk As Long, srcItemCntChk As Long
+    srcBillCntChk = 0: srcCompNetChk = 0#
+    srcPayCntChk = 0: srcPayAmtChk = 0#: srcPayITChk = 0#
+    srcCustCntChk = 0: srcItemCntChk = 0
+
+    Dim wsSrcRChk As Worksheet, srcOffChk As Long, hdrSrcChk As Long, lrSrcChk As Long, rChkS As Long
+    Set wsSrcRChk = srcWb.Worksheets("06_Bill_Register")
+    srcOffChk = 0
+    hdrSrcChk = FindHeaderRow(wsSrcRChk, 1, "Memo No", 12)
+    If hdrSrcChk = 0 Then
+        hdrSrcChk = FindHeaderRow(wsSrcRChk, 4, "Memo No", 12)
+        If hdrSrcChk > 0 Then srcOffChk = 3
+    End If
+    If hdrSrcChk > 0 Then
+        lrSrcChk = wsSrcRChk.Cells(wsSrcRChk.Rows.Count, 1 + srcOffChk).End(xlUp).Row
+        For rChkS = hdrSrcChk + 1 To lrSrcChk
+            If Trim(CStr(wsSrcRChk.Cells(rChkS, 1 + srcOffChk).Value & "")) <> "" Then
+                srcBillCntChk = srcBillCntChk + 1
+                Dim sSub As Double, sVatPct As Double, sItPct As Double, sLess As Double, sRndW As Double
+                sSub = Val(wsSrcRChk.Cells(rChkS, 8 + srcOffChk).Value)
+                sVatPct = Val(wsSrcRChk.Cells(rChkS, 9 + srcOffChk).Value)
+                sItPct = Val(wsSrcRChk.Cells(rChkS, 12 + srcOffChk).Value)
+                sLess = Val(wsSrcRChk.Cells(rChkS, 17 + srcOffChk).Value)
+                sRndW = Val(wsSrcRChk.Cells(rChkS, 20 + srcOffChk).Value)
+                If sLess < 0# Then sLess = 0#
+                srcCompNetChk = srcCompNetChk + Application.WorksheetFunction.Round( _
+                    Application.WorksheetFunction.Max(0, sSub + Application.WorksheetFunction.Round(sSub * sVatPct, 2) + _
+                    Application.WorksheetFunction.Round(sSub * sItPct, 2) - sLess + sRndW), 2)
+            End If
+        Next rChkS
+    End If
+
+    If SheetExistsInWb(srcWb, "11_Payment_Register") Then
+        Dim tblPSrc As ListObject
+        On Error Resume Next
+        Set tblPSrc = srcWb.Worksheets("11_Payment_Register").ListObjects("tblPayments")
+        On Error GoTo ErrHandler
+        If Not tblPSrc Is Nothing Then
+            If Not tblPSrc.DataBodyRange Is Nothing Then
+                For rChkS = 1 To tblPSrc.DataBodyRange.Rows.Count
+                    If Trim(CStr(tblPSrc.DataBodyRange.Cells(rChkS, 1).Value & "")) <> "" Then
+                        srcPayCntChk = srcPayCntChk + 1
+                        srcPayAmtChk = srcPayAmtChk + Val(tblPSrc.DataBodyRange.Cells(rChkS, 9).Value)
+                        If tblPSrc.ListColumns.Count >= 11 Then srcPayITChk = srcPayITChk + Val(tblPSrc.DataBodyRange.Cells(rChkS, 11).Value)
+                    End If
+                Next rChkS
+            End If
         End If
-        If hdrSrcChk > 0 Then
-            lrSrcChk = wsSrcRChk.Cells(wsSrcRChk.Rows.Count, 1 + srcOffChk).End(xlUp).Row
-            For rChkS = hdrSrcChk + 1 To lrSrcChk
-                If Trim(CStr(wsSrcRChk.Cells(rChkS, 1 + srcOffChk).Value & "")) <> "" Then
-                    srcBillCntChk = srcBillCntChk + 1
-                    srcNetSumChk = srcNetSumChk + Val(wsSrcRChk.Cells(rChkS, 11 + srcOffChk).Value)
-                End If
+    End If
+
+    If SheetExistsInWb(srcWb, "08_Customer_Master") Then
+        Dim tblCSrc As ListObject
+        On Error Resume Next
+        Set tblCSrc = srcWb.Worksheets("08_Customer_Master").ListObjects("tblCustomers")
+        On Error GoTo ErrHandler
+        If Not tblCSrc Is Nothing Then
+            If Not tblCSrc.DataBodyRange Is Nothing Then
+                For rChkS = 1 To tblCSrc.DataBodyRange.Rows.Count
+                    If Trim(CStr(tblCSrc.DataBodyRange.Cells(rChkS, 1).Value & "")) <> "" Then srcCustCntChk = srcCustCntChk + 1
+                Next rChkS
+            End If
+        End If
+    End If
+
+    If SheetExistsInWb(srcWb, "07_Bill_Items_DB") Then
+        Dim wsSrcIChk As Worksheet, iOffChk As Long, hdrISrc As Long, lrISrc As Long
+        Set wsSrcIChk = srcWb.Worksheets("07_Bill_Items_DB")
+        iOffChk = 0
+        hdrISrc = FindHeaderRow(wsSrcIChk, 1, "Memo No", 12)
+        If hdrISrc = 0 Then
+            hdrISrc = FindHeaderRow(wsSrcIChk, 4, "Memo No", 12)
+            If hdrISrc > 0 Then iOffChk = 3
+        End If
+        If hdrISrc > 0 Then
+            lrISrc = wsSrcIChk.Cells(wsSrcIChk.Rows.Count, 2 + iOffChk).End(xlUp).Row
+            For rChkS = hdrISrc + 1 To lrISrc
+                If Trim(CStr(wsSrcIChk.Cells(rChkS, 2 + iOffChk).Value & "")) <> "" Then srcItemCntChk = srcItemCntChk + 1
             Next rChkS
         End If
     End If
@@ -9781,7 +9872,7 @@ Private Sub MigrateFromOldWorkbookCore(ByVal explicitOldPath As String, ByVal si
     Application.Calculation = xlCalculationAutomatic
     Application.CalculateFull
 
-    ' Fail loudly if target bill count or net total does not reconcile with source
+    ' Like-for-like reconciliation across Bills (component net), Payments, Customers & Bill Items
     Dim tgtBillCntChk As Long, tgtNetSumChk As Double, wsTgtRChk As Worksheet, lrTgtChk As Long, rChkT As Long
     Set wsTgtRChk = ThisWorkbook.Worksheets("06_Bill_Register")
     tgtBillCntChk = 0: tgtNetSumChk = 0#
@@ -9794,10 +9885,55 @@ Private Sub MigrateFromOldWorkbookCore(ByVal explicitOldPath As String, ByVal si
             End If
         Next rChkT
     End If
-    If srcBillCntChk > 0 And (tgtBillCntChk < srcBillCntChk Or Abs(tgtNetSumChk - srcNetSumChk) > 0.05#) Then
+    If srcBillCntChk > 0 And (tgtBillCntChk < srcBillCntChk Or Abs(tgtNetSumChk - srcCompNetChk) > 0.05#) Then
         Err.Raise vbObjectError + 5302, "MigrateFromOldWorkbookCore", _
-            "Migration reconciliation failed! Source Bills=" & srcBillCntChk & " Net=" & Format(srcNetSumChk, "0.00") & _
+            "Bills reconciliation failed! Source Bills=" & srcBillCntChk & " CompNet=" & Format(srcCompNetChk, "0.00") & _
             " vs Target Bills=" & tgtBillCntChk & " Net=" & Format(tgtNetSumChk, "0.00") & "."
+    End If
+
+    Dim tgtPayCntChk As Long, tgtPayAmtChk As Double, tgtPayITChk As Double, tblPTgt As ListObject
+    tgtPayCntChk = 0: tgtPayAmtChk = 0#: tgtPayITChk = 0#
+    Set tblPTgt = ThisWorkbook.Worksheets("11_Payment_Register").ListObjects("tblPayments")
+    If Not tblPTgt.DataBodyRange Is Nothing Then
+        For rChkT = 1 To tblPTgt.DataBodyRange.Rows.Count
+            If Trim(CStr(tblPTgt.DataBodyRange.Cells(rChkT, 1).Value & "")) <> "" Then
+                tgtPayCntChk = tgtPayCntChk + 1
+                tgtPayAmtChk = tgtPayAmtChk + Val(tblPTgt.DataBodyRange.Cells(rChkT, 9).Value)
+                If tblPTgt.ListColumns.Count >= 11 Then tgtPayITChk = tgtPayITChk + Val(tblPTgt.DataBodyRange.Cells(rChkT, 11).Value)
+            End If
+        Next rChkT
+    End If
+    If srcPayCntChk > 0 And (tgtPayCntChk < srcPayCntChk Or Abs(tgtPayAmtChk - srcPayAmtChk) > 0.05# Or Abs(tgtPayITChk - srcPayITChk) > 0.05#) Then
+        Err.Raise vbObjectError + 5304, "MigrateFromOldWorkbookCore", _
+            "Payments reconciliation failed! Source Cnt=" & srcPayCntChk & " Amt=" & Format(srcPayAmtChk, "0.00") & " IT=" & Format(srcPayITChk, "0.00") & _
+            " vs Target Cnt=" & tgtPayCntChk & " Amt=" & Format(tgtPayAmtChk, "0.00") & " IT=" & Format(tgtPayITChk, "0.00") & "."
+    End If
+
+    Dim tgtCustCntChk As Long, tblCTgt As ListObject
+    tgtCustCntChk = 0
+    Set tblCTgt = ThisWorkbook.Worksheets("08_Customer_Master").ListObjects("tblCustomers")
+    If Not tblCTgt.DataBodyRange Is Nothing Then
+        For rChkT = 1 To tblCTgt.DataBodyRange.Rows.Count
+            If Trim(CStr(tblCTgt.DataBodyRange.Cells(rChkT, 1).Value & "")) <> "" Then tgtCustCntChk = tgtCustCntChk + 1
+        Next rChkT
+    End If
+    If srcCustCntChk > 0 And tgtCustCntChk < srcCustCntChk Then
+        Err.Raise vbObjectError + 5305, "MigrateFromOldWorkbookCore", _
+            "Customers reconciliation failed! Source=" & srcCustCntChk & " vs Target=" & tgtCustCntChk & "."
+    End If
+
+    Dim tgtItemCntChk As Long, wsTgtIChk As Worksheet, lrITgt As Long
+    tgtItemCntChk = 0
+    Set wsTgtIChk = ThisWorkbook.Worksheets("07_Bill_Items_DB")
+    lrITgt = wsTgtIChk.Cells(wsTgtIChk.Rows.Count, "E").End(xlUp).Row
+    If lrITgt >= 7 Then
+        For rChkT = 7 To lrITgt
+            If Trim(CStr(wsTgtIChk.Cells(rChkT, "E").Value & "")) <> "" Then tgtItemCntChk = tgtItemCntChk + 1
+        Next rChkT
+    End If
+    If srcItemCntChk > 0 And tgtItemCntChk < srcItemCntChk Then
+        Err.Raise vbObjectError + 5306, "MigrateFromOldWorkbookCore", _
+            "Bill Items reconciliation failed! Source=" & srcItemCntChk & " vs Target=" & tgtItemCntChk & "."
     End If
 
     On Error Resume Next
@@ -9855,9 +9991,15 @@ Private Sub MigrateFromOldWorkbookCore(ByVal explicitOldPath As String, ByVal si
                "  - Audit Log Entries: " & cAudit & warnLine, _
                vbInformation, "Safe Data Migration Complete"
     End If
-    Exit Sub
+    MigrateFromOldWorkbookCore = True
+    Exit Function
 
 ErrHandler:
+    Dim capErrNum As Long, capErrDesc As String
+    capErrNum = Err.Number
+    capErrDesc = Err.Description
+    outErrMsg = capErrDesc
+    MigrateFromOldWorkbookCore = False
     On Error Resume Next
     If Not srcWb Is Nothing Then
         srcWb.Close SaveChanges:=False
@@ -9873,9 +10015,9 @@ ErrHandler:
         ProtectTargetSheet wsAny
     Next wsAny
     If Not silentMode Then
-        MsgBox "Migration error (" & Err.Number & "): " & Err.Description, vbCritical, "Safe Data Migration"
+        MsgBox "Migration error (" & capErrNum & "): " & capErrDesc, vbCritical, "Safe Data Migration"
     End If
-End Sub
+End Function
 
 Private Function ExtractJsonValue(ByVal jsonText As String, ByVal keyName As String) As String
     On Error GoTo ErrHandler
@@ -10484,10 +10626,28 @@ Private Function CreateUpdateRunnerVbs(ByVal updatesDir As String, ByVal targetX
          "End If" & vbCrLf & _
          "If fso.GetFile(tmpTarget).Size <> stagedSize Then" & vbCrLf & _
          "    On Error GoTo 0: FailSafe ""StepD_SizeTmp"", ""Target temp file size mismatch."", oldPath, backupPath, tmpTarget" & vbCrLf & _
+         "End If" & vbCrLf
+    sb = sb & "Dim xlChk, wbChk, chkCnt: chkCnt = 0" & vbCrLf & _
+         "Set xlChk = CreateObject(""Excel.Application"")" & vbCrLf & _
+         "If Err.Number <> 0 Or xlChk Is Nothing Then On Error GoTo 0: FailSafe ""StepD_OpenChk"", ""Could not start Excel to verify replacement workbook."", oldPath, backupPath, tmpTarget" & vbCrLf & _
+         "xlChk.Visible = False: xlChk.DisplayAlerts = False: xlChk.EnableEvents = False: xlChk.AutomationSecurity = 3" & vbCrLf & _
+         "Set wbChk = xlChk.Workbooks.Open(tmpTarget, 0, True)" & vbCrLf & _
+         "If Err.Number <> 0 Or wbChk Is Nothing Then" & vbCrLf & _
+         "    Dim chkErr: chkErr = Err.Description: xlChk.Quit: On Error GoTo 0" & vbCrLf & _
+         "    FailSafe ""StepD_OpenChk"", ""Replacement workbook failed openability check: "" & chkErr, oldPath, backupPath, tmpTarget" & vbCrLf & _
          "End If" & vbCrLf & _
-         "If LCase(targetNewPath) = LCase(oldPath) Then" & vbCrLf & _
-         "    If fso.FileExists(oldPath) Then fso.DeleteFile oldPath, True" & vbCrLf & _
-         "    fso.MoveFile tmpTarget, targetNewPath" & vbCrLf
+         "chkCnt = wbChk.Worksheets.Count: wbChk.Close False: xlChk.Quit: Set wbChk = Nothing: Set xlChk = Nothing" & vbCrLf & _
+         "If chkCnt < 18 Then On Error GoTo 0: FailSafe ""StepD_SheetCnt"", ""Replacement workbook sheet count check failed ("" & chkCnt & "")."", oldPath, backupPath, tmpTarget" & vbCrLf & _
+         "LogLine ""StepD_OpenChk_OK | sheets="" & chkCnt" & vbCrLf
+    sb = sb & "If LCase(targetNewPath) = LCase(oldPath) Then" & vbCrLf & _
+         "    If fso.FileExists(oldPath) Then" & vbCrLf & _
+         "        Err.Clear: fso.DeleteFile oldPath, True" & vbCrLf & _
+         "        If Err.Number <> 0 Then On Error GoTo 0: FailSafe ""StepD_SwapDel"", ""Could not replace old workbook: "" & Err.Description, oldPath, backupPath, tmpTarget" & vbCrLf & _
+         "    End If" & vbCrLf & _
+         "    Err.Clear: fso.MoveFile tmpTarget, targetNewPath" & vbCrLf & _
+         "    If Err.Number <> 0 Or Not fso.FileExists(targetNewPath) Or fso.GetFile(targetNewPath).Size <> stagedSize Then" & vbCrLf & _
+         "        On Error GoTo 0: FailSafe ""StepD_SwapMove"", ""Failed moving verified workbook into place."", oldPath, backupPath, tmpTarget" & vbCrLf & _
+         "    End If" & vbCrLf
     sb = sb & "Else" & vbCrLf & _
          "    If fso.FileExists(targetNewPath) Then fso.DeleteFile targetNewPath, True" & vbCrLf & _
          "    fso.MoveFile tmpTarget, targetNewPath" & vbCrLf & _
@@ -28619,8 +28779,14 @@ def export_release_package(base_dir: Path, src_final_path: Path, sheet_pass: str
         "If chkCnt < 18 Then On Error GoTo 0: FailSafe \"StepD_SheetCnt\", \"Replacement workbook sheet count check failed (\" & chkCnt & \").\", oldPath, backupPath, tmpTarget\n"
         "LogLine \"StepD_OpenChk_OK | sheets=\" & chkCnt\n"
         "If LCase(targetNewPath) = LCase(oldPath) Then\n"
-        "    If fso.FileExists(oldPath) Then fso.DeleteFile oldPath, True\n"
-        "    fso.MoveFile tmpTarget, targetNewPath\n"
+        "    If fso.FileExists(oldPath) Then\n"
+        "        Err.Clear: fso.DeleteFile oldPath, True\n"
+        "        If Err.Number <> 0 Then On Error GoTo 0: FailSafe \"StepD_SwapDel\", \"Could not replace old workbook: \" & Err.Description, oldPath, backupPath, tmpTarget\n"
+        "    End If\n"
+        "    Err.Clear: fso.MoveFile tmpTarget, targetNewPath\n"
+        "    If Err.Number <> 0 Or Not fso.FileExists(targetNewPath) Or fso.GetFile(targetNewPath).Size <> stagedSize Then\n"
+        "        On Error GoTo 0: FailSafe \"StepD_SwapMove\", \"Failed moving verified workbook into place.\", oldPath, backupPath, tmpTarget\n"
+        "    End If\n"
         "Else\n"
         "    If fso.FileExists(targetNewPath) Then fso.DeleteFile targetNewPath, True\n"
         "    fso.MoveFile tmpTarget, targetNewPath\n"

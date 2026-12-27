@@ -46,10 +46,11 @@ BUILDX_DEV_WHATSAPP_URL = "https://wa.me/8801711370852"
 SOFTWARE_NAME = BUILDX_PRODUCT_NAME
 SOFTWARE_TAGLINE = "The Smarter Way to Manage Your Fuel Business."
 SOFTWARE_SUBTITLE = "Complete Filling Station Management."
-APP_VERSION = "v2.4.15"
+APP_VERSION = "v2.4.16"
 RELEASE_DATE = "2026-12-27"
 BUILD_CHANNEL = "Production / Neumorphic 3D"
 VERSION_HISTORY = (
+    ("v2.4.16", "2026-12-27", "HIGH IT Rule & Unified B/F Cutoff Date: Added labelled Settings 'B/F Cutoff Date' input cell (F39 post-shift, help text separated in G39:I39) and centralized GetOpeningBFCutoffDate enforced identically on BOTH bills and payments across RefreshDueReport, GenerateCustomerLedger, and GetCustomerCurrentDue (zero double-count/mismatch); added centralized ValidateCustomerITDeduction capping IT at remaining billed IT AND preventing IT deduction on zero-net/discounted bills from creating customer advances."),
     ("v2.4.15", "2026-12-27", "HIGH Merge & Discount Hardening: MergeItemsIntoExistingBill now enforces Paid bill lock (non-Admin blocked, Admin override logged in Audit Log), propagates memo Less (R43) and Rounding_Diff into 06_Bill_Register T/V/W with live M/P/U/N formulas, excludes Paid bills from non-Admin FindSameMonthBills, closes zero-gross discount bypass (Less <= Gross even when Gross=0), protects 0%/0% bills during merge VAT/IT check, and captures Err.Description before On Error Resume Next in SilentUpgradeFromPreviousWorkbook."),
     ("v2.4.14", "2026-12-27", "CRITICAL Migration & Runner Hardening: MigrateFromOldWorkbookCore now returns Boolean + outErrMsg so SilentUpgradeFromPreviousWorkbook fails loudly (ERR|, no save) on any error, missing 06_Bill_Register, or reconciliation mismatch; like-for-like component reconciliation across Bills (Subtotal+VAT+IT-Less+Rounding), Payments (count+Paid+IT), Customers (count), and Bill Items (count); synced embedded & exported Update_Runner.vbs with pre-swap openability check (Worksheets>=18) and post-move swap verification."),
     ("v2.4.13", "2026-12-27", "A2Z Audit Hardening: Fixed RELEASE 06_Bill_Register Col M VAT formula loss, propagated Rounding Mode (+N(W)) to Register/Due/Ledger, added Migration Less/Bill Period/V/W copy + fail-loudly count/net verification, preserved buildx Admin password on upgrade, fixed >93-indent AD/AF collision, added Paid bill Admin lock w/ Audit Log, IT deduction & Discount caps, customer-switch staging clear, amount-aware Topsheet cache key, 1-page Ledger FitToPagesTall, and SafeSetEnableEvents nesting counter."),
@@ -8192,7 +8193,7 @@ End Sub
 
 MOD_BACKUP_VERSION_VBA = r'''Option Explicit
 
-Public Const APP_VERSION As String = "v2.4.15"
+Public Const APP_VERSION As String = "v2.4.16"
 Public Const RELEASE_DATE As String = "2026-12-27"
 Public Const BUILD_CHANNEL As String = "Production / Neumorphic 3D"
 Public Const SUPPORT_WHATSAPP As String = "01711-370852"
@@ -16861,6 +16862,86 @@ ErrHandler:
     GetCustomerMasterInfo = False
 End Function
 
+Public Function GetOpeningBFCutoffDate(ByRef outDt As Date) As Boolean
+    On Error Resume Next
+    GetOpeningBFCutoffDate = False
+    Dim v As Variant
+    v = ThisWorkbook.Worksheets("Settings").Range("F52").Value
+    If IsDate(v) Then
+        outDt = CDate(v)
+        GetOpeningBFCutoffDate = True
+    End If
+End Function
+
+Public Function ValidateCustomerITDeduction(ByVal custIdStr As String, ByVal newPayAmt As Double, ByVal newItDed As Double, Optional ByRef outErr As String = "") As Boolean
+    On Error GoTo ErrH
+    ValidateCustomerITDeduction = True
+    outErr = ""
+    If newItDed <= 0# Then Exit Function
+
+    Dim cleanCid As String
+    cleanCid = Trim(custIdStr)
+    If cleanCid = "" Then
+        ValidateCustomerITDeduction = False
+        outErr = "Customer ID is required for IT deduction validation."
+        Exit Function
+    End If
+
+    Dim hasCut As Boolean, cutDt As Date
+    hasCut = GetOpeningBFCutoffDate(cutDt)
+
+    Dim wsRegIT As Worksheet, lrRegIT As Long, rrIT As Long, billedIT As Double, prevIT As Double
+    Set wsRegIT = ThisWorkbook.Worksheets("06_Bill_Register")
+    billedIT = 0#: prevIT = 0#
+    lrRegIT = wsRegIT.Cells(wsRegIT.Rows.Count, "D").End(xlUp).Row
+    If lrRegIT >= 7 Then
+        For rrIT = 7 To lrRegIT
+            If StrComp(Trim(CStr(wsRegIT.Cells(rrIT, "G").Value & "")), cleanCid, vbTextCompare) = 0 Then
+                Dim skipBIT As Boolean: skipBIT = False
+                If hasCut And IsDate(wsRegIT.Cells(rrIT, "E").Value) Then
+                    If CDate(wsRegIT.Cells(rrIT, "E").Value) <= cutDt Then skipBIT = True
+                End If
+                If Not skipBIT Then billedIT = billedIT + Val(wsRegIT.Cells(rrIT, "P").Value)
+            End If
+        Next rrIT
+    End If
+
+    Dim tblPayIT As ListObject, rpIT As Long
+    Set tblPayIT = ThisWorkbook.Worksheets("11_Payment_Register").ListObjects("tblPayments")
+    If Not tblPayIT.DataBodyRange Is Nothing And tblPayIT.ListColumns.Count >= 11 Then
+        For rpIT = 1 To tblPayIT.DataBodyRange.Rows.Count
+            If StrComp(Trim(CStr(tblPayIT.DataBodyRange.Cells(rpIT, 3).Value & "")), cleanCid, vbTextCompare) = 0 Then
+                Dim skipPIT As Boolean: skipPIT = False
+                If hasCut And IsDate(tblPayIT.DataBodyRange.Cells(rpIT, 2).Value) Then
+                    If CDate(tblPayIT.DataBodyRange.Cells(rpIT, 2).Value) <= cutDt Then skipPIT = True
+                End If
+                If Not skipPIT Then prevIT = prevIT + Val(tblPayIT.DataBodyRange.Cells(rpIT, 11).Value)
+            End If
+        Next rpIT
+    End If
+
+    Dim remBilledIT As Double
+    remBilledIT = Application.WorksheetFunction.Round(Application.WorksheetFunction.Max(0, billedIT - prevIT), 2)
+    If newItDed > remBilledIT + 0.01# Then
+        ValidateCustomerITDeduction = False
+        outErr = "IT Deduction (" & Format(newItDed, "#,##0.00") & ") exceeds remaining billed IT (" & Format(remBilledIT, "#,##0.00") & ") for Customer ID " & cleanCid & "."
+        Exit Function
+    End If
+
+    ' Zero-net / discounted bill guard: IT deduction + Cash cannot create a negative due / customer advance
+    Dim curNetDue As Double
+    curNetDue = Application.WorksheetFunction.Round(Application.WorksheetFunction.Max(0, GetCustomerCurrentDue(cleanCid)), 2)
+    If (newPayAmt + newItDed) > curNetDue + 0.01# Then
+        ValidateCustomerITDeduction = False
+        outErr = "Cash + IT Deduction (" & Format(newPayAmt + newItDed, "#,##0.00") & ") exceeds collectible net due (" & Format(curNetDue, "#,##0.00") & "). IT deduction cannot create a customer advance on zero-net/discounted bills."
+        Exit Function
+    End If
+    Exit Function
+ErrH:
+    ValidateCustomerITDeduction = False
+    outErr = "IT validation error: " & Err.Description
+End Function
+
 Public Function GetCustomerCurrentDue(ByVal custIdStr As String) As Double
     On Error GoTo ErrHandler
     GetCustomerCurrentDue = 0#
@@ -16869,6 +16950,9 @@ Public Function GetCustomerCurrentDue(ByVal custIdStr As String) As Double
     If cleanCid = "" Or Not IsNumeric(cleanCid) Then Exit Function
     Dim cidNum As Long
     cidNum = CLng(Val(cleanCid))
+
+    Dim hasCut As Boolean, cutDt As Date
+    hasCut = GetOpeningBFCutoffDate(cutDt)
 
     Dim openBF As Double
     openBF = 0#
@@ -16899,7 +16983,11 @@ Public Function GetCustomerCurrentDue(ByVal custIdStr As String) As Double
         For rr = 7 To lastReg
             If Trim(CStr(wsReg.Cells(rr, "D").Value & "")) <> "" Then
                 If CLng(Val(wsReg.Cells(rr, "G").Value)) = cidNum Then
-                    totBilled = totBilled + Val(wsReg.Cells(rr, "N").Value)
+                    Dim skipCB As Boolean: skipCB = False
+                    If hasCut And IsDate(wsReg.Cells(rr, "E").Value) Then
+                        If CDate(wsReg.Cells(rr, "E").Value) <= cutDt Then skipCB = True
+                    End If
+                    If Not skipCB Then totBilled = totBilled + Val(wsReg.Cells(rr, "N").Value)
                 End If
             End If
         Next rr
@@ -16916,8 +17004,14 @@ Public Function GetCustomerCurrentDue(ByVal custIdStr As String) As Double
         For rp = 1 To tblP.DataBodyRange.Rows.Count
             If Trim(CStr(tblP.DataBodyRange.Cells(rp, 1).Value & "")) <> "" Then
                 If CLng(Val(tblP.DataBodyRange.Cells(rp, 3).Value)) = cidNum Then
-                    totPaid = totPaid + Val(tblP.DataBodyRange.Cells(rp, 9).Value)
-                    totIT = totIT + Val(tblP.DataBodyRange.Cells(rp, 11).Value)
+                    Dim skipCP As Boolean: skipCP = False
+                    If hasCut And IsDate(tblP.DataBodyRange.Cells(rp, 2).Value) Then
+                        If CDate(tblP.DataBodyRange.Cells(rp, 2).Value) <= cutDt Then skipCP = True
+                    End If
+                    If Not skipCP Then
+                        totPaid = totPaid + Val(tblP.DataBodyRange.Cells(rp, 9).Value)
+                        totIT = totIT + Val(tblP.DataBodyRange.Cells(rp, 11).Value)
+                    End If
                 End If
             End If
         Next rp
@@ -17357,6 +17451,10 @@ Public Sub GenerateCustomerLedger(Optional ByVal targetCID As Variant)
     Dim totalBilledPeriod As Double, totalPaidPeriod As Double, totalITPeriod As Double
     totalBilledPeriod = 0: totalPaidPeriod = 0: totalITPeriod = 0
 
+    ' Unified B/F Cutoff Date (bills & payments <= cutoff are already included in Opening B/F)
+    Dim hasLedCut As Boolean, ledCutDt As Date
+    hasLedCut = GetOpeningBFCutoffDate(ledCutDt)
+
     ' Scan 06_Bill_Register
     Dim lastReg As Long, r As Long
     lastReg = wsReg.Cells(wsReg.Rows.Count, "D").End(xlUp).Row
@@ -17369,30 +17467,32 @@ Public Sub GenerateCustomerLedger(Optional ByVal targetCID As Variant)
                 If IsDate(wsReg.Cells(r, "E").Value) Then
                     Dim bDt As Date, bAmt As Double
                     bDt = CDate(wsReg.Cells(r, "E").Value)
-                    bAmt = Val(wsReg.Cells(r, "N").Value)
-                    If hasFrom And bDt < fromDt Then
-                        effectiveBF = effectiveBF + bAmt
-                    ElseIf (Not hasTo Or bDt <= toDt) Then
-                        txCount = txCount + 1
-                        ReDim Preserve txDate(1 To txCount): ReDim Preserve txRef(1 To txCount)
-                        ReDim Preserve txType(1 To txCount): ReDim Preserve txRef2(1 To txCount)
-                        ReDim Preserve txDesc(1 To txCount): ReDim Preserve txDebit(1 To txCount)
-                        ReDim Preserve txCredit(1 To txCount): ReDim Preserve txIT(1 To txCount): ReDim Preserve txKind(1 To txCount)
-                        txDate(txCount) = CDbl(bDt)
-                        txRef(txCount) = Trim(CStr(wsReg.Cells(r, "D").Value & ""))
-                        txType(txCount) = "Bill"
-                        txRef2(txCount) = Trim(CStr(wsReg.Cells(r, "I").Value & ""))
-                        Dim bPerStr As String, bPerKey As String, bDtKey As String
-                        bPerStr = Trim(CStr(wsReg.Cells(r, "F").Value & ""))
-                        bPerKey = modAutoBill.NormalizePeriodKey(bPerStr, bDt)
-                        bDtKey = Format(bDt, "mmm yyyy")
-                        txDesc(txCount) = IIf(bPerStr <> "", bPerStr, bDtKey) & " (" & Val(wsReg.Cells(r, "J").Value) & " Indent)" & _
-                            IIf(StrComp(bPerKey, bDtKey, vbTextCompare) <> 0, " [Bill Period: " & bPerKey & "]", "")
-                        txDebit(txCount) = bAmt
-                        txCredit(txCount) = 0
-                        txIT(txCount) = 0
-                        txKind(txCount) = 1
-                        totalBilledPeriod = totalBilledPeriod + bAmt
+                    If Not (hasLedCut And bDt <= ledCutDt) Then
+                        bAmt = Val(wsReg.Cells(r, "N").Value)
+                        If hasFrom And bDt < fromDt Then
+                            effectiveBF = effectiveBF + bAmt
+                        ElseIf (Not hasTo Or bDt <= toDt) Then
+                            txCount = txCount + 1
+                            ReDim Preserve txDate(1 To txCount): ReDim Preserve txRef(1 To txCount)
+                            ReDim Preserve txType(1 To txCount): ReDim Preserve txRef2(1 To txCount)
+                            ReDim Preserve txDesc(1 To txCount): ReDim Preserve txDebit(1 To txCount)
+                            ReDim Preserve txCredit(1 To txCount): ReDim Preserve txIT(1 To txCount): ReDim Preserve txKind(1 To txCount)
+                            txDate(txCount) = CDbl(bDt)
+                            txRef(txCount) = Trim(CStr(wsReg.Cells(r, "D").Value & ""))
+                            txType(txCount) = "Bill"
+                            txRef2(txCount) = Trim(CStr(wsReg.Cells(r, "I").Value & ""))
+                            Dim bPerStr As String, bPerKey As String, bDtKey As String
+                            bPerStr = Trim(CStr(wsReg.Cells(r, "F").Value & ""))
+                            bPerKey = modAutoBill.NormalizePeriodKey(bPerStr, bDt)
+                            bDtKey = Format(bDt, "mmm yyyy")
+                            txDesc(txCount) = IIf(bPerStr <> "", bPerStr, bDtKey) & " (" & Val(wsReg.Cells(r, "J").Value) & " Indent)" & _
+                                IIf(StrComp(bPerKey, bDtKey, vbTextCompare) <> 0, " [Bill Period: " & bPerKey & "]", "")
+                            txDebit(txCount) = bAmt
+                            txCredit(txCount) = 0
+                            txIT(txCount) = 0
+                            txKind(txCount) = 1
+                            totalBilledPeriod = totalBilledPeriod + bAmt
+                        End If
                     End If
                 End If
             End If
@@ -17414,9 +17514,10 @@ Public Sub GenerateCustomerLedger(Optional ByVal targetCID As Variant)
                 If (pAmt <> 0 Or pIT <> 0) And IsDate(tblPay.DataBodyRange.Cells(r, 2).Value) Then
                     Dim pDt As Date
                     pDt = CDate(tblPay.DataBodyRange.Cells(r, 2).Value)
-                    If hasFrom And pDt < fromDt Then
-                        effectiveBF = effectiveBF - (pAmt + pIT)
-                    ElseIf (Not hasTo Or pDt <= toDt) Then
+                    If Not (hasLedCut And pDt <= ledCutDt) Then
+                        If hasFrom And pDt < fromDt Then
+                            effectiveBF = effectiveBF - (pAmt + pIT)
+                        ElseIf (Not hasTo Or pDt <= toDt) Then
                         Dim recRef As String, bnkTxt As String, rmkTxt As String, pModeTxt As String, chqTxt As String
                         recRef = Trim(CStr(tblPay.DataBodyRange.Cells(r, 1).Value & ""))
                         pModeTxt = Trim(CStr(tblPay.DataBodyRange.Cells(r, 5).Value & ""))
@@ -17446,6 +17547,7 @@ Public Sub GenerateCustomerLedger(Optional ByVal targetCID As Variant)
                         txKind(txCount) = 2
                         totalPaidPeriod = totalPaidPeriod + pAmt
                         totalITPeriod = totalITPeriod + pIT
+                    End If
                     End If
                 End If
             End If
@@ -18000,15 +18102,7 @@ Public Sub RefreshDueReport(Optional ByVal mode As String = "")
     Set dictITRun = CreateObject("Scripting.Dictionary")
 
     Dim hasBfCutoff As Boolean, bfCutoffDt As Date
-    hasBfCutoff = False
-    On Error Resume Next
-    Dim bfCutVal As Variant
-    bfCutVal = ThisWorkbook.Worksheets("Settings").Range("F39").Value
-    If IsDate(bfCutVal) Then
-        bfCutoffDt = CDate(bfCutVal)
-        hasBfCutoff = True
-    End If
-    On Error GoTo ErrHandler
+    hasBfCutoff = GetOpeningBFCutoffDate(bfCutoffDt)
     Dim lastReg As Long, r As Long, kId As String, bAmt As Double, bDt As Date
     lastReg = wsReg.Cells(wsReg.Rows.Count, "D").End(xlUp).Row
     If lastReg >= 7 Then
@@ -18063,11 +18157,17 @@ Public Sub RefreshDueReport(Optional ByVal mode As String = "")
                     Else
                         pDt = runStart
                     End If
-                    If pDt < runStart Then
-                        dictPaidBefore(kId) = Val(dictPaidBefore(kId)) + pAmt + pIT
-                    ElseIf pDt <= runEnd Then
-                        dictPaidRun(kId) = Val(dictPaidRun(kId)) + pAmt
-                        dictITRun(kId) = Val(dictITRun(kId)) + pIT
+                    Dim skipPayCut As Boolean: skipPayCut = False
+                    If hasBfCutoff And IsDate(tblPay.DataBodyRange.Cells(r, 2).Value) Then
+                        If pDt <= bfCutoffDt Then skipPayCut = True
+                    End If
+                    If Not skipPayCut Then
+                        If pDt < runStart Then
+                            dictPaidBefore(kId) = Val(dictPaidBefore(kId)) + pAmt + pIT
+                        ElseIf pDt <= runEnd Then
+                            dictPaidRun(kId) = Val(dictPaidRun(kId)) + pAmt
+                            dictITRun(kId) = Val(dictITRun(kId)) + pIT
+                        End If
                     End If
                 End If
             End If
@@ -20018,32 +20118,11 @@ Private Sub btnSavePay_Click()
         Me.txtAmount.SetFocus
         Exit Sub
     End If
-    ' Cap IT deduction at customer's remaining billed IT (no silent over-deduction)
+    ' Call centralized IT Deduction Cap (billed IT cap + zero-net advance guard)
     If itDed > 0# Then
-        Dim wsRegIT As Worksheet, lrRegIT As Long, rrIT As Long, billedIT As Double, prevIT As Double
-        Set wsRegIT = ThisWorkbook.Worksheets("06_Bill_Register")
-        billedIT = 0#: prevIT = 0#
-        lrRegIT = wsRegIT.Cells(wsRegIT.Rows.Count, "D").End(xlUp).Row
-        If lrRegIT >= 7 Then
-            For rrIT = 7 To lrRegIT
-                If StrComp(Trim(CStr(wsRegIT.Cells(rrIT, "G").Value & "")), custIdStr, vbTextCompare) = 0 Then
-                    billedIT = billedIT + Val(wsRegIT.Cells(rrIT, "P").Value)
-                End If
-            Next rrIT
-        End If
-        Dim tblPayIT As ListObject, rpIT As Long
-        Set tblPayIT = ThisWorkbook.Worksheets("11_Payment_Register").ListObjects("tblPayments")
-        If Not tblPayIT.DataBodyRange Is Nothing And tblPayIT.ListColumns.Count >= 11 Then
-            For rpIT = 1 To tblPayIT.DataBodyRange.Rows.Count
-                If StrComp(Trim(CStr(tblPayIT.DataBodyRange.Cells(rpIT, 3).Value & "")), custIdStr, vbTextCompare) = 0 Then
-                    prevIT = prevIT + Val(tblPayIT.DataBodyRange.Cells(rpIT, 11).Value)
-                End If
-            Next rpIT
-        End If
-        Dim remBilledIT As Double
-        remBilledIT = Application.WorksheetFunction.Round(Application.WorksheetFunction.Max(0, billedIT - prevIT), 2)
-        If itDed > remBilledIT + 0.01# Then
-            MsgBox "IT Deduction (" & Format(itDed, "#,##0.00") & ") exceeds remaining billed IT (" & Format(remBilledIT, "#,##0.00") & ") for Customer ID " & custIdStr & ".", vbExclamation, "IT Deduction Cap"
+        Dim itErrMsg As String
+        If Not modAccounting.ValidateCustomerITDeduction(custIdStr, payAmt, itDed, itErrMsg) Then
+            MsgBox itErrMsg, vbExclamation, "IT Deduction Cap"
             Me.txtITDed.SetFocus
             Exit Sub
         End If
@@ -24963,6 +25042,37 @@ def create_settings_sheet(wb) -> None:
     ws.Range("B38").WrapText = True
     ws.Range("B38").IndentLevel = 1
     ws.Range("B38").VerticalAlignment = -4108
+
+    # Labelled Opening B/F Cutoff Date Row (Row 54: B54=Label, C54=Date Input -> F54 post-shift, D54:F54=Separate Help Note)
+    ws.Range("B54").Value = "B/F Cutoff Date"
+    ws.Range("B54").Font.Size = 9.0
+    ws.Range("B54").Font.Bold = True
+    ws.Range("B54").Font.Color = bgr(SLATE_700)
+    ws.Range("B54").Interior.Color = bgr(PEARL_SLATE)
+    ws.Range("B54").IndentLevel = 1
+    ws.Range("B54").VerticalAlignment = -4108
+    set_grid_borders(ws.Range("B54"), BORDER_SLATE, weight=2)
+
+    ws.Range("C54").NumberFormat = "dd-mmm-yyyy"
+    ws.Range("C54").Value = ""
+    ws.Range("C54").Font.Size = 9.5
+    ws.Range("C54").Font.Bold = True
+    ws.Range("C54").Font.Color = bgr(DEEP_SLATE)
+    ws.Range("C54").Interior.Color = bgr(INPUT_YELLOW)
+    ws.Range("C54").HorizontalAlignment = -4108
+    ws.Range("C54").VerticalAlignment = -4108
+    ws.Range("C54").Locked = False
+    ws.Range("C54").FormulaHidden = False
+    set_grid_borders(ws.Range("C54"), BORDER_SLATE, weight=2)
+
+    ws.Range("D54:F54").Merge()
+    ws.Range("D54").Value = "Optional: bills & payments dated <= this date are excluded (already in Opening B/F)."
+    ws.Range("D54").Font.Size = 7.8
+    ws.Range("D54").Font.Italic = True
+    ws.Range("D54").Font.Color = bgr(MUTED_SLATE)
+    ws.Range("D54").WrapText = True
+    ws.Range("D54").IndentLevel = 1
+    ws.Range("D54").VerticalAlignment = -4108
 
     # Section D: Version History Log Card (H20:N37)
     hist_card = ws.Range("H20:N37")

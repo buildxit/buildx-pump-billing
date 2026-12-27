@@ -46,10 +46,11 @@ BUILDX_DEV_WHATSAPP_URL = "https://wa.me/8801711370852"
 SOFTWARE_NAME = BUILDX_PRODUCT_NAME
 SOFTWARE_TAGLINE = "The Smarter Way to Manage Your Fuel Business."
 SOFTWARE_SUBTITLE = "Complete Filling Station Management."
-APP_VERSION = "v2.4.12"
-RELEASE_DATE = "2026-12-26"
+APP_VERSION = "v2.4.13"
+RELEASE_DATE = "2026-12-27"
 BUILD_CHANNEL = "Production / Neumorphic 3D"
 VERSION_HISTORY = (
+    ("v2.4.13", "2026-12-27", "A2Z Audit Hardening: Fixed RELEASE 06_Bill_Register Col M VAT formula loss, propagated Rounding Mode (+N(W)) to Register/Due/Ledger, added Migration Less/Bill Period/V/W copy + fail-loudly count/net verification, preserved buildx Admin password on upgrade, fixed >93-indent AD/AF collision, added Paid bill Admin lock w/ Audit Log, IT deduction & Discount caps, customer-switch staging clear, amount-aware Topsheet cache key, 1-page Ledger FitToPagesTall, and SafeSetEnableEvents nesting counter."),
     ("v2.4.12", "2026-12-26", "Executive 04_Topsheet header with 4-tile KPI ribbon (VEHICLES, TOTAL INDENTS, TOTAL MEMOS, TOTAL PAYABLE), Single-Vehicle filter & print in Vehicle-Wise Details (auto-reset + sanitized PDF filename), conditional Supply Range for cross-month/spillover memos (hidden on regular same-month bills), soft >60-day/future Indent_Date warning, and full Bill_Period + Bill_ID reconciliation."),
     ("v2.4.11", "2026-12-25", "Renamed sidebar to '06 Bill Details & Topsheet' (12pt clean fit + topbar overlap fix), upgraded 04_Topsheet to 3 distinct report modes (Date-Wise Details, Vehicle-Wise Details, Vehicle-Wise Summary Topsheet w/ dynamic Qty>0 products & Credit Memo-style Signatory), fixed Settings Signatory & header-mapped multi-user/matrix migration, added fast in-memory arrays + badge caching + PrintCommunication=False batching, fast classic Print Preview (safe Close Print Preview back to software view), and multi-page PrintTitleRows + 'Page &P of &N' footers."),
     ("v2.4.10", "2026-12-25", "Atomic one-file auto-upgrade & old-file cleanup via Update_Runner.vbs (backup -> silent headless migrate -> verify -> remove old -> clean Updates\\ -> launch new), 12pt left sidebar menu, live user badge + Logout + Check Update buttons in sidebar, hidden Update Manifest URL in Settings & Update Center, and version-free business-only Credit Memo footer."),
@@ -216,6 +217,7 @@ def bgr(hex_str: str) -> int:
 # ---------------------------------------------------------------------------
 MOD_AUTO_BILL_VBA = r'''Option Explicit
 Public gTopsheetCacheKey As String
+Public gEnableEventsDepth As Long
 Public gCustSearchTarget As String
 Public gLastItemIndentDate As Date
 Public gHasLastItemIndentDate As Boolean
@@ -312,7 +314,17 @@ End Sub
 
 Public Sub SafeSetEnableEvents(ByVal enabled As Boolean)
     On Error Resume Next
-    Application.EnableEvents = enabled
+    If Not enabled Then
+        gEnableEventsDepth = gEnableEventsDepth + 1
+        Application.EnableEvents = False
+    Else
+        If gEnableEventsDepth > 0 Then
+            gEnableEventsDepth = gEnableEventsDepth - 1
+        End If
+        If gEnableEventsDepth = 0 Then
+            Application.EnableEvents = True
+        End If
+    End If
     On Error GoTo 0
 End Sub
 
@@ -445,6 +457,21 @@ Private Function SaveOrUpdateBillCore(ByVal skipUpdatePrompt As Boolean, ByVal s
         wsMemo.Activate
         wsMemo.Range("R43").Select
         Exit Function
+    End If
+    Dim grossCapCheck As Double
+    grossCapCheck = Application.WorksheetFunction.Round(Val(wsMemo.Range("M35").Value) + Val(wsMemo.Range("M36").Value) + Val(wsMemo.Range("M37").Value), 2)
+    If grossCapCheck > 0# And discAmt > grossCapCheck + 0.005 Then
+        MsgBox "Discount / Less Amount (" & Format(discAmt, "#,##0.00") & ") cannot exceed Gross Total (" & Format(grossCapCheck, "#,##0.00") & ").", vbExclamation, "Discount Cap Exceeded"
+        wsMemo.Activate
+        wsMemo.Range("R43").Select
+        Exit Function
+    End If
+    If grossCapCheck > 0# And discAmt > grossCapCheck * 0.1# Then
+        If StrComp(Trim(modSecurity.gCurrentRole), "Admin", vbTextCompare) <> 0 Then
+            MsgBox "Discount above 10% of Gross Total requires Admin approval.", vbExclamation, "Admin Approval Required"
+            Exit Function
+        End If
+        modSecurity.LogAudit "CreditMemo", "DISCOUNT_ADMIN_OVERRIDE", "Memo=" & memoNo & " | Disc=" & Format(discAmt, "0.00") & " | Gross=" & Format(grossCapCheck, "0.00")
     End If
 
     ' Verify Customer Status in 08_Customer_Master (block Inactive customers)
@@ -662,6 +689,18 @@ Private Function SaveOrUpdateBillCore(ByVal skipUpdatePrompt As Boolean, ByVal s
         isUpdate = True
         statusVal = Trim(CStr(wsReg.Cells(targetRegRow, "Q").Value & ""))
         If statusVal = "" Then statusVal = "Saved"
+        If StrComp(statusVal, "Paid", vbTextCompare) = 0 Or StrComp(statusVal, "Settled", vbTextCompare) = 0 Then
+            If StrComp(Trim(modSecurity.gCurrentRole), "Admin", vbTextCompare) <> 0 Then
+                MsgBox "Bill '" & memoNo & "' is marked " & statusVal & " and is locked. Only Admin can override.", vbExclamation, "Paid Bill Locked"
+                Exit Function
+            End If
+            Dim oldCustPaid As String, oldNetPaid As Double
+            oldCustPaid = Trim(CStr(wsReg.Cells(targetRegRow, "G").Value & ""))
+            oldNetPaid = Val(wsReg.Cells(targetRegRow, "N").Value)
+            modSecurity.LogAudit "CreditMemo", "PAID_BILL_ADMIN_OVERRIDE", _
+                "Memo=" & memoNo & " | OldCust=" & oldCustPaid & " | OldNet=" & Format(oldNetPaid, "0.00") & _
+                " | NewCust=" & CStr(custIdVal) & " | NewNet=" & Format(Val(wsMemo.Range("M39").Value), "0.00")
+        End If
     Else
         If Not modSecurity.HasPermission("Can_Create_Bill") Then Exit Function
         If Not skipUpdatePrompt Then
@@ -730,6 +769,12 @@ Private Function SaveOrUpdateBillCore(ByVal skipUpdatePrompt As Boolean, ByVal s
     If vehicleNo <> "" Then
         SyncVehicleToMaster custIdVal, vehicleNo
     End If
+
+    ' Always guarantee Col M (VAT Amount) and Col N (Net incl. Rounding_Diff Col W) formulas on every saved row
+    wsReg.Cells(targetRegRow, "M").Formula = "=IF(D" & targetRegRow & "="""","""",ROUND(K" & targetRegRow & "*L" & targetRegRow & ",2))"
+    wsReg.Cells(targetRegRow, "N").Formula = "=IF(D" & targetRegRow & "="""","""",ROUND(MAX(0,U" & targetRegRow & "-MAX(0,N(T" & targetRegRow & "))+N(W" & targetRegRow & ")),2))"
+    wsReg.Cells(targetRegRow, "U").Formula = "=IF(D" & targetRegRow & "="""","""",ROUND(K" & targetRegRow & "+M" & targetRegRow & "+P" & targetRegRow & ",2))"
+    wsReg.Cells(targetRegRow, "P").Formula = "=IF(D" & targetRegRow & "="""","""",ROUND(K" & targetRegRow & "*O" & targetRegRow & ",2))"
 
     ' Update non-formula header & Less Amount columns (explicit Bill Period written to F!)
     wsReg.Cells(targetRegRow, "D").Value = memoNo
@@ -1712,8 +1757,8 @@ Public Sub SyncMemoVehicleDropdown()
                     If Not seenMap.Exists(UCase(rowVeh)) Then
                         seenMap.Add UCase(rowVeh), True
                         If matchCount < 250 Then
-                            wsMemo.Cells(100 + matchCount, "AD").NumberFormat = "@"
-                            wsMemo.Cells(100 + matchCount, "AD").Value = rowVeh
+                            wsMemo.Cells(1 + matchCount, "AF").NumberFormat = "@"
+                            wsMemo.Cells(1 + matchCount, "AF").Value = rowVeh
                             matchCount = matchCount + 1
                         End If
                     End If
@@ -1722,10 +1767,11 @@ Public Sub SyncMemoVehicleDropdown()
         End If
     End If
 
+    wsMemo.Columns("AF").Hidden = True
     With wsMemo.Range("M15").Validation
         .Delete
         If matchCount > 0 Then
-            .Add Type:=xlValidateList, AlertStyle:=xlValidAlertInformation, Operator:=xlBetween, Formula1:="=$AD$100:$AD$" & (99 + matchCount)
+            .Add Type:=xlValidateList, AlertStyle:=xlValidAlertInformation, Operator:=xlBetween, Formula1:="=$AF$1:$AF$" & matchCount
             .IgnoreBlank = True
             .InCellDropdown = True
             .ShowError = False
@@ -4226,7 +4272,7 @@ Public Sub GenerateDynamicTopsheet()
     End With
     On Error GoTo ErrHandler
 
-    gTopsheetCacheKey = custStr & "|" & yrStr & "|" & moStr & "|" & reportMode & "|" & vehFilt & "|" & lastRegRow & "|" & lastIndRow & "|" & GetActiveBillRoundingMode()
+    gTopsheetCacheKey = custStr & "|" & yrStr & "|" & moStr & "|" & reportMode & "|" & vehFilt & "|" & lastRegRow & "|" & lastIndRow & "|" & GetActiveBillRoundingMode() & "|" & Format(kpiPayable, "0.00")
 
     If wasProtTop Then modSecurity.ProtectSheetUIOnly wsTop
     Application.Calculation = prevCalc
@@ -5084,6 +5130,23 @@ Public Sub ApplyCustomerToCreditMemo(ByVal custIdVal As Variant, Optional ByVal 
     ElseIf StrComp(prevCust, newCust, vbTextCompare) <> 0 Then
         wsMemo.Range("M15").MergeArea.ClearContents
         wsMemo.Range("R7").MergeArea.ClearContents
+    End If
+    ' Clear staged indents, line items, and discount when switching to a different customer
+    If prevCust <> "" And StrComp(prevCust, newCust, vbTextCompare) <> 0 Then
+        Dim rClr As Long
+        For rClr = 20 To 34
+            wsMemo.Cells(rClr, "E").Value = ""
+            wsMemo.Cells(rClr, "H").Value = ""
+            wsMemo.Cells(rClr, "K").Value = ""
+            wsMemo.Cells(rClr, "P").Value = ""
+        Next rClr
+        Dim lastStgClr As Long
+        lastStgClr = wsMemo.Cells(wsMemo.Rows.Count, "U").End(xlUp).Row
+        If lastStgClr >= 7 Then
+            wsMemo.Range("U7:AD" & lastStgClr).ClearContents
+        End If
+        wsMemo.Range("R43").Value = 0
+        wsMemo.Range("F35").Value = 0
     End If
 
     If wasProt Then
@@ -8621,6 +8684,12 @@ Private Function MigrateBillRegister(ByVal srcWb As Workbook, ByVal tgtWb As Wor
             wsTgt.Cells(targetRow, "D").Value = memoNo
             wsTgt.Cells(targetRow, "E").NumberFormat = "dd-mmm-yyyy"
             wsTgt.Cells(targetRow, "E").Value = wsSrc.Cells(sr, 2 + srcOff).Value
+            Dim migPer As String
+            migPer = Trim(CStr(wsSrc.Cells(sr, 3 + srcOff).Value & ""))
+            If migPer <> "" Then
+                wsTgt.Cells(targetRow, "F").NumberFormat = "@"
+                wsTgt.Cells(targetRow, "F").Value = migPer
+            End If
             wsTgt.Cells(targetRow, "G").NumberFormat = "0"
             wsTgt.Cells(targetRow, "G").Value = wsSrc.Cells(sr, 4 + srcOff).Value
             wsTgt.Cells(targetRow, "I").Value = Trim(CStr(wsSrc.Cells(sr, 6 + srcOff).Value & ""))
@@ -8634,6 +8703,18 @@ Private Function MigrateBillRegister(ByVal srcWb As Workbook, ByVal tgtWb As Wor
             stVal = Trim(CStr(wsSrc.Cells(sr, 14 + srcOff).Value & ""))
             If stVal = "" Then stVal = "Saved"
             wsTgt.Cells(targetRow, "Q").Value = stVal
+            ' Preserve Less / Discount (Col T), Exact_Subtotal (Col V), Rounding_Diff (Col W)
+            wsTgt.Cells(targetRow, "T").NumberFormat = "#,##0.00"
+            wsTgt.Cells(targetRow, "T").Value = Val(wsSrc.Cells(sr, 17 + srcOff).Value)
+            wsTgt.Cells(targetRow, "V").NumberFormat = "#,##0.00"
+            wsTgt.Cells(targetRow, "V").Value = Val(wsSrc.Cells(sr, 19 + srcOff).Value)
+            wsTgt.Cells(targetRow, "W").NumberFormat = "#,##0.00"
+            wsTgt.Cells(targetRow, "W").Value = Val(wsSrc.Cells(sr, 20 + srcOff).Value)
+            ' Restore live VAT (M), IT (P), Gross (U), and Net incl. Rounding_Diff (N) formulas
+            wsTgt.Cells(targetRow, "M").Formula = "=IF(D" & targetRow & "="""","""",ROUND(K" & targetRow & "*L" & targetRow & ",2))"
+            wsTgt.Cells(targetRow, "P").Formula = "=IF(D" & targetRow & "="""","""",ROUND(K" & targetRow & "*O" & targetRow & ",2))"
+            wsTgt.Cells(targetRow, "U").Formula = "=IF(D" & targetRow & "="""","""",ROUND(K" & targetRow & "+M" & targetRow & "+P" & targetRow & ",2))"
+            wsTgt.Cells(targetRow, "N").Formula = "=IF(D" & targetRow & "="""","""",ROUND(MAX(0,U" & targetRow & "-MAX(0,N(T" & targetRow & "))+N(W" & targetRow & ")),2))"
             cnt = cnt + 1
         End If
     Next sr
@@ -8996,11 +9077,11 @@ Private Function MigrateUsersAndMatrix(ByVal srcWb As Workbook, ByVal tgtWb As W
         uid = Trim(CStr(wsSrc.Cells(sr, 1 + srcOff).Value & ""))
         If uid = "" Then
             If tblUsersSrc Is Nothing Then Exit For
-        ElseIf InStr(1, uid, "BuildX", vbTextCompare) > 0 Or _
-               InStr(1, uid, "All rights reserved", vbTextCompare) > 0 Or _
-               InStr(1, uid, "pump.buildx.bd", vbTextCompare) > 0 Or _
-               InStr(1, uid, "Developed by", vbTextCompare) > 0 Or _
-               InStr(1, uid, "|", vbBinaryCompare) > 0 Then
+        ElseIf (InStr(1, uid, "BuildX Pump Manager", vbTextCompare) > 0) Or _
+               (InStr(1, uid, "All rights reserved", vbTextCompare) > 0) Or _
+               (InStr(1, uid, "pump.buildx.bd", vbTextCompare) > 0) Or _
+               (InStr(1, uid, "Developed by", vbTextCompare) > 0) Or _
+               (InStr(1, uid, "|", vbBinaryCompare) > 0) Then
             If tblUsersSrc Is Nothing Then Exit For
         Else
             Dim foundLr As ListRow
@@ -9670,12 +9751,54 @@ Private Sub MigrateFromOldWorkbookCore(ByVal explicitOldPath As String, ByVal si
     Dim cOwn As Long
     cOwn = MigrateOwnerAccounts(srcWb, ThisWorkbook)
 
+    ' Capture source bill count & net total BEFORE closing srcWb for fail-loudly reconciliation
+    Dim srcBillCntChk As Long, srcNetSumChk As Double
+    srcBillCntChk = 0: srcNetSumChk = 0#
+    If SheetExistsInWb(srcWb, "06_Bill_Register") Then
+        Dim wsSrcRChk As Worksheet, srcOffChk As Long, hdrSrcChk As Long, lrSrcChk As Long, rChkS As Long
+        Set wsSrcRChk = srcWb.Worksheets("06_Bill_Register")
+        srcOffChk = 0
+        hdrSrcChk = FindHeaderRow(wsSrcRChk, 1, "Memo No", 12)
+        If hdrSrcChk = 0 Then
+            hdrSrcChk = FindHeaderRow(wsSrcRChk, 4, "Memo No", 12)
+            If hdrSrcChk > 0 Then srcOffChk = 3
+        End If
+        If hdrSrcChk > 0 Then
+            lrSrcChk = wsSrcRChk.Cells(wsSrcRChk.Rows.Count, 1 + srcOffChk).End(xlUp).Row
+            For rChkS = hdrSrcChk + 1 To lrSrcChk
+                If Trim(CStr(wsSrcRChk.Cells(rChkS, 1 + srcOffChk).Value & "")) <> "" Then
+                    srcBillCntChk = srcBillCntChk + 1
+                    srcNetSumChk = srcNetSumChk + Val(wsSrcRChk.Cells(rChkS, 11 + srcOffChk).Value)
+                End If
+            Next rChkS
+        End If
+    End If
+
     srcWb.Close SaveChanges:=False
     Set srcWb = Nothing
 
     EnsureLockedManifestCell
     Application.Calculation = xlCalculationAutomatic
     Application.CalculateFull
+
+    ' Fail loudly if target bill count or net total does not reconcile with source
+    Dim tgtBillCntChk As Long, tgtNetSumChk As Double, wsTgtRChk As Worksheet, lrTgtChk As Long, rChkT As Long
+    Set wsTgtRChk = ThisWorkbook.Worksheets("06_Bill_Register")
+    tgtBillCntChk = 0: tgtNetSumChk = 0#
+    lrTgtChk = wsTgtRChk.Cells(wsTgtRChk.Rows.Count, "D").End(xlUp).Row
+    If lrTgtChk >= 7 Then
+        For rChkT = 7 To lrTgtChk
+            If Trim(CStr(wsTgtRChk.Cells(rChkT, "D").Value & "")) <> "" Then
+                tgtBillCntChk = tgtBillCntChk + 1
+                tgtNetSumChk = tgtNetSumChk + Val(wsTgtRChk.Cells(rChkT, "N").Value)
+            End If
+        Next rChkT
+    End If
+    If srcBillCntChk > 0 And (tgtBillCntChk < srcBillCntChk Or Abs(tgtNetSumChk - srcNetSumChk) > 0.05#) Then
+        Err.Raise vbObjectError + 5302, "MigrateFromOldWorkbookCore", _
+            "Migration reconciliation failed! Source Bills=" & srcBillCntChk & " Net=" & Format(srcNetSumChk, "0.00") & _
+            " vs Target Bills=" & tgtBillCntChk & " Net=" & Format(tgtNetSumChk, "0.00") & "."
+    End If
 
     On Error Resume Next
     modAccounting.RefreshDueReport
@@ -17348,7 +17471,7 @@ Public Sub GenerateCustomerLedger(Optional ByVal targetCID As Variant)
         .Orientation = xlLandscape
         .Zoom = False
         .FitToPagesWide = 1
-        .FitToPagesTall = False
+        .FitToPagesTall = IIf(sigRow <= 42, 1, False)
         .PrintTitleRows = "$15:$15"
         .CenterHorizontally = True
         .BlackAndWhite = True
@@ -19653,6 +19776,36 @@ Private Sub btnSavePay_Click()
         MsgBox "Please enter Amount Received (> 0) or IT Deduction (> 0).", vbExclamation, "Validation"
         Me.txtAmount.SetFocus
         Exit Sub
+    End If
+    ' Cap IT deduction at customer's remaining billed IT (no silent over-deduction)
+    If itDed > 0# Then
+        Dim wsRegIT As Worksheet, lrRegIT As Long, rrIT As Long, billedIT As Double, prevIT As Double
+        Set wsRegIT = ThisWorkbook.Worksheets("06_Bill_Register")
+        billedIT = 0#: prevIT = 0#
+        lrRegIT = wsRegIT.Cells(wsRegIT.Rows.Count, "D").End(xlUp).Row
+        If lrRegIT >= 7 Then
+            For rrIT = 7 To lrRegIT
+                If StrComp(Trim(CStr(wsRegIT.Cells(rrIT, "G").Value & "")), custIdStr, vbTextCompare) = 0 Then
+                    billedIT = billedIT + Val(wsRegIT.Cells(rrIT, "P").Value)
+                End If
+            Next rrIT
+        End If
+        Dim tblPayIT As ListObject, rpIT As Long
+        Set tblPayIT = ThisWorkbook.Worksheets("11_Payment_Register").ListObjects("tblPayments")
+        If Not tblPayIT.DataBodyRange Is Nothing And tblPayIT.ListColumns.Count >= 11 Then
+            For rpIT = 1 To tblPayIT.DataBodyRange.Rows.Count
+                If StrComp(Trim(CStr(tblPayIT.DataBodyRange.Cells(rpIT, 3).Value & "")), custIdStr, vbTextCompare) = 0 Then
+                    prevIT = prevIT + Val(tblPayIT.DataBodyRange.Cells(rpIT, 11).Value)
+                End If
+            Next rpIT
+        End If
+        Dim remBilledIT As Double
+        remBilledIT = Application.WorksheetFunction.Round(Application.WorksheetFunction.Max(0, billedIT - prevIT), 2)
+        If itDed > remBilledIT + 0.01# Then
+            MsgBox "IT Deduction (" & Format(itDed, "#,##0.00") & ") exceeds remaining billed IT (" & Format(remBilledIT, "#,##0.00") & ") for Customer ID " & custIdStr & ".", vbExclamation, "IT Deduction Cap"
+            Me.txtITDed.SetFocus
+            Exit Sub
+        End If
     End If
 
     Dim chqNo As String, bnkName As String, remTxt As String
@@ -28017,10 +28170,14 @@ def export_release_package(base_dir: Path, src_final_path: Path, sheet_pass: str
                 ws_u.Unprotect(sheet_pass)
 
         # 1. Clear demo bills on 06_Bill_Register (shifted +3 cols by A:C Sidebar)
+        # Clear Col L (VAT %) — NEVER Col M (VAT Amount formula =IF(D="","",ROUND(K*L,2)))!
         ws_reg = wb.Worksheets("06_Bill_Register")
         last_reg = max(7, ws_reg.Cells(ws_reg.Rows.Count, "D").End(-4162).Row)
-        for col_l in ("D", "E", "G", "I", "J", "M", "O", "Q", "T"):
+        for col_l in ("D", "E", "G", "I", "J", "L", "O", "Q", "T", "V", "W"):
             ws_reg.Range(f"{col_l}7:{col_l}{last_reg}").ClearContents()
+        # Explicitly guarantee live VAT (M) & Net incl. Rounding_Diff (N) formulas on rows 7..5002
+        ws_reg.Range("M7:M5002").Formula = '=IF(D7="","",ROUND(K7*L7,2))'
+        ws_reg.Range("N7:N5002").Formula = '=IF(D7="","",ROUND(MAX(0,U7-MAX(0,N(T7))+N(W7)),2))'
 
         # 2. Clear demo items on 07_Bill_Items_DB (preserve Col K formula) & 20_Indent_DB
         ws_itm = wb.Worksheets("07_Bill_Items_DB")
@@ -28172,7 +28329,10 @@ def export_release_package(base_dir: Path, src_final_path: Path, sheet_pass: str
         print("Verification: VBE Compile VBAProject passed (0 syntax/compile errors)!", flush=True)
 
         # Append Exact_Subtotal (V6) & Rounding_Diff (W6) to 06_Bill_Register (no column shift!)
+        # Guarantee Col M (VAT Amount) & Col N (Net incl. Rounding_Diff +N(W)) formulas on rows 7..5002
         ws_reg_chk = wb.Worksheets("06_Bill_Register")
+        ws_reg_chk.Range("M7:M5002").Formula = '=IF(D7="","",ROUND(K7*L7,2))'
+        ws_reg_chk.Range("N7:N5002").Formula = '=IF(D7="","",ROUND(MAX(0,U7-MAX(0,N(T7))+N(W7)),2))'
         for col_ltr, hdr_lbl in (("V", "Exact_Subtotal"), ("W", "Rounding_Diff")):
             hc = ws_reg_chk.Range(f"{col_ltr}6")
             hc.Value = hdr_lbl
@@ -28613,8 +28773,7 @@ def build_final_workbook(base_dir: Path) -> int:
             "[4/7] Injected VBA modules (incl. modSecurity & modDailySales), 6 UserForms, and sheet events",
             flush=True,
         )
-
-        # Rebuild 02_Dashboard (NO row shift, references shifted sheets)
+                # Rebuild 02_Dashboard (NO row shift, references shifted sheets)
         redesign_dashboard(excel, wb, base_dir)
         print("[5/7] Built 02_Dashboard (sidebar w/ Security & Dev links, session controls, KPI cards, charts, tables)", flush=True)
 
@@ -28700,7 +28859,10 @@ def build_final_workbook(base_dir: Path) -> int:
         print("Verification: VBE Compile VBAProject passed (0 syntax/compile errors)!", flush=True)
 
         # Append Exact_Subtotal (V6) & Rounding_Diff (W6) to 06_Bill_Register (no column shift!)
+        # Guarantee Col M (VAT Amount) & Col N (Net incl. Rounding_Diff +N(W)) formulas on rows 7..5002
         ws_reg_chk = wb.Worksheets("06_Bill_Register")
+        ws_reg_chk.Range("M7:M5002").Formula = '=IF(D7="","",ROUND(K7*L7,2))'
+        ws_reg_chk.Range("N7:N5002").Formula = '=IF(D7="","",ROUND(MAX(0,U7-MAX(0,N(T7))+N(W7)),2))'
         for col_ltr, hdr_lbl in (("V", "Exact_Subtotal"), ("W", "Rounding_Diff")):
             hc = ws_reg_chk.Range(f"{col_ltr}6")
             hc.Value = hdr_lbl

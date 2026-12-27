@@ -1,5 +1,6 @@
 Backups/
 Release/*.xlsm
+*.xlsm
 Updates/
 __pycache__/
 *.pyc

@@ -8,7 +8,7 @@
 - **Release File:** `BuildX_Pump_Manager_v2.4.13_RELEASE.xlsm`
 - **Primary Workbook Name:** `BuildX_Pump_Manager_FINAL.xlsm` *(legacy name: `Sarker_Brothers_Auto_Bill_System_FINAL.xlsm`)*
 - **Sample CSV Templates:** `Release/BuildX_Customer_Import_Sample.csv`, `Release/BuildX_Vehicle_Import_Sample.csv`, `Release/BuildX_Product_Import_Sample.csv`
-- **SHA-256:** `38392b30c90ca87814d9dc645d8690b6e8fdd250483de8714120afccbe79ab17`
+- **SHA-256:** `90e04de5f8a4279c2608860e61c8113a1d203d6c3fbdc16a37dae252aa807699`
 - **Support & Developer:** MD. SOHEL RANA | BuildX | `pump.buildx.bd` | WhatsApp: `+8801711370852` | Email: `buildxengineeringltd@gmail.com`
 
 ## Fresh Installation

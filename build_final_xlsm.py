@@ -8135,8 +8135,8 @@ End Sub
 
 MOD_BACKUP_VERSION_VBA = r'''Option Explicit
 
-Public Const APP_VERSION As String = "v2.4.12"
-Public Const RELEASE_DATE As String = "2026-12-25"
+Public Const APP_VERSION As String = "v2.4.13"
+Public Const RELEASE_DATE As String = "2026-12-27"
 Public Const BUILD_CHANNEL As String = "Production / Neumorphic 3D"
 Public Const SUPPORT_WHATSAPP As String = "01711-370852"
 Private Const DEFAULT_MANIFEST_URL As String = "https://raw.githubusercontent.com/buildxit/buildx-pump-billing/main/Release/latest.json"
@@ -12208,6 +12208,12 @@ Private Sub btnLogin_Click()
         modSecurity.SaveRememberedUser uid, CBool(Me.chkRememberUser.Value)
         Me.lblErr.Caption = ""
         Unload Me
+        ' Force Admin password change on first login if still using default seed password
+        If StrComp(roleOut, "Admin", vbTextCompare) = 0 And pwd = "123456" Then
+            MsgBox "Security Notice: You are logged in with the default Admin password." & vbCrLf & _
+                   "Please set a new strong password now.", vbExclamation, "Password Change Required"
+            modSecurity.OpenChangePasswordForm
+        End If
     Else
         Me.lblErr.Caption = errOut
         Me.txtPass.Text = ""
@@ -17775,6 +17781,16 @@ Public Sub RefreshDueReport(Optional ByVal mode As String = "")
     Set dictPaidRun = CreateObject("Scripting.Dictionary")
     Set dictITRun = CreateObject("Scripting.Dictionary")
 
+    Dim hasBfCutoff As Boolean, bfCutoffDt As Date
+    hasBfCutoff = False
+    On Error Resume Next
+    Dim bfCutVal As Variant
+    bfCutVal = ThisWorkbook.Worksheets("Settings").Range("F39").Value
+    If IsDate(bfCutVal) Then
+        bfCutoffDt = CDate(bfCutVal)
+        hasBfCutoff = True
+    End If
+    On Error GoTo ErrHandler
     Dim lastReg As Long, r As Long, kId As String, bAmt As Double, bDt As Date
     lastReg = wsReg.Cells(wsReg.Rows.Count, "D").End(xlUp).Row
     If lastReg >= 7 Then
@@ -17784,19 +17800,26 @@ Public Sub RefreshDueReport(Optional ByVal mode As String = "")
                 kId = Trim(CStr(wsReg.Cells(r, "G").Value & ""))
                 bAmt = Val(wsReg.Cells(r, "N").Value)
                 If kId <> "" Then
-                    Dim rPerKey As String
-                    rPerKey = modAutoBill.NormalizePeriodKey(CStr(wsReg.Cells(r, "F").Value & ""), wsReg.Cells(r, "E").Value)
-                    If IsDate("01 " & rPerKey) Then
-                        bDt = CDate("01 " & rPerKey)
-                    ElseIf IsDate(wsReg.Cells(r, "E").Value) Then
-                        bDt = CDate(wsReg.Cells(r, "E").Value)
-                    Else
-                        bDt = runStart
+                    Dim skipByCutoff As Boolean
+                    skipByCutoff = False
+                    If hasBfCutoff And IsDate(wsReg.Cells(r, "E").Value) Then
+                        If CDate(wsReg.Cells(r, "E").Value) <= bfCutoffDt Then skipByCutoff = True
                     End If
-                    If bDt < runStart Then
-                        dictBillBefore(kId) = Val(dictBillBefore(kId)) + bAmt
-                    ElseIf bDt <= runEnd Then
-                        dictBillRun(kId) = Val(dictBillRun(kId)) + bAmt
+                    If Not skipByCutoff Then
+                        Dim rPerKey As String
+                        rPerKey = modAutoBill.NormalizePeriodKey(CStr(wsReg.Cells(r, "F").Value & ""), wsReg.Cells(r, "E").Value)
+                        If IsDate("01 " & rPerKey) Then
+                            bDt = CDate("01 " & rPerKey)
+                        ElseIf IsDate(wsReg.Cells(r, "E").Value) Then
+                            bDt = CDate(wsReg.Cells(r, "E").Value)
+                        Else
+                            bDt = runStart
+                        End If
+                        If bDt < runStart Then
+                            dictBillBefore(kId) = Val(dictBillBefore(kId)) + bAmt
+                        ElseIf bDt <= runEnd Then
+                            dictBillRun(kId) = Val(dictBillRun(kId)) + bAmt
+                        End If
                     End If
                 End If
             End If
@@ -28583,6 +28606,18 @@ def export_release_package(base_dir: Path, src_final_path: Path, sheet_pass: str
         "If fso.GetFile(tmpTarget).Size <> stagedSize Then\n"
         "    On Error GoTo 0: FailSafe \"StepD_SizeTmp\", \"Target temp file size mismatch.\", oldPath, backupPath, tmpTarget\n"
         "End If\n"
+        "Dim xlChk, wbChk, chkCnt: chkCnt = 0\n"
+        "Set xlChk = CreateObject(\"Excel.Application\")\n"
+        "If Err.Number <> 0 Or xlChk Is Nothing Then On Error GoTo 0: FailSafe \"StepD_OpenChk\", \"Could not start Excel to verify replacement workbook.\", oldPath, backupPath, tmpTarget\n"
+        "xlChk.Visible = False: xlChk.DisplayAlerts = False: xlChk.EnableEvents = False: xlChk.AutomationSecurity = 3\n"
+        "Set wbChk = xlChk.Workbooks.Open(tmpTarget, 0, True)\n"
+        "If Err.Number <> 0 Or wbChk Is Nothing Then\n"
+        "    Dim chkErr: chkErr = Err.Description: xlChk.Quit: On Error GoTo 0\n"
+        "    FailSafe \"StepD_OpenChk\", \"Replacement workbook failed openability check: \" & chkErr, oldPath, backupPath, tmpTarget\n"
+        "End If\n"
+        "chkCnt = wbChk.Worksheets.Count: wbChk.Close False: xlChk.Quit: Set wbChk = Nothing: Set xlChk = Nothing\n"
+        "If chkCnt < 18 Then On Error GoTo 0: FailSafe \"StepD_SheetCnt\", \"Replacement workbook sheet count check failed (\" & chkCnt & \").\", oldPath, backupPath, tmpTarget\n"
+        "LogLine \"StepD_OpenChk_OK | sheets=\" & chkCnt\n"
         "If LCase(targetNewPath) = LCase(oldPath) Then\n"
         "    If fso.FileExists(oldPath) Then fso.DeleteFile oldPath, True\n"
         "    fso.MoveFile tmpTarget, targetNewPath\n"
@@ -28773,7 +28808,8 @@ def build_final_workbook(base_dir: Path) -> int:
             "[4/7] Injected VBA modules (incl. modSecurity & modDailySales), 6 UserForms, and sheet events",
             flush=True,
         )
-                # Rebuild 02_Dashboard (NO row shift, references shifted sheets)
+
+        # Rebuild 02_Dashboard (NO row shift, references shifted sheets)
         redesign_dashboard(excel, wb, base_dir)
         print("[5/7] Built 02_Dashboard (sidebar w/ Security & Dev links, session controls, KPI cards, charts, tables)", flush=True)
 

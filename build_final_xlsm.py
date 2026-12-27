@@ -46,10 +46,11 @@ BUILDX_DEV_WHATSAPP_URL = "https://wa.me/8801711370852"
 SOFTWARE_NAME = BUILDX_PRODUCT_NAME
 SOFTWARE_TAGLINE = "The Smarter Way to Manage Your Fuel Business."
 SOFTWARE_SUBTITLE = "Complete Filling Station Management."
-APP_VERSION = "v2.4.14"
+APP_VERSION = "v2.4.15"
 RELEASE_DATE = "2026-12-27"
 BUILD_CHANNEL = "Production / Neumorphic 3D"
 VERSION_HISTORY = (
+    ("v2.4.15", "2026-12-27", "HIGH Merge & Discount Hardening: MergeItemsIntoExistingBill now enforces Paid bill lock (non-Admin blocked, Admin override logged in Audit Log), propagates memo Less (R43) and Rounding_Diff into 06_Bill_Register T/V/W with live M/P/U/N formulas, excludes Paid bills from non-Admin FindSameMonthBills, closes zero-gross discount bypass (Less <= Gross even when Gross=0), protects 0%/0% bills during merge VAT/IT check, and captures Err.Description before On Error Resume Next in SilentUpgradeFromPreviousWorkbook."),
     ("v2.4.14", "2026-12-27", "CRITICAL Migration & Runner Hardening: MigrateFromOldWorkbookCore now returns Boolean + outErrMsg so SilentUpgradeFromPreviousWorkbook fails loudly (ERR|, no save) on any error, missing 06_Bill_Register, or reconciliation mismatch; like-for-like component reconciliation across Bills (Subtotal+VAT+IT-Less+Rounding), Payments (count+Paid+IT), Customers (count), and Bill Items (count); synced embedded & exported Update_Runner.vbs with pre-swap openability check (Worksheets>=18) and post-move swap verification."),
     ("v2.4.13", "2026-12-27", "A2Z Audit Hardening: Fixed RELEASE 06_Bill_Register Col M VAT formula loss, propagated Rounding Mode (+N(W)) to Register/Due/Ledger, added Migration Less/Bill Period/V/W copy + fail-loudly count/net verification, preserved buildx Admin password on upgrade, fixed >93-indent AD/AF collision, added Paid bill Admin lock w/ Audit Log, IT deduction & Discount caps, customer-switch staging clear, amount-aware Topsheet cache key, 1-page Ledger FitToPagesTall, and SafeSetEnableEvents nesting counter."),
     ("v2.4.12", "2026-12-26", "Executive 04_Topsheet header with 4-tile KPI ribbon (VEHICLES, TOTAL INDENTS, TOTAL MEMOS, TOTAL PAYABLE), Single-Vehicle filter & print in Vehicle-Wise Details (auto-reset + sanitized PDF filename), conditional Supply Range for cross-month/spillover memos (hidden on regular same-month bills), soft >60-day/future Indent_Date warning, and full Bill_Period + Bill_ID reconciliation."),
@@ -461,7 +462,7 @@ Private Function SaveOrUpdateBillCore(ByVal skipUpdatePrompt As Boolean, ByVal s
     End If
     Dim grossCapCheck As Double
     grossCapCheck = Application.WorksheetFunction.Round(Val(wsMemo.Range("M35").Value) + Val(wsMemo.Range("M36").Value) + Val(wsMemo.Range("M37").Value), 2)
-    If grossCapCheck > 0# And discAmt > grossCapCheck + 0.005 Then
+    If discAmt > grossCapCheck + 0.005 Then
         MsgBox "Discount / Less Amount (" & Format(discAmt, "#,##0.00") & ") cannot exceed Gross Total (" & Format(grossCapCheck, "#,##0.00") & ").", vbExclamation, "Discount Cap Exceeded"
         wsMemo.Activate
         wsMemo.Range("R43").Select
@@ -5203,23 +5204,31 @@ Public Function FindSameMonthBills(ByVal custIdVal As Variant, ByVal refDate As 
                         rYM = targetYM
                     End If
                     If StrComp(rYM, targetYM, vbTextCompare) = 0 Then
-                        cnt = cnt + 1
-                        ReDim Preserve mList(1 To cnt)
-                        ReDim Preserve dList(1 To cnt)
-                        ReDim Preserve vList(1 To cnt)
-                        ReDim Preserve aList(1 To cnt)
-                        ReDim Preserve sList(1 To cnt)
-                        mList(cnt) = mNo
-                        If IsDate(wsReg.Cells(r, "E").Value) Then
-                            dList(cnt) = Format(CDate(wsReg.Cells(r, "E").Value), "dd-mmm-yyyy")
+                        Dim chkRowStat As String
+                        chkRowStat = Trim(CStr(wsReg.Cells(r, "Q").Value & ""))
+                        If chkRowStat = "" Then chkRowStat = "Saved"
+                        Dim isPaidRow As Boolean
+                        isPaidRow = (StrComp(chkRowStat, "Paid", vbTextCompare) = 0 Or StrComp(chkRowStat, "Settled", vbTextCompare) = 0)
+                        If isPaidRow And StrComp(Trim(modSecurity.gCurrentRole), "Admin", vbTextCompare) <> 0 Then
+                            ' Non-Admin cannot merge into Paid/Settled bills
                         Else
-                            dList(cnt) = Trim(CStr(wsReg.Cells(r, "F").Value & ""))
+                            cnt = cnt + 1
+                            ReDim Preserve mList(1 To cnt)
+                            ReDim Preserve dList(1 To cnt)
+                            ReDim Preserve vList(1 To cnt)
+                            ReDim Preserve aList(1 To cnt)
+                            ReDim Preserve sList(1 To cnt)
+                            mList(cnt) = mNo
+                            If IsDate(wsReg.Cells(r, "E").Value) Then
+                                dList(cnt) = Format(CDate(wsReg.Cells(r, "E").Value), "dd-mmm-yyyy")
+                            Else
+                                dList(cnt) = Trim(CStr(wsReg.Cells(r, "F").Value & ""))
+                            End If
+                            vList(cnt) = Trim(CStr(wsReg.Cells(r, "I").Value & ""))
+                            wsReg.Cells(r, "N").Calculate
+                            aList(cnt) = Format(Val(wsReg.Cells(r, "N").Value), "#,##0.00")
+                            sList(cnt) = chkRowStat
                         End If
-                        vList(cnt) = Trim(CStr(wsReg.Cells(r, "I").Value & ""))
-                        wsReg.Cells(r, "N").Calculate
-                        aList(cnt) = Format(Val(wsReg.Cells(r, "N").Value), "#,##0.00")
-                        sList(cnt) = Trim(CStr(wsReg.Cells(r, "Q").Value & ""))
-                        If sList(cnt) = "" Then sList(cnt) = "Saved"
                     End If
                 End If
             End If
@@ -5311,6 +5320,21 @@ Public Function MergeItemsIntoExistingBill(ByVal targetMemo As String, ByRef new
     If regRow = 0 Then
         MsgBox "Existing Memo '" & targetMemo & "' could not be located in 06_Bill_Register.", vbExclamation, "Merge Error"
         Exit Function
+    End If
+
+    ' Paid / Settled Bill Lock on Merge (matches direct edit rule)
+    Dim mPrevStat As String, mOldNet As Double, mOldCust As String
+    mPrevStat = Trim(CStr(wsReg.Cells(regRow, "Q").Value & ""))
+    mOldCust = Trim(CStr(wsReg.Cells(regRow, "G").Value & ""))
+    wsReg.Cells(regRow, "N").Calculate
+    mOldNet = Val(wsReg.Cells(regRow, "N").Value)
+    If StrComp(mPrevStat, "Paid", vbTextCompare) = 0 Or StrComp(mPrevStat, "Settled", vbTextCompare) = 0 Then
+        If StrComp(Trim(modSecurity.gCurrentRole), "Admin", vbTextCompare) <> 0 Then
+            MsgBox "Blocked: Memo '" & targetMemo & "' is marked " & mPrevStat & " and locked. Only Admin can merge into a Paid bill.", vbExclamation, "Paid Bill Locked"
+            Exit Function
+        End If
+        modSecurity.LogAudit "CreditMemo", "PAID_MERGE_ADMIN_OVERRIDE", _
+            "Memo=" & targetMemo & " | OldCust=" & mOldCust & " | OldNet=" & Format(mOldNet, "0.00") & " | Stat=" & mPrevStat
     End If
 
     ' Check differing VAT %, IT %, and Vehicle No. explicitly before modifying existing bill
@@ -5459,6 +5483,38 @@ Public Function MergeItemsIntoExistingBill(ByVal targetMemo As String, ByRef new
         wsReg.Cells(regRow, "L").Value = newVat
         wsReg.Cells(regRow, "O").Value = newIt
     End If
+    ' Propagate Less (R43), Exact_Subtotal (V), Rounding_Diff (W) and live M/P/U/N formulas on merge
+    Dim mMergedSub As Double, mi As Long
+    mMergedSub = 0#
+    For mi = 1 To mCount
+        mMergedSub = mMergedSub + Application.WorksheetFunction.Round(mQtys(mi) * mRates(mi), 2)
+    Next mi
+    Dim effMVat As Double, effMIt As Double, mMergedGross As Double
+    effMVat = IIf(applyNewTax, newVat, oldVat)
+    effMIt = IIf(applyNewTax, newIt, oldIt)
+    mMergedGross = Application.WorksheetFunction.Round( _
+        mMergedSub + Application.WorksheetFunction.Round(mMergedSub * effMVat, 2) + _
+        Application.WorksheetFunction.Round(mMergedSub * effMIt, 2), 2)
+    Dim mOldLess As Double, mAddLess As Double, mMergedLess As Double
+    mOldLess = Application.WorksheetFunction.Max(0, Val(wsReg.Cells(regRow, "T").Value))
+    mAddLess = Application.WorksheetFunction.Max(0, Val(wsMemo.Range("R43").Value))
+    mMergedLess = Application.WorksheetFunction.Round(mOldLess + mAddLess, 2)
+    If mMergedLess > mMergedGross Then mMergedLess = mMergedGross
+    Dim mMergedExact As Double, mMergedRnd As Double, mMergedDiff As Double
+    mMergedExact = Application.WorksheetFunction.Round(Application.WorksheetFunction.Max(0, mMergedGross - mMergedLess), 2)
+    mMergedRnd = ApplyBillRoundingMode(mMergedExact)
+    mMergedDiff = Application.WorksheetFunction.Round(mMergedRnd - mMergedExact, 2)
+
+    wsReg.Cells(regRow, "T").NumberFormat = "#,##0.00"
+    wsReg.Cells(regRow, "T").Value = mMergedLess
+    wsReg.Cells(regRow, "V").NumberFormat = "#,##0.00"
+    wsReg.Cells(regRow, "V").Value = mMergedExact
+    wsReg.Cells(regRow, "W").NumberFormat = "#,##0.00"
+    wsReg.Cells(regRow, "W").Value = mMergedDiff
+    wsReg.Cells(regRow, "M").Formula = "=IF(D" & regRow & "="""","""",ROUND(K" & regRow & "*L" & regRow & ",2))"
+    wsReg.Cells(regRow, "P").Formula = "=IF(D" & regRow & "="""","""",ROUND(K" & regRow & "*O" & regRow & ",2))"
+    wsReg.Cells(regRow, "U").Formula = "=IF(D" & regRow & "="""","""",ROUND(K" & regRow & "+M" & regRow & "+P" & regRow & ",2))"
+    wsReg.Cells(regRow, "N").Formula = "=IF(D" & regRow & "="""","""",ROUND(MAX(0,U" & regRow & "-MAX(0,N(T" & regRow & "))+N(W" & regRow & ")),2))"
     Dim prevBillStat As String
     prevBillStat = Trim(CStr(wsReg.Cells(regRow, "Q").Value & ""))
     If prevBillStat = "" Or StrComp(prevBillStat, "Paid", vbTextCompare) = 0 Or StrComp(prevBillStat, "Settled", vbTextCompare) = 0 Then
@@ -8136,7 +8192,7 @@ End Sub
 
 MOD_BACKUP_VERSION_VBA = r'''Option Explicit
 
-Public Const APP_VERSION As String = "v2.4.14"
+Public Const APP_VERSION As String = "v2.4.15"
 Public Const RELEASE_DATE As String = "2026-12-27"
 Public Const BUILD_CHANNEL As String = "Production / Neumorphic 3D"
 Public Const SUPPORT_WHATSAPP As String = "01711-370852"
@@ -9643,6 +9699,8 @@ Public Sub SilentUpgradeFromPreviousWorkbook(ByVal oldBackupPath As String, ByVa
     Exit Sub
 
 ErrHandler:
+    Dim capErrMsg As String
+    capErrMsg = Err.Description
     On Error Resume Next
     modSecurity.gCurrentUser = prevUser
     modSecurity.gCurrentRole = prevRole
@@ -9650,7 +9708,7 @@ ErrHandler:
     Dim fErr As Integer
     fErr = FreeFile
     Open statusOutPath For Output As #fErr
-    Print #fErr, "ERR|SilentUpgrade|" & Err.Description
+    Print #fErr, "ERR|SilentUpgrade|" & capErrMsg
     Close #fErr
 End Sub
 

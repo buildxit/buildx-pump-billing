@@ -46,10 +46,11 @@ BUILDX_DEV_WHATSAPP_URL = "https://wa.me/8801711370852"
 SOFTWARE_NAME = BUILDX_PRODUCT_NAME
 SOFTWARE_TAGLINE = "The Smarter Way to Manage Your Fuel Business."
 SOFTWARE_SUBTITLE = "Complete Filling Station Management."
-APP_VERSION = "v2.4.16"
-RELEASE_DATE = "2026-12-27"
+APP_VERSION = "v2.4.17"
+RELEASE_DATE = "2026-12-28"
 BUILD_CHANNEL = "Production / Neumorphic 3D"
 VERSION_HISTORY = (
+    ("v2.4.17", "2026-12-28", "HIGH Staging, Security & Hygiene Hardening: Unlocked Settings!F52 (B/F Cutoff Date) in protected mode, removed AD100:AD350 ClearContents so >93-indent bills never lose staging row-links, cleared staged indents/items/discount on direct M11 typing, enforced forced password change for ANY user on default password '123456' (new password != '123456', len >= 6, Cancel/Close logs out), fixed tblAccessMatrix UID filter so 'BuildX*' UIDs are never skipped, and untracked Releases/v2.4.11/*.xlsm."),
     ("v2.4.16", "2026-12-27", "HIGH IT Rule & Unified B/F Cutoff Date: Added labelled Settings 'B/F Cutoff Date' input cell (F39 post-shift, help text separated in G39:I39) and centralized GetOpeningBFCutoffDate enforced identically on BOTH bills and payments across RefreshDueReport, GenerateCustomerLedger, and GetCustomerCurrentDue (zero double-count/mismatch); added centralized ValidateCustomerITDeduction capping IT at remaining billed IT AND preventing IT deduction on zero-net/discounted bills from creating customer advances."),
     ("v2.4.15", "2026-12-27", "HIGH Merge & Discount Hardening: MergeItemsIntoExistingBill now enforces Paid bill lock (non-Admin blocked, Admin override logged in Audit Log), propagates memo Less (R43) and Rounding_Diff into 06_Bill_Register T/V/W with live M/P/U/N formulas, excludes Paid bills from non-Admin FindSameMonthBills, closes zero-gross discount bypass (Less <= Gross even when Gross=0), protects 0%/0% bills during merge VAT/IT check, and captures Err.Description before On Error Resume Next in SilentUpgradeFromPreviousWorkbook."),
     ("v2.4.14", "2026-12-27", "CRITICAL Migration & Runner Hardening: MigrateFromOldWorkbookCore now returns Boolean + outErrMsg so SilentUpgradeFromPreviousWorkbook fails loudly (ERR|, no save) on any error, missing 06_Bill_Register, or reconciliation mismatch; like-for-like component reconciliation across Bills (Subtotal+VAT+IT-Less+Rounding), Payments (count+Paid+IT), Customers (count), and Bill Items (count); synced embedded & exported Update_Runner.vbs with pre-swap openability check (Worksheets>=18) and post-move swap verification."),
@@ -1733,9 +1734,7 @@ Public Sub SyncMemoVehicleDropdown()
     wasProtMemo = wsMemo.ProtectContents
     If wasProtMemo Then wsMemo.Unprotect modSecurity.SHEET_PASS()
 
-    If Application.WorksheetFunction.CountA(wsMemo.Range("AD100:AD350")) > 0 Then
-        wsMemo.Range("AD100:AD350").ClearContents
-    End If
+    ' Vehicle dropdown now lives in hidden AF1:AF<n>; DO NOT clear AD100:AD350 (staged indent row-links live in U7:AD<n>!)
     If Not wsMemo.Columns("AD").Hidden Then wsMemo.Columns("AD").Hidden = True
 
     Dim matchCount As Long
@@ -7676,6 +7675,7 @@ Public gLastBadgeKey As String
 Public gCurrentUser As String
 Public gCurrentRole As String
 Public gIsLoggedIn As Boolean
+Public gForceChangePass As Boolean
 
 Public Const REG_APP_NAME As String = "BuildX_Filling_Station"
 Public Const REG_SECTION As String = "Auth"
@@ -8193,7 +8193,7 @@ End Sub
 
 MOD_BACKUP_VERSION_VBA = r'''Option Explicit
 
-Public Const APP_VERSION As String = "v2.4.16"
+Public Const APP_VERSION As String = "v2.4.17"
 Public Const RELEASE_DATE As String = "2026-12-27"
 Public Const BUILD_CHANNEL As String = "Production / Neumorphic 3D"
 Public Const SUPPORT_WHATSAPP As String = "01711-370852"
@@ -9224,7 +9224,7 @@ Private Function MigrateUsersAndMatrix(ByVal srcWb As Workbook, ByVal tgtWb As W
         aUid = Trim(CStr(wsSrc.Cells(sr, aIdCol).Value & ""))
         If aUid = "" Then
             If tblAccSrc Is Nothing Then Exit For
-        ElseIf InStr(1, aUid, "BuildX", vbTextCompare) > 0 Or _
+        ElseIf InStr(1, aUid, "BuildX Pump Manager", vbTextCompare) > 0 Or _
                InStr(1, aUid, "All rights reserved", vbTextCompare) > 0 Or _
                InStr(1, aUid, "pump.buildx.bd", vbTextCompare) > 0 Or _
                InStr(1, aUid, "Developed by", vbTextCompare) > 0 Or _
@@ -12427,11 +12427,13 @@ Private Sub btnLogin_Click()
         modSecurity.SaveRememberedUser uid, CBool(Me.chkRememberUser.Value)
         Me.lblErr.Caption = ""
         Unload Me
-        ' Force Admin password change on first login if still using default seed password
-        If StrComp(roleOut, "Admin", vbTextCompare) = 0 And pwd = "123456" Then
-            MsgBox "Security Notice: You are logged in with the default Admin password." & vbCrLf & _
-                   "Please set a new strong password now.", vbExclamation, "Password Change Required"
+        ' Force password change on first login for ANY user still using default password "123456"
+        If pwd = "123456" Then
+            modSecurity.gForceChangePass = True
+            MsgBox "Security Notice: You are logged in with the default password." & vbCrLf & _
+                   "Please set a new strong password (min 6 characters, not '123456') to continue.", vbExclamation, "Password Change Required"
             modSecurity.OpenChangePasswordForm
+            modSecurity.gForceChangePass = False
         End If
     Else
         Me.lblErr.Caption = errOut
@@ -12478,8 +12480,15 @@ Private Sub btnChgSave_Click()
         Me.lblChgErr.Caption = "All password fields are required."
         Exit Sub
     End If
-    If Len(newP) < 4 Then
-        Me.lblChgErr.Caption = "New password must be at least 4 characters."
+    If Len(newP) < 6 Then
+        Me.lblChgErr.Caption = "New password must be at least 6 characters."
+        Me.txtNewPass.SetFocus
+        Exit Sub
+    End If
+    If newP = "123456" Then
+        Me.lblChgErr.Caption = "New password cannot be the default '123456'."
+        Me.txtNewPass.Text = ""
+        Me.txtConfPass.Text = ""
         Me.txtNewPass.SetFocus
         Exit Sub
     End If
@@ -12531,6 +12540,7 @@ Private Sub btnChgSave_Click()
     End If
 
     modSecurity.LogAudit "Security", "PASSWORD_CHANGED", "Password changed by " & modSecurity.gCurrentUser
+    modSecurity.gForceChangePass = False
     MsgBox "Your password has been updated successfully!", vbInformation, "Password Changed"
     Unload Me
     Exit Sub
@@ -12549,7 +12559,20 @@ ErrHandler:
 End Sub
 
 Private Sub btnChgCancel_Click()
+    If modSecurity.gForceChangePass Then
+        modSecurity.gIsLoggedIn = False
+        modSecurity.gCurrentUser = ""
+        modSecurity.gCurrentRole = ""
+    End If
     Unload Me
+End Sub
+
+Private Sub UserForm_QueryClose(Cancel As Integer, CloseMode As Integer)
+    If CloseMode = vbFormControlMenu And modSecurity.gForceChangePass Then
+        modSecurity.gIsLoggedIn = False
+        modSecurity.gCurrentUser = ""
+        modSecurity.gCurrentRole = ""
+    End If
 End Sub
 '''
 
@@ -15651,6 +15674,21 @@ Private Sub Worksheet_Change(ByVal Target As Range)
     End If
     If Not Intersect(Target, Me.Range("M11")) Is Nothing Then
         modAutoBill.SafeSetEnableEvents False
+        If Not modAutoBill.gIsLoadingBill Then
+            ' Direct M11 customer change: clear staged indents, line items, and discount
+            Dim rMc As Long
+            For rMc = 20 To 34
+                Me.Cells(rMc, "E").Value = ""
+                Me.Cells(rMc, "H").Value = ""
+                Me.Cells(rMc, "K").Value = ""
+                Me.Cells(rMc, "P").Value = ""
+            Next rMc
+            Dim lrStgMc As Long
+            lrStgMc = Me.Cells(Me.Rows.Count, "U").End(xlUp).Row
+            If lrStgMc >= 7 Then Me.Range("U7:AD" & lrStgMc).ClearContents
+            Me.Range("R43").Value = 0#
+            Me.Range("F35").Value = 0#
+        End If
         modAutoBill.SyncMemoVehicleDropdown
         If Not modAutoBill.gIsLoadingBill Then
             modAutoBill.SyncCustomerTaxRates
@@ -28351,6 +28389,10 @@ def apply_formula_locking_yellow_inputs_and_protection(excel, wb, sheet_pass: st
         mark_manual_input(ws_s, "F25:H25", add_recessed_border=True)
         mark_manual_input(ws_s, "F32:I34", add_recessed_border=True)
         mark_manual_input(ws_s, "F37:I37", add_recessed_border=True)
+        f52_rng = ws_s.Range("F52")
+        if f52_rng.MergeCells:
+            f52_rng.MergeArea.UnMerge()
+        mark_manual_input(ws_s, "F52", add_recessed_border=True)
         ws_s.Range("F27:H27").Locked = True
         ws_s.Range("F27:H27").FormulaHidden = True
         ws_s.Rows(27).Hidden = True

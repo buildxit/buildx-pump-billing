@@ -1,13 +1,13 @@
 {
-  "version": "v2.4.17",
-  "filename": "BuildX_Pump_Manager_v2.4.17_RELEASE.xlsm",
+  "version": "v2.4.18",
+  "filename": "BuildX_Pump_Manager_v2.4.18_RELEASE.xlsm",
   "released_at": "2026-12-28",
   "product": "BuildX Pump Manager",
   "tagline": "The Smarter Way to Manage Your Fuel Business.",
   "subtitle": "Complete Filling Station Management.",
   "station": "M/S. SARKER BROTHERS FILLING STATION",
-  "download_url": "https://github.com/buildxit/buildx-pump-billing/releases/download/v2.4.17/BuildX_Pump_Manager_v2.4.17_RELEASE.xlsm",
-  "sha256": "3c79dc69698104829c54128b03b96714c75702d790f83f33c969190a31e2de8e",
+  "download_url": "https://github.com/buildxit/buildx-pump-billing/releases/download/v2.4.18/BuildX_Pump_Manager_v2.4.18_RELEASE.xlsm",
+  "sha256": "d50679c532a923725d16e38ec730e08dca044aa0dd3e8efa3955ace009f9b386",
   "changelog": [
     "v2.4.12 Executive Topsheet, Bill Month-First Accounting & Search Release:",
     "1. Bill Data Entry Popup (frmItemEntry): Added Indent Date + pure-VBA frmDatePicker button and Bill Month/Year (Bill Period) selector bidirectionally synced with 03_Credit_Memo!M14; both persist across '+ Add Entry & Next' and reopen.",

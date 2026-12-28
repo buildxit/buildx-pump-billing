@@ -46,10 +46,11 @@ BUILDX_DEV_WHATSAPP_URL = "https://wa.me/8801711370852"
 SOFTWARE_NAME = BUILDX_PRODUCT_NAME
 SOFTWARE_TAGLINE = "The Smarter Way to Manage Your Fuel Business."
 SOFTWARE_SUBTITLE = "Complete Filling Station Management."
-APP_VERSION = "v2.4.17"
+APP_VERSION = "v2.4.18"
 RELEASE_DATE = "2026-12-28"
 BUILD_CHANNEL = "Production / Neumorphic 3D"
 VERSION_HISTORY = (
+    ("v2.4.18", "2026-12-28", "MEDIUM Polish & Final Regression Suite: Unified amount-aware BuildTopsheetCacheKey (stored == print), strict NormalizePeriodKey rejecting invalid periods (e.g. 'Dec-26', '202612') loudly, 12_Customer_Ledger FitToPagesTall=1 always + 'AS OF' Present Due label, RELEASE 06_Bill_Register Col F cleared & Col K subtotal formula restored alongside M/N, blank source F clearing target F on migration, and SafeSetEnableEvents ResetEnableEvents guard."),
     ("v2.4.17", "2026-12-28", "HIGH Staging, Security & Hygiene Hardening: Unlocked Settings!F52 (B/F Cutoff Date) in protected mode, removed AD100:AD350 ClearContents so >93-indent bills never lose staging row-links, cleared staged indents/items/discount on direct M11 typing, enforced forced password change for ANY user on default password '123456' (new password != '123456', len >= 6, Cancel/Close logs out), fixed tblAccessMatrix UID filter so 'BuildX*' UIDs are never skipped, and untracked Releases/v2.4.11/*.xlsm."),
     ("v2.4.16", "2026-12-27", "HIGH IT Rule & Unified B/F Cutoff Date: Added labelled Settings 'B/F Cutoff Date' input cell (F39 post-shift, help text separated in G39:I39) and centralized GetOpeningBFCutoffDate enforced identically on BOTH bills and payments across RefreshDueReport, GenerateCustomerLedger, and GetCustomerCurrentDue (zero double-count/mismatch); added centralized ValidateCustomerITDeduction capping IT at remaining billed IT AND preventing IT deduction on zero-net/discounted bills from creating customer advances."),
     ("v2.4.15", "2026-12-27", "HIGH Merge & Discount Hardening: MergeItemsIntoExistingBill now enforces Paid bill lock (non-Admin blocked, Admin override logged in Audit Log), propagates memo Less (R43) and Rounding_Diff into 06_Bill_Register T/V/W with live M/P/U/N formulas, excludes Paid bills from non-Admin FindSameMonthBills, closes zero-gross discount bypass (Less <= Gross even when Gross=0), protects 0%/0% bills during merge VAT/IT check, and captures Err.Description before On Error Resume Next in SilentUpgradeFromPreviousWorkbook."),
@@ -331,6 +332,39 @@ Public Sub SafeSetEnableEvents(ByVal enabled As Boolean)
     End If
     On Error GoTo 0
 End Sub
+
+Public Sub ResetEnableEvents()
+    On Error Resume Next
+    gEnableEventsDepth = 0
+    Application.EnableEvents = True
+    On Error GoTo 0
+End Sub
+
+Public Function BuildTopsheetCacheKey(ByVal wsTop As Worksheet) As String
+    On Error Resume Next
+    Dim wsReg As Worksheet, wsInd As Worksheet
+    Set wsReg = ThisWorkbook.Worksheets("06_Bill_Register")
+    Set wsInd = ThisWorkbook.Worksheets("20_Indent_DB")
+    Dim lrReg As Long, lrInd As Long, amtSum As Double, rr As Long
+    lrReg = wsReg.Cells(wsReg.Rows.Count, "D").End(xlUp).Row
+    lrInd = 0
+    If Not wsInd Is Nothing Then lrInd = wsInd.Cells(wsInd.Rows.Count, "B").End(xlUp).Row
+    amtSum = 0#
+    If lrReg >= 7 Then
+        For rr = 7 To lrReg
+            If Trim(CStr(wsReg.Cells(rr, "D").Value & "")) <> "" Then
+                amtSum = amtSum + Val(wsReg.Cells(rr, "N").Value)
+            End If
+        Next rr
+    End If
+    BuildTopsheetCacheKey = Trim(CStr(wsTop.Range("E3").Value & "")) & "|" & _
+                            Trim(CStr(wsTop.Range("G3").Value & "")) & "|" & _
+                            Trim(CStr(wsTop.Range("I3").Value & "")) & "|" & _
+                            NormalizeTopsheetMode(CStr(wsTop.Range("AA8").Value & "")) & "|" & _
+                            Trim(CStr(wsTop.Range("AA9").Value & "")) & "|" & _
+                            lrReg & "|" & lrInd & "|" & GetActiveBillRoundingMode() & "|" & _
+                            Format(amtSum, "0.00")
+End Function
 
 
 Public Function CommitRunningBillChanges(Optional ByVal silentSuccess As Boolean = False) As Boolean
@@ -2853,6 +2887,9 @@ Public Function NormalizePeriodKey(ByVal pTxt As String, Optional ByVal fallback
             NormalizePeriodKey = Format(DateSerial(yNum, mNum, 1), "mmm yyyy")
             Exit Function
         End If
+        ' Non-empty period string failed strict Month + 4-digit Year validation: reject loudly!
+        Err.Raise vbObjectError + 5310, "NormalizePeriodKey", _
+            "Invalid Bill Period '" & s & "'. Use full format like 'December 2026' or 'Dec 2026'."
     End If
     If Not IsMissing(fallbackDt) Then
         If IsDate(fallbackDt) Then
@@ -4274,7 +4311,7 @@ Public Sub GenerateDynamicTopsheet()
     End With
     On Error GoTo ErrHandler
 
-    gTopsheetCacheKey = custStr & "|" & yrStr & "|" & moStr & "|" & reportMode & "|" & vehFilt & "|" & lastRegRow & "|" & lastIndRow & "|" & GetActiveBillRoundingMode() & "|" & Format(kpiPayable, "0.00")
+    gTopsheetCacheKey = BuildTopsheetCacheKey(wsTop)
 
     If wasProtTop Then modSecurity.ProtectSheetUIOnly wsTop
     Application.Calculation = prevCalc
@@ -4556,17 +4593,9 @@ Public Sub PrintTopsheetPreview()
     prevEvents = Application.EnableEvents
     prevCalc = Application.Calculation
 
-    ' Only regenerate if customer/year/month/mode/data row counts changed
-    Dim wsReg As Worksheet, wsInd As Worksheet, lrReg As Long, lrInd As Long, curKey As String
-    Set wsReg = ThisWorkbook.Worksheets("06_Bill_Register")
-    lrReg = wsReg.Cells(wsReg.Rows.Count, "D").End(xlUp).Row
-    On Error Resume Next
-    Set wsInd = ThisWorkbook.Worksheets("20_Indent_DB")
-    If Not wsInd Is Nothing Then lrInd = wsInd.Cells(wsInd.Rows.Count, "B").End(xlUp).Row
-    On Error GoTo ErrHandler
-    curKey = Trim(CStr(wsTop.Range("E3").Value & "")) & "|" & Trim(CStr(wsTop.Range("G3").Value & "")) & "|" & _
-             Trim(CStr(wsTop.Range("I3").Value & "")) & "|" & NormalizeTopsheetMode(CStr(wsTop.Range("AA8").Value & "")) & "|" & _
-             Trim(CStr(wsTop.Range("AA9").Value & "")) & "|" & lrReg & "|" & lrInd & "|" & GetActiveBillRoundingMode()
+    ' Stored key and print key share ONE centralized amount-aware BuildTopsheetCacheKey helper
+    Dim curKey As String
+    curKey = BuildTopsheetCacheKey(wsTop)
     If gTopsheetCacheKey <> curKey Then
         GenerateDynamicTopsheet
     End If
@@ -8193,7 +8222,7 @@ End Sub
 
 MOD_BACKUP_VERSION_VBA = r'''Option Explicit
 
-Public Const APP_VERSION As String = "v2.4.17"
+Public Const APP_VERSION As String = "v2.4.18"
 Public Const RELEASE_DATE As String = "2026-12-27"
 Public Const BUILD_CHANNEL As String = "Production / Neumorphic 3D"
 Public Const SUPPORT_WHATSAPP As String = "01711-370852"
@@ -8747,6 +8776,8 @@ Private Function MigrateBillRegister(ByVal srcWb As Workbook, ByVal tgtWb As Wor
             If migPer <> "" Then
                 wsTgt.Cells(targetRow, "F").NumberFormat = "@"
                 wsTgt.Cells(targetRow, "F").Value = migPer
+            Else
+                wsTgt.Cells(targetRow, "F").ClearContents
             End If
             wsTgt.Cells(targetRow, "G").NumberFormat = "0"
             wsTgt.Cells(targetRow, "G").Value = wsSrc.Cells(sr, 4 + srcOff).Value
@@ -17632,7 +17663,7 @@ Public Sub GenerateCustomerLedger(Optional ByVal targetCID As Variant)
     lKpiLbl(2) = "TOTAL BILLED": lKpiRng(2) = "F:G": lKpiVal(2) = totalBilledPeriod
     lKpiLbl(3) = "RECEIVED AMOUNT": lKpiRng(3) = "H:H": lKpiVal(3) = totalPaidPeriod
     lKpiLbl(4) = "IT DEDUCTION": lKpiRng(4) = "I:J": lKpiVal(4) = totalITPeriod
-    lKpiLbl(5) = "PRESENT DUE BALANCE": lKpiRng(5) = "K:L": lKpiVal(5) = effectiveBF + totalBilledPeriod - totalPaidPeriod - totalITPeriod
+    lKpiLbl(5) = "PRESENT DUE (AS OF " & Format(IIf(hasTo, toDt, Date), "dd-mmm-yy") & ")": lKpiRng(5) = "K:L": lKpiVal(5) = effectiveBF + totalBilledPeriod - totalPaidPeriod - totalITPeriod
     Dim lk As Long, lCols As Variant, ll1 As String, ll2 As String
     For lk = 1 To 5
         lCols = Split(lKpiRng(lk), ":")
@@ -17835,7 +17866,7 @@ Public Sub GenerateCustomerLedger(Optional ByVal targetCID As Variant)
         .Orientation = xlLandscape
         .Zoom = False
         .FitToPagesWide = 1
-        .FitToPagesTall = IIf(sigRow <= 42, 1, False)
+        .FitToPagesTall = 1
         .PrintTitleRows = "$15:$15"
         .CenterHorizontally = True
         .BlackAndWhite = True
@@ -28563,12 +28594,13 @@ def export_release_package(base_dir: Path, src_final_path: Path, sheet_pass: str
                 ws_u.Unprotect(sheet_pass)
 
         # 1. Clear demo bills on 06_Bill_Register (shifted +3 cols by A:C Sidebar)
-        # Clear Col L (VAT %) — NEVER Col M (VAT Amount formula =IF(D="","",ROUND(K*L,2)))!
+        # Clear Col F (stale demo Bill Period) and Col L (VAT %) — NEVER Col K/M/N formulas!
         ws_reg = wb.Worksheets("06_Bill_Register")
         last_reg = max(7, ws_reg.Cells(ws_reg.Rows.Count, "D").End(-4162).Row)
-        for col_l in ("D", "E", "G", "I", "J", "L", "O", "Q", "T", "V", "W"):
+        for col_l in ("D", "E", "F", "G", "I", "J", "L", "O", "Q", "T", "V", "W"):
             ws_reg.Range(f"{col_l}7:{col_l}{last_reg}").ClearContents()
-        # Explicitly guarantee live VAT (M) & Net incl. Rounding_Diff (N) formulas on rows 7..5002
+        # Explicitly guarantee live Subtotal (K), VAT (M) & Net incl. Rounding_Diff (N) formulas on rows 7..5002
+        ws_reg.Range("K7:K5002").Formula = '=IF(D7="","",ROUND(SUMIFS(\'07_Bill_Items_DB\'!$K$7:$K$15002,\'07_Bill_Items_DB\'!$E$7:$E$15002,D7),2))'
         ws_reg.Range("M7:M5002").Formula = '=IF(D7="","",ROUND(K7*L7,2))'
         ws_reg.Range("N7:N5002").Formula = '=IF(D7="","",ROUND(MAX(0,U7-MAX(0,N(T7))+N(W7)),2))'
 

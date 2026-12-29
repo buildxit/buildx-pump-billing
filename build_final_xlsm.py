@@ -8289,7 +8289,7 @@ Public Const APP_VERSION As String = "v2.4.19"
 Public Const RELEASE_DATE As String = "2026-12-29"
 Public Const BUILD_CHANNEL As String = "Production / Neumorphic 3D"
 Public Const SUPPORT_WHATSAPP As String = "01711-370852"
-Private Const DEFAULT_MANIFEST_URL As String = "https://raw.githubusercontent.com/buildxit/buildx-pump-billing/main/Release/latest.json"
+Private Const DEFAULT_MANIFEST_URL As String = "https://github.com/buildxit/buildx-pump-billing/releases/latest/download/latest.json"
 Private Const CUSTOMER_SAMPLE_URL As String = "https://raw.githubusercontent.com/buildxit/buildx-pump-billing/main/Release/BuildX_Customer_Import_Sample.csv"
 Private Const VEHICLE_SAMPLE_URL As String = "https://raw.githubusercontent.com/buildxit/buildx-pump-billing/main/Release/BuildX_Vehicle_Import_Sample.csv"
 Private Const PRODUCT_SAMPLE_URL As String = "https://raw.githubusercontent.com/buildxit/buildx-pump-billing/main/Release/BuildX_Product_Import_Sample.csv"
@@ -11108,12 +11108,12 @@ Public Function IsAllowedUpdateUrl(ByVal rawUrl As String) As Boolean
     If u = "" Or InStr(1, u, "..", vbBinaryCompare) > 0 Then Exit Function
     If Left$(u, 8) <> "https://" Then Exit Function
 
-    Const P_RAW_MANIFEST As String = "https://raw.githubusercontent.com/buildxit/buildx-pump-billing/main/release/latest.json"
+    Const P_LATEST_MANIFEST As String = "https://github.com/buildxit/buildx-pump-billing/releases/latest/download/latest.json"
     Const P_GH_DL As String = "https://github.com/buildxit/buildx-pump-billing/releases/download/"
     Const P_GH_REPO As String = "https://github.com/buildxit/buildx-pump-billing/"
     Const P_RAW_REPO As String = "https://raw.githubusercontent.com/buildxit/buildx-pump-billing/"
 
-    IsAllowedUpdateUrl = (u = P_RAW_MANIFEST) Or _
+    IsAllowedUpdateUrl = (u = P_LATEST_MANIFEST) Or _
                          (Left$(u, Len(P_GH_DL)) = P_GH_DL) Or _
                          (Left$(u, Len(P_GH_REPO)) = P_GH_REPO) Or _
                          (Left$(u, Len(P_RAW_REPO)) = P_RAW_REPO)
@@ -25029,7 +25029,7 @@ def create_settings_sheet(wb) -> None:
     upd_val = ws.Range("C27:E27")
     upd_val.Merge()
     ws.Range("C27").NumberFormat = "@"
-    ws.Range("C27").Value = "https://raw.githubusercontent.com/buildxit/buildx-pump-billing/main/Release/latest.json"
+    ws.Range("C27").Value = "https://github.com/buildxit/buildx-pump-billing/releases/latest/download/latest.json"
     upd_val.Font.Size = 8.5
     upd_val.Font.Color = bgr(SLATE_700)
     upd_val.Interior.Color = bgr(PEARL_SLATE)
@@ -28947,7 +28947,7 @@ def export_release_package(base_dir: Path, src_final_path: Path, sheet_pass: str
         "## Fresh Installation\n"
         f"1. Copy `{rel_xlsm.name}` into a dedicated local folder (e.g., `D:\\BuildX_Billing\\`).\n"
         "2. Enable Macros when Excel opens and sign in with default Admin (`buildx` / `123456` — change password in `Users` right away).\n"
-        "3. The Update Manifest URL (`Settings!F27`) is pre-configured & locked by BuildX to `https://raw.githubusercontent.com/buildxit/buildx-pump-billing/main/Release/latest.json`.\n\n"
+        "3. The Update Manifest URL (`Settings!F27`) is pre-configured & locked by BuildX to `https://github.com/buildxit/buildx-pump-billing/releases/latest/download/latest.json`.\n\n"
         "## Data-Safe Upgrade from an Earlier Version\n"
         "1. Open your existing workbook (including legacy `Sarker_Brothers_Auto_Bill_System_*.xlsm`) and click `Settings -> Backup Now` (or `Check Update -> Backup & Download Update`, which saves the new release inside `Updates\\` and generates `Updates\\Update_Runner.vbs`).\n"
         f"2. Open `{rel_xlsm.name}` from `Updates\\` and log in as `Admin` or `Manager`.\n"

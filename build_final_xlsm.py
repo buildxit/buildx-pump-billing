@@ -46,10 +46,11 @@ BUILDX_DEV_WHATSAPP_URL = "https://wa.me/8801711370852"
 SOFTWARE_NAME = BUILDX_PRODUCT_NAME
 SOFTWARE_TAGLINE = "The Smarter Way to Manage Your Fuel Business."
 SOFTWARE_SUBTITLE = "Complete Filling Station Management."
-APP_VERSION = "v2.4.18"
-RELEASE_DATE = "2026-12-28"
+APP_VERSION = "v2.4.19"
+RELEASE_DATE = "2026-12-29"
 BUILD_CHANNEL = "Production / Neumorphic 3D"
 VERSION_HISTORY = (
+    ("v2.4.19", "2026-12-29", "Credit Memo UX & Workflow Upgrades: Unlocked manual/clearable Total Indent (F35:G35) preserved on save (including blank), 12pt bold right-side action buttons with 'New Bill' caption, keep all memo data visible after save with confirmation MsgBox & gIsBillSaved lock, and block customer change (M11 direct edit & Customer Search) on saved bills until 'New Bill' is clicked."),
     ("v2.4.18", "2026-12-28", "MEDIUM Polish & Final Regression Suite: Unified amount-aware BuildTopsheetCacheKey (stored == print), strict NormalizePeriodKey rejecting invalid periods (e.g. 'Dec-26', '202612') loudly, 12_Customer_Ledger FitToPagesTall=1 always + 'AS OF' Present Due label, RELEASE 06_Bill_Register Col F cleared & Col K subtotal formula restored alongside M/N, blank source F clearing target F on migration, and SafeSetEnableEvents ResetEnableEvents guard."),
     ("v2.4.17", "2026-12-28", "HIGH Staging, Security & Hygiene Hardening: Unlocked Settings!F52 (B/F Cutoff Date) in protected mode, removed AD100:AD350 ClearContents so >93-indent bills never lose staging row-links, cleared staged indents/items/discount on direct M11 typing, enforced forced password change for ANY user on default password '123456' (new password != '123456', len >= 6, Cancel/Close logs out), fixed tblAccessMatrix UID filter so 'BuildX*' UIDs are never skipped, and untracked Releases/v2.4.11/*.xlsm."),
     ("v2.4.16", "2026-12-27", "HIGH IT Rule & Unified B/F Cutoff Date: Added labelled Settings 'B/F Cutoff Date' input cell (F39 post-shift, help text separated in G39:I39) and centralized GetOpeningBFCutoffDate enforced identically on BOTH bills and payments across RefreshDueReport, GenerateCustomerLedger, and GetCustomerCurrentDue (zero double-count/mismatch); added centralized ValidateCustomerITDeduction capping IT at remaining billed IT AND preventing IT deduction on zero-net/discounted bills from creating customer advances."),
@@ -228,6 +229,9 @@ Public gLastItemIndentDate As Date
 Public gHasLastItemIndentDate As Boolean
 Public gLastItemBillPeriod As String
 Public gIsLoadingBill As Boolean
+Public gIsBillSaved As Boolean
+Public gSavedMemoNo As String
+Public gSavedCustID As String
 Public gPickedDate As Variant
 Public gDateConfirmed As Boolean
 Public gSameMonthMemoList As Variant
@@ -391,6 +395,7 @@ Private Function SaveOrUpdateBillCore(ByVal skipUpdatePrompt As Boolean, ByVal s
     Dim billMonth As String
     Dim vehicleNo As String
     Dim totalIndent As Double
+    Dim totalIndentBlank As Boolean
     Dim vatPct As Double
     Dim itPct As Double
     Dim discAmt As Double
@@ -445,10 +450,16 @@ Private Function SaveOrUpdateBillCore(ByVal skipUpdatePrompt As Boolean, ByVal s
     End If
 
     If StrComp(Trim(CStr(wsMemo.Range("T8").Value & "")), "HIDDEN", vbTextCompare) = 0 Then
-        totalIndent = Val(wsMemo.Range("T9").Value)
-    ElseIf IsNumeric(wsMemo.Range("F35").Value) And Trim(CStr(wsMemo.Range("F35").Value & "")) <> "" Then
+        totalIndentBlank = (Trim(CStr(wsMemo.Range("T9").Value & "")) = "")
+        If totalIndentBlank Then totalIndent = 0 Else totalIndent = Val(wsMemo.Range("T9").Value)
+    ElseIf Trim(CStr(wsMemo.Range("F35").Value & "")) = "" Then
+        totalIndentBlank = True
+        totalIndent = 0
+    ElseIf IsNumeric(wsMemo.Range("F35").Value) Then
+        totalIndentBlank = False
         totalIndent = CDbl(wsMemo.Range("F35").Value)
     Else
+        totalIndentBlank = True
         totalIndent = 0
     End If
 
@@ -821,7 +832,11 @@ Private Function SaveOrUpdateBillCore(ByVal skipUpdatePrompt As Boolean, ByVal s
     wsReg.Cells(targetRegRow, "F").Value = billMonth
     wsReg.Cells(targetRegRow, "G").Value = custIdVal
     wsReg.Cells(targetRegRow, "I").Value = vehicleNo
-    wsReg.Cells(targetRegRow, "J").Value = totalIndent
+    If totalIndentBlank Then
+        wsReg.Cells(targetRegRow, "J").Value = ""
+    Else
+        wsReg.Cells(targetRegRow, "J").Value = totalIndent
+    End If
     wsReg.Cells(targetRegRow, "L").Value = vatPct
     wsReg.Cells(targetRegRow, "O").Value = itPct
     wsReg.Cells(targetRegRow, "Q").Value = statusVal
@@ -936,12 +951,14 @@ Private Function SaveOrUpdateBillCore(ByVal skipUpdatePrompt As Boolean, ByVal s
         End If
     End If
     On Error GoTo ErrHandler
+    gIsBillSaved = True
+    gSavedMemoNo = memoNo
+    gSavedCustID = Trim(CStr(custIdVal & ""))
     SaveOrUpdateBillCore = True
     If Not silentSuccess Then
-        MsgBox "Bill '" & memoNo & "' " & actionLabel & " successfully!" & vbCrLf & _
-               "Line Items: " & itemSeq & vbCrLf & _
-               "Grand Total: BDT " & Format(Val(wsMemo.Range("M39").Value), "#,##0.00"), _
-               vbInformation, "Sarker Brothers Auto Bill"
+        wsMemo.Activate
+        MsgBox "Bill Saved Successfully!" & vbCrLf & "Memo No: " & memoNo & vbCrLf & "To start another bill, click 'New Bill'.", _
+               vbInformation, "Bill Saved"
     End If
     Exit Function
 
@@ -1087,6 +1104,9 @@ Public Sub LoadBillByMemo(Optional ByVal targetMemo As String = "", Optional ByV
     RefreshMemoTaxButtonStyle
     SyncMemoDiscountRowVisibility wsMemo
     gIsLoadingBill = False
+    gIsBillSaved = True
+    gSavedMemoNo = memoNo
+    gSavedCustID = Trim(CStr(wsMemo.Range("M11").Value & ""))
     If wasProtMemo Then
         modSecurity.ProtectSheetUIOnly wsMemo
     End If
@@ -1130,6 +1150,9 @@ Public Sub NewClearBill()
     prevEvents = Application.EnableEvents
     prevCalc = Application.Calculation
     wasProtMemo = wsMemo.ProtectContents
+    gIsBillSaved = False
+    gSavedMemoNo = ""
+    gSavedCustID = ""
     Application.ScreenUpdating = False
     SafeSetEnableEvents False
     Application.Calculation = xlCalculationManual
@@ -5081,11 +5104,45 @@ ErrHandler:
 End Sub
 
 
+Public Function IsCurrentMemoSavedLocked(ByVal wsMemo As Worksheet) As Boolean
+    If gIsBillSaved Then
+        IsCurrentMemoSavedLocked = True
+        Exit Function
+    End If
+    IsCurrentMemoSavedLocked = False
+    If wsMemo Is Nothing Then Exit Function
+    Dim mNo As String, cId As String
+    mNo = Trim(CStr(wsMemo.Range("M12").Value & ""))
+    cId = Trim(CStr(wsMemo.Range("M11").Value & ""))
+    If mNo = "" Or cId = "" Then Exit Function
+    On Error Resume Next
+    Dim wsReg As Worksheet, lr As Long, rr As Long
+    Set wsReg = ThisWorkbook.Worksheets("06_Bill_Register")
+    lr = wsReg.Cells(wsReg.Rows.Count, "D").End(xlUp).Row
+    For rr = 7 To lr
+        If StrComp(Trim(CStr(wsReg.Cells(rr, "D").Value & "")), mNo, vbTextCompare) = 0 Then
+            gIsBillSaved = True
+            gSavedMemoNo = mNo
+            gSavedCustID = Trim(CStr(wsReg.Cells(rr, "G").Value & ""))
+            IsCurrentMemoSavedLocked = True
+            Exit For
+        End If
+    Next rr
+    On Error GoTo 0
+End Function
+
+
 Public Sub OpenMemoCustomerSearch()
     On Error GoTo ErrHandler
     If Not modSecurity.HasPermission("Can_Create_Bill") Then Exit Sub
+    Dim wsMemoChk As Worksheet
+    Set wsMemoChk = ThisWorkbook.Worksheets("03_Credit_Memo")
+    If IsCurrentMemoSavedLocked(wsMemoChk) Then
+        MsgBox "Please create a New Bill first to change customer.", vbExclamation, "Bill Saved — Locked"
+        Exit Sub
+    End If
     gCustSearchTarget = "MEMO"
-    ThisWorkbook.Worksheets("03_Credit_Memo").Activate
+    wsMemoChk.Activate
     frmCustomerSearch.Show vbModal
     Exit Sub
 ErrHandler:
@@ -5139,6 +5196,12 @@ Public Sub ApplyCustomerToCreditMemo(ByVal custIdVal As Variant, Optional ByVal 
     On Error GoTo ErrHandler
     Dim wsMemo As Worksheet
     Set wsMemo = ThisWorkbook.Worksheets("03_Credit_Memo")
+    If IsCurrentMemoSavedLocked(wsMemo) Then
+        If StrComp(Trim(CStr(custIdVal & "")), Trim(gSavedCustID), vbTextCompare) <> 0 Then
+            MsgBox "Please create a New Bill first to change customer.", vbExclamation, "Bill Saved — Locked"
+            Exit Sub
+        End If
+    End If
     Dim wasProt As Boolean
     wasProt = wsMemo.ProtectContents
     If wasProt Then wsMemo.Unprotect modSecurity.SHEET_PASS()
@@ -6209,8 +6272,8 @@ Public Sub SetMemoDescIndentVisible(ByVal showDesc As Boolean)
         wsMemo.Range("F35:G35").NumberFormat = "#,##0"
         wsMemo.Range("F35:G35").HorizontalAlignment = xlCenter
         wsMemo.Range("F35:G35").IndentLevel = 0
-        wsMemo.Range("F35:G35").Locked = True
-        wsMemo.Range("F35:G35").FormulaHidden = True
+        wsMemo.Range("F35:G35").Locked = False
+        wsMemo.Range("F35:G35").FormulaHidden = False
         wsMemo.Range("F35:G35").Interior.Color = RGB(255, 255, 255)
     End If
 
@@ -8222,8 +8285,8 @@ End Sub
 
 MOD_BACKUP_VERSION_VBA = r'''Option Explicit
 
-Public Const APP_VERSION As String = "v2.4.18"
-Public Const RELEASE_DATE As String = "2026-12-27"
+Public Const APP_VERSION As String = "v2.4.19"
+Public Const RELEASE_DATE As String = "2026-12-29"
 Public Const BUILD_CHANNEL As String = "Production / Neumorphic 3D"
 Public Const SUPPORT_WHATSAPP As String = "01711-370852"
 Private Const DEFAULT_MANIFEST_URL As String = "https://raw.githubusercontent.com/buildxit/buildx-pump-billing/main/Release/latest.json"
@@ -15692,6 +15755,23 @@ MEMO_EVENTS_VBA = r'''Option Explicit
 Private Sub Worksheet_Change(ByVal Target As Range)
     On Error GoTo ErrHandler
     If Not modAutoBill.gIsLoadingBill Then
+        If Not Intersect(Target, Me.Range("M11")) Is Nothing Then
+            If modAutoBill.IsCurrentMemoSavedLocked(Me) Then
+                Dim typedCidChk As String
+                typedCidChk = Trim(CStr(Me.Range("M11").Value & ""))
+                If StrComp(typedCidChk, Trim(modAutoBill.gSavedCustID), vbTextCompare) <> 0 Then
+                    modAutoBill.SafeSetEnableEvents False
+                    If IsNumeric(modAutoBill.gSavedCustID) And Trim(modAutoBill.gSavedCustID) <> "" Then
+                        Me.Range("M11").Value = CLng(Val(modAutoBill.gSavedCustID))
+                    Else
+                        Me.Range("M11").Value = modAutoBill.gSavedCustID
+                    End If
+                    modAutoBill.SafeSetEnableEvents True
+                    MsgBox "Please create a New Bill first to change customer.", vbExclamation, "Bill Saved — Locked"
+                    Exit Sub
+                End If
+            End If
+        End If
         If Not Intersect(Target, Me.Range("M11,E20:P34")) Is Nothing Then
             modAutoBill.SafeSetEnableEvents False
             Me.Range("R7").MergeArea.ClearContents
@@ -26697,7 +26777,7 @@ def polish_printable_sheets(wb) -> None:
     memo_col_widths = {
         "A": 7.0, "B": 13.0, "C": 10.0, "D": 10.0, "E": 13.0, "F": 9.0,
         "G": 11.0, "H": 10.5, "I": 13.0, "J": 13.0, "K": 12.0, "L": 13.0,
-        "M": 13.0, "N": 12.0, "O": 12.5, "P": 12.5,
+        "M": 15.5, "N": 14.5, "O": 15.0, "P": 15.0,
     }
     for col_l, col_w in memo_col_widths.items():
         ws_memo.Columns(col_l).ColumnWidth = col_w
@@ -27545,12 +27625,12 @@ def apply_action_buttons(wb) -> None:
 
     panel_left = float(ws_memo.Range("M8").Left) + 4.0
     panel_width = float(ws_memo.Range("M8:P8").Width) - 8.0
-    top_start = float(ws_memo.Range("M8").Top) + 4.0
-    btn_h = 19.0
-    gap = 3.5
+    top_start = float(ws_memo.Range("M8").Top) + 2.0
+    btn_h = 19.5
+    gap = 1.5
     half_gap = 4.0
     half_w = (panel_width - half_gap) / 2.0
-    search_w = panel_width * 0.57
+    search_w = panel_width * 0.60
     date_w = panel_width - search_w - half_gap
 
     memo_btn_rows = [
@@ -27566,7 +27646,7 @@ def apply_action_buttons(wb) -> None:
             (half_w + half_gap, half_w, "btnExportMemoPDF", "Export PDF", "ExportMemoPDF", EMERALD_TEXT, PURE_WHITE, EMERALD_DARK, 0.95),
         ],
         [
-            (0.0, half_w, "btnNewClearBill", "New / Clear", "NewClearBill", BTN_INACTIVE_BG, SLATE_800, BORDER_SLATE, 0.85),
+            (0.0, half_w, "btnNewClearBill", "New Bill", "NewClearBill", BTN_INACTIVE_BG, SLATE_800, BORDER_SLATE, 0.85),
             (half_w + half_gap, half_w, "btnLoadBillByMemo", "Load Bill", "LoadBillByMemo", BTN_INACTIVE_BG, SLATE_800, BORDER_SLATE, 0.85),
         ],
         [
@@ -27592,9 +27672,11 @@ def apply_action_buttons(wb) -> None:
                 text_hex=txt_h,
                 border_hex=bdr_h,
                 border_pt=bdr_pt,
-                font_size=8.2 if b_w < panel_width * 0.7 else 8.5,
+                font_size=12.0,
                 bold=True,
                 align=2,
+                margin_left=3.0,
+                margin_right=3.0,
                 corner_radius=0.22,
                 placement=2,
                 print_object=False,
@@ -27608,16 +27690,18 @@ def apply_action_buttons(wb) -> None:
         caption="Select Owner Account",
         macro_name="SelectBillOwnerAccount",
         left=float(ws_memo.Range("M36").Left) + 4.0,
-        top=float(ws_memo.Range("M36").Top) + (float(ws_memo.Range("M36").Height) - 18.0) / 2.0,
+        top=float(ws_memo.Range("M36").Top) + (float(ws_memo.Range("M36").Height) - 20.0) / 2.0,
         width=max(10.0, float(ws_memo.Range("M36:P36").Width) - 8.0),
-        height=18.0,
+        height=20.0,
         fill_hex=BUILDX_ORANGE_SOFT,
         text_hex=BUILDX_ORANGE,
         border_hex=BUILDX_ORANGE,
         border_pt=0.9,
-        font_size=8.2,
+        font_size=12.0,
         bold=True,
         align=2,
+        margin_left=3.0,
+        margin_right=3.0,
         corner_radius=0.22,
         placement=2,
         print_object=False,
@@ -27628,16 +27712,18 @@ def apply_action_buttons(wb) -> None:
         caption="Reset Less (0.00)",
         macro_name="ResetMemoDiscount",
         left=float(ws_memo.Range("M47").Left) + 4.0,
-        top=float(ws_memo.Range("M47").Top) + (float(ws_memo.Range("M47:P48").Height) - 19.0) / 2.0,
+        top=float(ws_memo.Range("M47").Top) + (float(ws_memo.Range("M47:P48").Height) - 22.0) / 2.0,
         width=max(10.0, float(ws_memo.Range("M47:P48").Width) - 8.0),
-        height=19.0,
+        height=22.0,
         fill_hex=BTN_INACTIVE_BG,
         text_hex=SLATE_800,
         border_hex=BORDER_SLATE,
         border_pt=0.9,
-        font_size=8.2,
+        font_size=12.0,
         bold=True,
         align=2,
+        margin_left=3.0,
+        margin_right=3.0,
         corner_radius=0.22,
         placement=2,
         print_object=False,
@@ -27646,8 +27732,8 @@ def apply_action_buttons(wb) -> None:
     le_left = float(ws_memo.Range("O20").Left) + 4.0
     le_w = float(ws_memo.Range("O20:P20").Width) - 8.0
     le_top = float(ws_memo.Range("O20").Top) + 4.0
-    le_btn_h = 19.0
-    le_step = 22.5
+    le_btn_h = 22.0
+    le_step = 24.5
     for l_idx, (sn, cap, mac, fh, th, bh) in enumerate((
         ("btnMemoItem_Edit", "Edit Indent", "EditSelectedMemoItem", BUILDX_ORANGE, PURE_WHITE, BUILDX_ORANGE_DARK),
         ("btnMemoItem_Delete", "Delete Item", "DeleteSelectedMemoItem", CRIMSON_BG, CRIMSON_TEXT, CRIMSON_TEXT),
@@ -27668,9 +27754,11 @@ def apply_action_buttons(wb) -> None:
             text_hex=th,
             border_hex=bh,
             border_pt=0.9,
-            font_size=8.2,
+            font_size=12.0,
             bold=True,
             align=2,
+            margin_left=3.0,
+            margin_right=3.0,
             corner_radius=0.22,
             placement=2,
             print_object=False,
@@ -28282,14 +28370,14 @@ def apply_formula_locking_yellow_inputs_and_protection(excel, wb, sheet_pass: st
     # 2. Designate manual input cells per sheet (all non-dashboard sheets shifted +3 cols by A:C Sidebar)
     if "03_Credit_Memo" in sheet_names:
         ws_m = wb.Worksheets("03_Credit_Memo")
-        # Keep BILL DETAILS (M11:N15), Item Table (D20:N34), Total Indent (F35:G35), and calculations locked & white
+        # Keep BILL DETAILS (M11:N15), Item Table (D20:N34), and calculations locked & white; F35:G35 Total Indent is manually editable/clearable
         for addr in ("P20:P34",):
             mark_manual_input(ws_m, addr, add_recessed_border=False)
         mark_manual_input(ws_m, "R37:S37", add_recessed_border=True)
         mark_manual_input(ws_m, "R43:S43", add_recessed_border=True)
 
-        # VAT % / IT %, Signatory & Notes remain unlocked & cleanly editable on monochrome white
-        for free_white in ("L36:L37", "L44:N45", "D47:N48"):
+        # VAT % / IT %, Total Indent (F35:G35), Signatory & Notes remain unlocked & cleanly editable on monochrome white
+        for free_white in ("F35:G35", "L36:L37", "L44:N45", "D47:N48"):
             fw = ws_m.Range(free_white)
             fw.Locked = False
             fw.FormulaHidden = False
@@ -28299,8 +28387,8 @@ def apply_formula_locking_yellow_inputs_and_protection(excel, wb, sheet_pass: st
         ws_m.Range("M11:N15").Locked = True
         ws_m.Range("M11:N15").FormulaHidden = True
         ws_m.Range("M11:N15").Interior.Color = bgr(PURE_WHITE)
-        ws_m.Range("F35:G35").Locked = True
-        ws_m.Range("F35:G35").FormulaHidden = True
+        ws_m.Range("F35:G35").Locked = False
+        ws_m.Range("F35:G35").FormulaHidden = False
         ws_m.Range("F35:G35").Interior.Color = bgr(PURE_WHITE)
         ws_m.Range("T8:T9").Locked = True
         ws_m.Range("T8:T9").FormulaHidden = True
